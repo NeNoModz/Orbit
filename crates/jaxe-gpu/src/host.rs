@@ -14741,17 +14741,17 @@ impl Host {
             }
             crate::cardzones::layer_close(list);
             copy.close();
-            let flown = trace.measure(Stage::Submit, || match slot {
+            let flown = match slot {
                 Some(i) => {
-                    let flown = self.execute_own(copy);
+                    let flown = trace.measure(Stage::Submit, || self.execute_own(copy));
                     p.ahead[i].1 = flown;
                     flown
                 }
                 None => {
-                    self.execute(&[copy]);
+                    trace.measure(Stage::Submit, || self.execute(&[copy]));
                     0
                 }
-            });
+            };
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {
