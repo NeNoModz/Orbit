@@ -14074,8 +14074,8 @@ impl Meter {
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
                  {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; \
                  {memory}; tracked MiB textures {textures} RT {rt} FG {fg} buffer slack {free}; \
-                 cumulative heap idle releases {} recreations {}",
-                crate::heaps::idle_releases(), crate::heaps::recreated(),
+                 cumulative heap idle releases {} recreations {}; card heaps (active, live slack MiB, empty MiB) {:?}",
+                crate::heaps::idle_releases(), crate::heaps::recreated(), crate::heaps::card_snapshot(),
                 making = crate::pipeline::making(),
             );
             {

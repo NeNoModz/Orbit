@@ -1,4 +1,4 @@
-# Aurora 0.18 • Standalone Windows 11 experiment
+# Aurora 0.19 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -271,3 +271,9 @@ No change to frame generation, synchronization or render resolution.
 Choose **Quick Settings → Output mode → 4K Performance**. This selects the engine's 0.5 scale with FSR or XeSS. At 4K output, the input is roughly 1080p after alignment. This cuts the internal pixel count by about 43% versus 4K Quality. Full-resolution effects, upscaling and CPU work still cost time. The preset leaves frame generation, the cap, texture detail and reflections alone. Quality remains the default.
 
 For a comparison, warm the shader cache and drive the same route twice per mode with the same upscaler, weather, camera and graphics settings. Disable frame generation and use the same 60 FPS limit on both runs so the usual 30 FPS cap does not hide gains. Compare game FPS, 1% lows and frame-time spikes. Check moving foliage, fences and distant signs. If detail suffers, try Balanced. Restore your usual cap and frame generation after testing.
+
+## 0.19 • Optional compact GPU heaps
+
+In Experiments, enable Compact GPU heaps and restart the game. This halves the size of new card buffer heaps from 128 to 64 MiB so fewer bytes can be stranded in each partially occupied heap. The 32 MiB placement limit, CPU heaps, release checks and graphics settings stay unchanged. The option defaults off and is disabled for the fixed benchmark.
+
+Smaller heaps may increase allocation frequency and CPU cost. Compare the same route twice, with only this switch changed. Look for the GPU buffer heap size in the log (67108864 bytes enabled) and compare the DXGI budget, FPS, 99th percentile frame time and buffer slack. The new tuple lists active card heap count, unused MiB inside live heaps, and MiB in empty heaps. None means the pool was busy. Never treat all slack as releasable. Turn the switch off if frame pacing worsens or memory pressure persists. No hardware gain has been verified.

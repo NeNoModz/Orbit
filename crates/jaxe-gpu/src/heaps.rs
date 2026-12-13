@@ -64,6 +64,33 @@ use windows::core::{GUID, HRESULT, IUnknown, Interface};
 /// A heap's size, and the largest buffer cut from one (larger ones are
 /// committed, as before).
 const HEAP: u64 = 128 << 20;
+// Read only when creating a physical card heap. No additional work on a fit.
+fn capacity(kind: Kind, compact: bool) -> u64 {
+    if compact && kind == Kind::Card { HEAP / 2 } else { HEAP }
+}
+
+fn creation_size(kind: Kind) -> u64 {
+    static CARD: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    if kind != Kind::Card {
+        return HEAP;
+    }
+    *CARD.get_or_init(|| {
+        let bytes = capacity(kind, std::env::var("AURORA_COMPACT").as_deref() == Ok("1"));
+        tracing::info!(bytes, "Aurora GPU buffer heap size");
+        bytes
+    })
+}
+
+#[test]
+fn aurora_card_heap_capacity() {
+    for kind in [Kind::Card, Kind::Upload, Kind::ReadBack, Kind::Shared] {
+        assert_eq!(capacity(kind, false), 128 << 20);
+        let bytes = capacity(kind, true);
+        assert_eq!(bytes, if kind == Kind::Card { 64 << 20 } else { 128 << 20 });
+        assert!(bytes >= MOST && bytes.is_multiple_of(STEP));
+    }
+}
+
 const MOST: u64 = 32 << 20;
 /// What a buffer is placed on (`D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT`).
 const STEP: u64 = 64 << 10;
@@ -91,6 +118,7 @@ impl Kind {
 }
 
 struct Heap {
+    capacity: u64,
     heap: ID3D12Heap,
     /// Free pieces: offset to length, none touching another.
     free: BTreeMap<u64, u64>,
@@ -100,7 +128,7 @@ struct Heap {
 
 impl Heap {
     fn empty(&self) -> bool {
-        self.free_bytes == HEAP
+        self.free_bytes == self.capacity
     }
 }
 
@@ -137,7 +165,7 @@ fn pools() -> std::sync::MutexGuard<'static, [Pool; 4]> {
 /// has room.
 ///
 /// `POOLS` protects the table only: the heap is made with no lock held, so
-/// that a creation (a driver call of 128 MiB) never holds up the buffers the
+/// that a creation (a driver call) never holds up the buffers the
 /// host gives back ([`put_back`]) or another take that finds room. The made
 /// heap is then installed under the lock, in a free number looked for again
 /// (one may have been released meanwhile), with its first piece cut from it.
@@ -171,8 +199,9 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
             return None;
         }
     }
+    let capacity = creation_size(kind);
     let desc = D3D12_HEAP_DESC {
-        SizeInBytes: HEAP,
+        SizeInBytes: capacity,
         Properties: match kind {
             Kind::Card => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_DEFAULT, ..Default::default() },
             Kind::Upload => D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_UPLOAD, ..Default::default() },
@@ -199,8 +228,8 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
         }
         return None;
     };
-    crate::made::at("heap of placed buffers", HEAP);
-    crate::hostmem::heap_of_pieces(kind.place(), HEAP);
+    crate::made::at("heap of placed buffers", capacity);
+    crate::hostmem::heap_of_pieces(kind.place(), capacity);
     crate::residency::set_heap(
         device,
         &heap,
@@ -208,10 +237,10 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     );
     crate::host::name(&heap, || "a heap of placed buffers".into());
     let mut free = BTreeMap::new();
-    if HEAP > len {
-        free.insert(len, HEAP - len);
+    if capacity > len {
+        free.insert(len, capacity - len);
     }
-    let made = Heap { heap: heap.clone(), free, free_bytes: HEAP - len };
+    let made = Heap { capacity, heap: heap.clone(), free, free_bytes: capacity - len };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
@@ -291,18 +320,20 @@ pub(crate) fn trim_empty() -> (usize, u64) {
         })
     };
     let mut count = 0;
+    let mut bytes = 0;
     for (kind, heap) in released.into_iter().enumerate() {
         if let Some(heap) = heap {
+            bytes += heap.capacity;
             release(kind, heap);
             count += 1;
         }
     }
-    (count, count as u64 * HEAP)
+    (count, bytes)
 }
 
 fn release(kind: usize, heap: Heap) {
     let place = if kind == Kind::Card as usize { crate::hostmem::Place::Card } else { crate::hostmem::Place::Pc };
-    crate::hostmem::heap_of_pieces_gone(place, HEAP);
+    crate::hostmem::heap_of_pieces_gone(place, heap.capacity);
     COUNT[3].fetch_add(1, Ordering::Relaxed);
     drop(heap);
 }
@@ -325,6 +356,25 @@ pub(crate) fn idle_releases() -> u64 {
 /// If `POOLS` is busy, returns `true` so the background worker checks on its own thread.
 pub(crate) fn may_have_spare() -> bool {
     POOLS.try_lock().map_or(true, |pools| pools.iter().any(|pool| pool.spare.is_some()))
+}
+
+/// Distinguish a releasable spare from holes in live heaps. One nonblocking
+/// snapshot per FPS report, without inspecting maps or holding the lock for I/O.
+pub(crate) fn card_snapshot() -> Option<(usize, u64, u64)> {
+    let pools = POOLS.try_lock().ok()?;
+    let pool = &pools[Kind::Card as usize];
+    let mut active = 0;
+    let mut slack = 0;
+    let mut spare = 0;
+    for heap in pool.heaps.iter().flatten() {
+        if heap.empty() {
+            spare += heap.capacity;
+        } else {
+            active += 1;
+            slack += heap.free_bytes;
+        }
+    }
+    Some((active, slack >> 20, spare >> 20))
 }
 
 const NORMAL_SPARE_MS: u64 = 60_000;
@@ -374,11 +424,12 @@ pub(crate) fn release_idle(now: u64, available: Option<u64>) {
     };
     for (kind, heap) in released.into_iter().enumerate() {
         if let Some(heap) = heap {
+            let bytes = heap.capacity;
             release(kind, heap);
             IDLE_RELEASES.fetch_add(1, Ordering::Relaxed);
             if kind == Kind::Card as usize && let Some(idle_ms) = early {
                 PRESSURE.with(|state| state.borrow_mut().released(now));
-                tracing::info!(idle_ms, bytes = HEAP, "Orbit released an empty graphics heap under pressure");
+                tracing::info!(idle_ms, bytes, "Orbit released an empty graphics heap under pressure");
             }
         }
     }

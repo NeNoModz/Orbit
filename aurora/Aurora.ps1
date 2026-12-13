@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.18" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.19" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -298,12 +298,13 @@ $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
 $preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
+$compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
 Heading $tools 'PERFORMANCE'
 $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
@@ -444,6 +445,7 @@ function Save-Profile {
 }
 function Set-Experiments($benchmark){
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
+    $env:AURORA_COMPACT=if($compact.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -499,6 +501,13 @@ if($Smoke){
     Set-Experiments $false
     if($cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
     $fg.SelectedIndex=0
+    if($env:AURORA_COMPACT -ne '0'){throw 'Compact heaps must default off'}
+    $compact.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_COMPACT -ne '1'){throw 'Compact heap switch failed'}
+    Set-Experiments $true
+    if($env:AURORA_COMPACT -ne '0'){throw 'Compact heaps enabled in benchmark'}
+    $compact.IsChecked=$false
     $vram.IsChecked=$true
     Set-Experiments $false
     if($env:AURORA_AF -ne '16' -or $env:AURORA_VRAM -ne '1'){throw 'Pressure control failed'}
