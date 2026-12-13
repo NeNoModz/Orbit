@@ -1,10 +1,10 @@
-# Aurora 0.12.2 • Standalone Windows 11 experiment
+# Aurora 0.13 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
 GPL-3.0-or-later. Retain upstream notices and third-party terms.
 See UPSTREAM.md for the original project. No prior installation required.
-Extract the complete package and open Aurora.cmd. Choose MicrosoftGame.Config.
+Extract the complete package and open Aurora.cmd. Use Browse to select the game directory.
 The game and optional mods are excluded. AMD FidelityFX and SDL are bundled with
 their terms. Microsoft Agility SDK downloads on first launch, Intel XeSS on demand.
 No performance or image quality improvement has been verified on a GPU.
@@ -18,7 +18,7 @@ The script tests and packages the game layer in target/Aurora. Use a clean direc
 
 ## Run
 
-Aurora.cmd opens the custom launcher. Apply saves the last configuration to jaxe.ini.bak and hands off to
+Aurora.cmd opens the custom launcher. Play saves the last configuration to jaxe.ini.bak and hands off to
 jaxe.ps1 -NoGui. The custom UI exits. Upstream launcher behavior, including any downloads,
 settings synchronization and save management, still applies. To restore, close both programs
 and copy the backup over jaxe.ini. Check the in-game settings after launching.

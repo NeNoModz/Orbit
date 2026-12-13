@@ -1,7 +1,7 @@
 name: Test Aurora launcher with verified 0.12 engine
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   launcher:
@@ -20,13 +20,25 @@ jobs:
       - shell: powershell
         run: |
           ./Package-Aurora.ps1 -Engine "$PWD/prior/bin/jaxe.exe" -Shaders "$PWD/prior/bin/shader-replace"
-          $files = 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','START.txt','AURORA.md','SHA256SUMS.txt','SOURCE.txt'
+          $files = 'aurora-sky.png','Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','START.txt','AURORA.md','SHA256SUMS.txt','SOURCE.txt'
           Push-Location target/Aurora
-          Compress-Archive -Path $files -DestinationPath ../../Aurora-0.12.2-Launcher-Update.zip
+          Compress-Archive -Path $files -DestinationPath ../../Aurora-0.13-Launcher-Update.zip
           Pop-Location
-          Expand-Archive ./Aurora-0.12.2-Launcher-Update.zip -DestinationPath prior -Force
+          Expand-Archive ./Aurora-0.13-Launcher-Update.zip -DestinationPath prior -Force
           ./Test-Package.ps1 -Folder "$PWD/prior"
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0.12.2-Launcher-Update
-          path: Aurora-0.12.2-Launcher-Update.zip
+          name: Aurora-0.13-Launcher-Update
+          path: Aurora-0.13-Launcher-Update.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-previews
+          path: prior/preview-*.png
+          if-no-files-found: error
+      - name: Prepare owner preview
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = @(Get-ChildItem prior/preview-*.png | ForEach-Object FullName)
+          gh release create "aurora-0.13-$env:GITHUB_RUN_ID" Aurora-0.13-Launcher-Update.zip @assets --draft --target $env:GITHUB_SHA --title "Aurora 0.13 launcher preview" --notes "Extract Aurora-0.13-Launcher-Update.zip over Aurora 0.12.x, then open Aurora.cmd. Images show the launcher with example hardware and folder."

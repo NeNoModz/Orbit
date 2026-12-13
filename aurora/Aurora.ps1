@@ -32,78 +32,357 @@ if($Test){
     if($hitch -notmatch 'worst 160.+1 over 100'){throw $hitch}
     return $m
 }
-Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-[Windows.Forms.Application]::EnableVisualStyles()
-$f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.12.2'
-$f.AutoScroll=$true
-$f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(804,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
-$f.StartPosition='CenterScreen'
-$f.FormBorderStyle='FixedDialog'
-$f.MaximizeBox=$false
-$f.BackColor=[Drawing.ColorTranslator]::FromHtml('#101625')
-$f.ForeColor='White'
-$f.Font=New-Object Drawing.Font('Segoe UI',11)
-$f.AutoScaleMode='Dpi'
-function Item($type,$title,$x,$y,$w,$h){
-    $c=New-Object "Windows.Forms.$type"
-    $c.SetBounds($x,$y,$w,$h)
-    $c.Text=$title
-    if($type -ne 'Label'){$c.BackColor=[Drawing.ColorTranslator]::FromHtml('#25324A');$c.ForeColor='White'}
-    if($type -eq 'Button'){$c.FlatStyle='Flat';$c.FlatAppearance.BorderSize=0}
-    $f.Controls.Add($c)
-    return $c
+Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Windows.Forms
+# The XAML stays in the hash-checked script. No external theme code is loaded.
+$xaml=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="Aurora | Orbit"
+ Width="1060" Height="704" WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanMinimize"
+ FontFamily="Segoe UI" FontSize="14" Foreground="#F1F5F6" Background="#15181C"
+ UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" TextOptions.TextRenderingMode="ClearType">
+ <Window.Resources>
+  <SolidColorBrush x:Key="Mint" Color="#59E8C1"/>
+  <SolidColorBrush x:Key="Dim" Color="#A0ABB5"/>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#E6EEF2"/>
+   <Setter Property="Background" Value="#262B32"/><Setter Property="Padding" Value="16,9"/>
+   <Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="box" Background="{TemplateBinding Background}" CornerRadius="7" Padding="{TemplateBinding Padding}">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="box" Property="Opacity" Value="0.82"/></Trigger>
+     <Trigger Property="IsPressed" Value="True"><Setter TargetName="box" Property="Opacity" Value="0.64"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="Caption" TargetType="TextBlock">
+   <Setter Property="FontSize" Value="11"/><Setter Property="FontWeight" Value="Bold"/>
+   <Setter Property="Foreground" Value="#96A4AE"/>
+  </Style>
+  <Style x:Key="Nav" TargetType="RadioButton">
+   <Setter Property="Foreground" Value="#B4BFC9"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Height" Value="45"/>
+   <Setter Property="Margin" Value="0,2"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="tile" CornerRadius="7" Background="Transparent">
+     <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0">
+      <TextBlock Width="34" Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="17" VerticalAlignment="Center"/>
+      <ContentPresenter VerticalAlignment="Center"/>
+     </StackPanel>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="tile" Property="Background" Value="#22272E"/></Trigger>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="tile" Property="Background" Value="#15332F"/>
+      <Setter Property="Foreground" Value="{StaticResource Mint}"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ListBox">
+   <Setter Property="Background" Value="#0C0F12"/><Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ScrollViewer.VerticalScrollBarVisibility" Value="Disabled"/>
+   <Setter Property="ItemsPanel"><Setter.Value><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></Setter.Value></Setter>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBox">
+    <Border CornerRadius="7" Background="{TemplateBinding Background}" Padding="4"><ItemsPresenter/></Border>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="ListBoxItem">
+   <Setter Property="Foreground" Value="#B1BBC5"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontSize" Value="13"/><Setter Property="FontWeight" Value="SemiBold"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+    <Border x:Name="segment" Background="Transparent" CornerRadius="5" Padding="15,0" Height="31" MinWidth="53">
+     <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="segment" Property="Background" Value="#232B30"/></Trigger>
+     <Trigger Property="IsSelected" Value="True"><Setter TargetName="segment" Property="Background" Value="{StaticResource Mint}"/><Setter Property="Foreground" Value="#08251F"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="CheckBox">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
+    <Border Width="44" Height="24" CornerRadius="12" x:Name="track" Background="#424C55" Padding="4">
+     <Ellipse Width="16" Height="16" HorizontalAlignment="Left" x:Name="dot" Fill="#E8EDF1"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="{StaticResource Mint}"/>
+      <Setter TargetName="dot" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="dot" Property="Fill" Value="#08251F"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="Opacity" Value=".8"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <Border BorderBrush="#353C43" BorderThickness="1">
+ <Grid x:Name="surface" Background="#171A1F">
+  <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="88"/></Grid.RowDefinitions>
+  <Grid.ColumnDefinitions><ColumnDefinition Width="214"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+  <Grid Background="#101216">
+   <StackPanel Margin="15,0">
+    <StackPanel Orientation="Horizontal" Margin="11,29,0,41">
+     <Viewbox Width="33" Height="32"><Canvas Width="36" Height="32">
+      <Path Fill="#5FF1CC" Data="M0,31 L15,2 Q18,-2 21,2 L24,8 L11,31 Z"/>
+      <Path Fill="#29BDA6" Data="M14,31 L25.5,11 L36,31 L25,31 L23,26 L20,31 Z"/>
+     </Canvas></Viewbox>
+     <TextBlock Text="Aurora" FontFamily="Segoe UI Semibold" FontSize="26" Margin="10,-3,0,0"/>
+    </StackPanel>
+    <RadioButton Style="{StaticResource Nav}" x:Name="homeNav" Content="Play" Tag="&#xE768;" IsChecked="True"/>
+    <RadioButton Style="{StaticResource Nav}" x:Name="imageNav" Content="Graphics" Tag="&#xE7F4;"/>
+    <RadioButton Style="{StaticResource Nav}" x:Name="labNav" Content="Experiments" Tag="&#xE9D9;"/>
+    <RadioButton Style="{StaticResource Nav}" x:Name="toolsNav" Content="Tools" Tag="&#xE90F;"/>
+   </StackPanel>
+   <StackPanel VerticalAlignment="Bottom" Margin="26,0,18,24">
+    <TextBlock Style="{StaticResource Caption}" Text="YOUR SYSTEM" Margin="0,0,0,13"/>
+    <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
+    <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
+    <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
+    <TextBlock Text="Orbit   /   v0.13" Foreground="#8C99A5" FontSize="12"/>
+   </StackPanel>
+  </Grid>
+  <Grid Grid.Column="1">
+   <Grid.RowDefinitions><RowDefinition Height="172"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <Grid ClipToBounds="True">
+    <Image x:Name="sky" Stretch="UniformToFill"/>
+    <Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+     <GradientStop Color="#F4161A1F" Offset="0"/><GradientStop Color="#AB12171B" Offset=".34"/><GradientStop Color="#080B181B" Offset=".8"/>
+    </LinearGradientBrush></Rectangle.Fill></Rectangle>
+    <Rectangle><Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+     <GradientStop Color="#68060A10" Offset="0"/><GradientStop Color="#00171A1F" Offset=".33"/><GradientStop Color="#00171A1F" Offset=".69"/><GradientStop Color="#FF171A1F" Offset="1"/>
+    </LinearGradientBrush></Rectangle.Fill></Rectangle>
+    <StackPanel VerticalAlignment="Center" Margin="36,12,0,0">
+     <TextBlock x:Name="kicker" Text="GAME PROFILE" Style="{StaticResource Caption}" Foreground="{StaticResource Mint}"/>
+     <TextBlock x:Name="titleText" Text="Grand Theft Auto VI" FontWeight="Bold" FontSize="33" Margin="0,4,0,5"/>
+     <TextBlock x:Name="hint" Foreground="#D4E0E3"/>
+    </StackPanel>
+   </Grid>
+   <ScrollViewer x:Name="scroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="36,9,36,14">
+    <Grid>
+     <StackPanel x:Name="home"/>
+     <StackPanel x:Name="picture" Visibility="Collapsed"/>
+     <StackPanel x:Name="lab" Visibility="Collapsed"/>
+     <StackPanel x:Name="tools" Visibility="Collapsed"/>
+    </Grid>
+   </ScrollViewer>
+  </Grid>
+  <Grid Grid.ColumnSpan="2" Height="34" VerticalAlignment="Top">
+   <Border Background="Transparent" x:Name="dragArea" Margin="0,0,94,0"/>
+   <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+    <Button x:Name="minus" AutomationProperties.Name="Minimize" Background="Transparent" FontFamily="Segoe MDL2 Assets" FontSize="12" Content="&#xE921;" Width="45" Padding="0"/>
+    <Button x:Name="exitButton" AutomationProperties.Name="Close" Background="Transparent" FontFamily="Segoe MDL2 Assets" FontSize="12" Content="&#xE8BB;" Width="45" Padding="0"/>
+   </StackPanel>
+  </Grid>
+  <Border Grid.Row="1" Grid.ColumnSpan="2" Background="#101317" BorderThickness="0,1,0,0" BorderBrush="#2C3239" Padding="26,0,32,0">
+   <Grid VerticalAlignment="Center">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="188"/><ColumnDefinition Width="*"/><ColumnDefinition Width="112"/><ColumnDefinition Width="185"/></Grid.ColumnDefinitions>
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Ellipse x:Name="light" Fill="#F8C76A" Width="8" Height="8" Margin="0,0,9,0"/>
+     <TextBlock x:Name="status" FontWeight="SemiBold" Text="Select game folder"/>
+    </StackPanel>
+    <Border Grid.Column="1" Background="#1B2026" BorderBrush="#323A43" BorderThickness="1" CornerRadius="7" Padding="13,0" Height="42" Margin="0,0,8,0">
+     <DockPanel>
+      <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE8B7;" Margin="0,0,10,0" VerticalAlignment="Center" Foreground="{StaticResource Dim}"/>
+      <Grid>
+       <TextBlock x:Name="placeholder" Text="Paste your GTA VI folder path" Foreground="#97A4B0" VerticalAlignment="Center" IsHitTestVisible="False" FontSize="13"/>
+       <TextBox x:Name="folder" Background="Transparent" BorderThickness="0" Foreground="#ECF2F4" CaretBrush="White" FontSize="13" VerticalContentAlignment="Center" Padding="0" AutomationProperties.Name="Game folder"/>
+      </Grid>
+     </DockPanel>
+    </Border>
+    <Button x:Name="pick" Grid.Column="2" Content="Browse" Margin="0,0,14,0" Height="42"/>
+    <Button x:Name="play" Grid.Column="3" Background="{StaticResource Mint}" Foreground="#08241D" FontSize="16" Height="46">
+     <StackPanel Orientation="Horizontal"><Path Fill="#08241D" Data="M0 0 L11 7 L0 14 Z" VerticalAlignment="Center" Margin="0,0,10,0"/><TextBlock Text="Play"/></StackPanel>
+    </Button>
+   </Grid>
+  </Border>
+ </Grid>
+ </Border>
+</Window>
+'@
+$f=[Windows.Markup.XamlReader]::Parse($xaml)
+foreach($name in 'surface','adapter','monitor','sky','minus','exitButton','dragArea','hint','titleText','kicker','scroll','picture','tools','lab','folder','pick','play','placeholder','status','light','homeNav','imageNav','toolsNav','labNav'){
+    Set-Variable -Name $name -Value $f.FindName($name)
 }
-function Choice($title,$x,$y,$options,$width=275){
-    $null=Item Label $title $x $y $width 25
-    $c=Item ComboBox '' $x ($y+26) $width 32
-    $c.DropDownStyle='DropDownList'
-    $c.Items.AddRange($options)
-    $c.SelectedIndex=0
-    return $c
+$quick=$f.FindName('home')
+$bounds=[Windows.SystemParameters]::WorkArea
+$scale=[math]::Min(1.0,[math]::Min(($bounds.Width-12)/1060,($bounds.Height-12)/568))
+$f.Width=[math]::Round(1060*$scale)
+$f.Height=[math]::Min(704*$scale,$bounds.Height-12)
+$surface.LayoutTransform=[Windows.Media.ScaleTransform]::new($scale,$scale)
+$dragArea.Add_MouseLeftButtonDown({if($_.LeftButton -eq 'Pressed'){$f.DragMove()}})
+$minus.Add_Click({$f.WindowState='Minimized'})
+$exitButton.Add_Click({$f.Close()})
+$skyFile=Join-Path $PSScriptRoot 'aurora-sky.png'
+if(Test-Path -LiteralPath $skyFile){
+    $sky.Source=[Windows.Media.Imaging.BitmapImage]::new([uri]$skyFile)
 }
-$logo=Item Label 'A U R O R A' 30 20 300 45
-$logo.Font=New-Object Drawing.Font('Segoe UI',22, [Drawing.FontStyle]::Bold)
-$logo.ForeColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
-$null=Item Label 'ORBIT    /    WINDOWS 11' 440 36 200 26
-$info=Item Label 'Display detection unavailable' 32 77 590 25
+$adapter.Text='Windows 11'
+$monitor.Text='Display unavailable'
 try{
     $gpu=Get-CimInstance Win32_VideoController | Where-Object CurrentHorizontalResolution | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
-    if($gpu){$info.Text="$($gpu.Name)    /    $($gpu.CurrentHorizontalResolution) x $($gpu.CurrentVerticalResolution)    /    $($gpu.CurrentRefreshRate) Hz"}
+    if($gpu){
+        $adapter.Text=$gpu.Name
+        $monitor.Text="$($gpu.CurrentHorizontalResolution) x $($gpu.CurrentVerticalResolution)   /   $($gpu.CurrentRefreshRate) Hz"
+    }
 }catch{}
-$mode=Choice 'Output and reconstruction' 32 133 @('4K   /   Quality','1440p   /   Native AA','4K   /   Balanced','4K   /   Ultra Quality')
-$up=Choice 'Upscaler' 342 133 @('FSR','XeSS')
-$fg=Choice 'Frame generation' 32 216 @('Off','XeSS 2x','FSR 2x')
-$rate=Choice 'Game FPS cap' 342 216 @('30','60','Uncapped')
-$consoleBox=Choice 'Console profile' 32 299 @('Series X','Series S')
-$clarity=Choice 'FSR output sharpening' 342 299 @('0.3   /   Original','0.4   /   Crisp','0.2   /   Soft','Off')
-$hint=Item Label '' 32 101 600 28
-$hint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
-function Update-Picture {
-    $clarity.Enabled=$up.Text -eq 'FSR'
-    $hint.Text=@('2560 x 1440 to 4K   /   Original render size',
-        '2560 x 1440   /   Native anti-aliasing',
-        '2224 x 1248 to 4K   /   Lower GPU load',
-        '2960 x 1664 to 4K   /   34% more pixels than Quality')[$mode.SelectedIndex]
+function Heading($panel,$caption){
+    $label=[Windows.Controls.TextBlock]::new()
+    $label.Style=$f.Resources['Caption']
+    $label.Text=$caption
+    $label.Margin='0,8,0,12'
+    [void]$panel.Children.Add($label)
 }
-$mode.Add_SelectedIndexChanged({Update-Picture})
-$up.Add_SelectedIndexChanged({Update-Picture})
+function Row($panel,$title,$description,$widget){
+    $line=[Windows.Controls.Border]::new()
+    $line.BorderBrush='#2C3239'
+    $line.BorderThickness='0,1,0,0'
+    $line.MinHeight=74
+    $line.Padding='0,10,0,10'
+    $group=[Windows.Controls.DockPanel]::new()
+    $line.Child=$group
+    $widget.VerticalAlignment='Center'
+    [Windows.Automation.AutomationProperties]::SetName($widget,$title)
+    [Windows.Controls.DockPanel]::SetDock($widget,'Right')
+    [void]$group.Children.Add($widget)
+    $labels=[Windows.Controls.StackPanel]::new()
+    $labels.VerticalAlignment='Center'
+    $labels.Margin='0,0,16,0'
+    $label=[Windows.Controls.TextBlock]::new()
+    $label.Text=$title
+    $label.FontWeight='SemiBold'
+    $label.FontSize=15
+    $sub=[Windows.Controls.TextBlock]::new()
+    $sub.Margin='0,4,0,0'
+    $sub.Text=$description
+    $sub.FontSize=13
+    $sub.Foreground=$f.Resources['Dim']
+    $sub.TextWrapping='Wrap'
+    [void]$labels.Children.Add($label)
+    [void]$labels.Children.Add($sub)
+    [void]$group.Children.Add($labels)
+    [void]$panel.Children.Add($line)
+    $widget.Add_IsEnabledChanged({$this.Parent.Opacity=if($this.IsEnabled){1.0}else{0.55}})
+    return $widget
+}
+function Choice($panel,$title,$description,$options){
+    $control=[Windows.Controls.ListBox]::new()
+    foreach($option in $options){[void]$control.Items.Add($option)}
+    $control.SelectedIndex=0
+    Row $panel $title $description $control
+}
+function SwitchRow($title,$description){
+    Row $lab $title $description ([Windows.Controls.CheckBox]::new())
+}
+function ActionRow($title,$description,$action){
+    $button=[Windows.Controls.Button]::new()
+    $button.Content=$action
+    $button.MinWidth=150
+    Row $tools $title $description $button
+}
+Heading $quick 'QUICK SETTINGS'
+$consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
+$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra')
+$up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('FSR','XeSS')
+$fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
+$rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
+Heading $picture 'IMAGE QUALITY'
+$clarity=Choice $picture 'FSR sharpening' 'Available when FSR is the selected upscaler.' @('Original','Crisp','Soft','Off')
+$af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x')
+$distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
+$reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
+Heading $lab 'EXPERIMENTAL SETTINGS'
+$detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges for shimmer.'
+$cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
+$pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
+$preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
+$vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
+Heading $tools 'PERFORMANCE'
+$bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
+$compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
+$reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
+$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram}
+$pages=@($quick,$picture,$lab,$tools)
+$tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
+function Update-Picture {
+    $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
+    $cadence.IsEnabled=$fg.SelectedItem -eq 'FSR 2x'
+    $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
+    if($i -lt 0){return}
+    $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
+    $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools')[$i]
+    $render=@('2560 x 1440   &#x2192;   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   &#x2192;   3840 x 2160','2960 x 1664   &#x2192;   3840 x 2160')[$mode.SelectedIndex]
+    $render=$render.Replace('&#x2192;',[string][char]0x2192)
+    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','Benchmark performance and compare captures.')[$i]
+}
+foreach($tab in $tabs){
+    $tab.Add_Checked({
+        for($j=0;$j -lt $tabs.Length;$j++){
+            $pages[$j].Visibility=if($tabs[$j].IsChecked){'Visible'}else{'Collapsed'}
+        }
+        $scroll.ScrollToTop()
+        Update-Picture
+    })
+}
+foreach($control in @($mode,$up,$fg)){$control.Add_SelectionChanged({Update-Picture})}
+$reset.Add_Click({
+    foreach($control in $choices.Values){$control.SelectedIndex=0}
+    foreach($control in $flags.Values){$control.IsChecked=$false}
+    $homeNav.IsChecked=$true
+})
+$ini=Join-Path $PSScriptRoot 'jaxe.ini'
+$statePath=Join-Path $PSScriptRoot 'aurora-settings.json'
+function Save-Preferences {
+    $state=[ordered]@{}
+    foreach($key in $choices.Keys){$state[$key]=$choices[$key].SelectedIndex}
+    foreach($key in $flags.Keys){$state[$key]=$flags[$key].IsChecked}
+    $state.folder=$folder.Text
+    $tmp="$statePath.$([guid]::NewGuid()).tmp"
+    $state | ConvertTo-Json | Set-Content -LiteralPath $tmp -Encoding UTF8
+    if(Test-Path -LiteralPath $statePath){[IO.File]::Replace($tmp,$statePath,"$statePath.bak")}
+    else{[IO.File]::Move($tmp,$statePath)}
+}
+function Restore-Preferences {
+    if(!(Test-Path -LiteralPath $statePath)){return}
+    try{$state=Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{return}
+    foreach($key in $choices.Keys){
+        $index=$state.$key
+        if(($index -is [int] -or $index -is [long]) -and $index -ge 0 -and $index -lt $choices[$key].Items.Count){
+            $choices[$key].SelectedIndex=[int]$index
+        }
+    }
+    foreach($key in $flags.Keys){if($state.$key -is [bool]){$flags[$key].IsChecked=$state.$key}}
+    if($state.folder -is [string]){$folder.Text=$state.folder}
+}
+function Update-Location {
+    $light.Fill='#F8C76A'
+    $placeholder.Visibility=if($folder.Text){'Collapsed'}else{'Visible'}
+    if(!$folder.Text){$status.Text='Select game folder';return}
+    try{
+        $game=Resolve-OrbitGame $folder.Text
+        if($game.TitleId -eq '00000000'){$status.Text='Missing title ID';return}
+        $light.Fill=$f.Resources['Mint']
+        $status.Text='Ready to play'
+    }catch{$status.Text='Check game folder'}
+}
+$folder.Add_TextChanged({
+    $placeholder.Visibility=if($folder.Text){'Collapsed'}else{'Visible'}
+    $light.Fill='#F8C76A'
+    $status.Text=if($folder.Text){'Check on Play'}else{'Select game folder'}
+})
+$folder.Add_LostKeyboardFocus({Update-Location})
+$folder.Add_KeyDown({if($_.Key -eq 'Return'){Update-Location}})
+if(Test-Path -LiteralPath $ini){
+    foreach($line in Get-Content -LiteralPath $ini -Encoding UTF8){
+        if($line -match '^GameDir=(.+)$'){$folder.Text=$Matches[1]}
+    }
+}
+if(!$Smoke){
+    Restore-Preferences
+    $f.Add_Closing({try{Save-Preferences}catch{[void][Windows.MessageBox]::Show("Could not save launcher preferences. $($_.Exception.Message)")}})
+}
+Update-Location
 Update-Picture
-$af=Choice 'Texture filtering' 32 365 @('Profile','8x','16x') 175
-$distance=Choice 'Object distance' 237 365 @('Profile','1.5') 175
-$reflection=Choice 'Reflections' 442 365 @('Profile','High') 175
-$detail=Item CheckBox "Experimental texture detail" 32 433 286 29
-$cadence=Item CheckBox "FSR 2x timing (experimental)" 326 433 306 29
-$cadence.Enabled=$false
-$fg.Add_SelectedIndexChanged({$cadence.Enabled=$fg.Text -eq 'FSR 2x'})
-$pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 468 580 29
-$preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 507 585 30
-$vram=Item CheckBox "Release idle graphics memory under pressure (experimental)" 32 547 585 30
-$compare=Item Button 'Compare captures' 32 592 275 42
-$bench=Item Button 'Jaxe benchmark   /   1080p' 342 592 275 42
-$play=Item Button 'Apply profile and play' 32 725 585 52
-$play.BackColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
-$play.ForeColor=[Drawing.ColorTranslator]::FromHtml('#101625')
 $compare.Add_Click({
     try{
         $d=New-Object Windows.Forms.OpenFileDialog
@@ -119,24 +398,6 @@ $compare.Add_Click({
         [void][Windows.Forms.MessageBox]::Show(($report -join [Environment]::NewLine),'Present intervals')
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 })
-$ini=Join-Path $PSScriptRoot 'jaxe.ini'
-$pick=Item Button 'Game folder' 32 653 155 42
-$folder=Item TextBox '' 198 659 419 32
-$status=Item Label 'Choose the folder containing game_scarlett_master.exe' 32 697 585 24
-$folder.Add_TextChanged({
-    $status.Text='Click Play to check the selected folder.'
-})
-if(Test-Path -LiteralPath $ini){
-    foreach($line in Get-Content -LiteralPath $ini -Encoding UTF8){
-        if($line -match '^GameDir=(.+)$'){$folder.Text=$Matches[1]}
-    }
-}
-if($folder.Text){
-    try{
-        $loaded=Resolve-OrbitGame $folder.Text
-        $status.Text="Found $($loaded.Exe)"
-    }catch{$status.Text='Game missing. Choose the folder containing game_scarlett_master.exe.'}
-}
 $pick.Add_Click({
     $dialog=New-Object Windows.Forms.FolderBrowserDialog
     $dialog.ShowNewFolderButton=$false
@@ -144,8 +405,7 @@ $pick.Add_Click({
     try{
         if($dialog.ShowDialog() -eq 'OK'){
             $folder.Text=$dialog.SelectedPath
-            $chosen=Resolve-OrbitGame $folder.Text
-            $status.Text="Found $($chosen.Exe)"
+            Update-Location
         }
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
     finally{$dialog.Dispose()}
@@ -157,17 +417,18 @@ function Save-Profile {
         if($answer -ne 'Yes'){throw 'Launch canceled. No profile changes saved.'}
     }
     $folder.Text=$game.Dir
+    Update-Location
     $lines=@()
     if(Test-Path -LiteralPath $ini){$lines=@(Get-Content -LiteralPath $ini -Encoding UTF8)}
     $values=[ordered]@{
         GameDir=$folder.Text; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
         Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
-        Profile='High end'; Compile='Smooth'; Console=$consoleBox.Text; Ultrawide='Off'
+        Profile='High end'; Compile='Smooth'; Console=$consoleBox.SelectedItem; Ultrawide='Off'
         Resolution=@('4K','1440p','4K','4K')[$mode.SelectedIndex]
         UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality')[$mode.SelectedIndex]
-        D_lod_scale=$distance.Text; D_reflection_quality=$(if($reflection.SelectedIndex){'high'}else{'Profile'})
-        D_upscaler_sharpening=$(if($up.Text -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
-        Upscaler=$up.Text; FrameGen=$fg.Text; FrameRate=$rate.Text
+        D_lod_scale=$distance.SelectedItem; D_reflection_quality=$(if($reflection.SelectedIndex){'high'}else{'Profile'})
+        D_upscaler_sharpening=$(if($up.SelectedItem -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
+        Upscaler=$up.SelectedItem; FrameGen=$fg.SelectedItem; FrameRate=$rate.SelectedItem
         FsrVersion='3.1 (FSR 3)'; Overlay='Off'
         AntiLag=$(if($fg.SelectedIndex -eq 1){'Off'}else{'On'})
     }
@@ -178,12 +439,12 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark){
-    $env:AURORA_VRAM=if($vram.Checked -and !$benchmark){"1"}else{"0"}
-    $env:AURORA_PRELOAD=if($preload.Checked -and !$benchmark){"1"}else{"0"}
-    $env:AURORA_PACING=if($pacing.Checked -and !$benchmark){"1"}else{"0"}
-    $env:AURORA_FSR_CADENCE=if($cadence.Checked -and $fg.Text -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
+    $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_FSR_CADENCE=if($cadence.IsChecked -and $fg.SelectedItem -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16')[$af.SelectedIndex]}
-    $env:AURORA_DETAIL=if($detail.Checked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
 function Run-Jaxe($benchmark){
     try{
@@ -211,21 +472,21 @@ if($Smoke){
     $distance.SelectedIndex=1
     $reflection.SelectedIndex=1
     $fg.SelectedIndex=2
-    $cadence.Checked=$true
+    $cadence.IsChecked=$true
     Set-Experiments $false
-    if(!$cadence.Enabled -or $env:AURORA_FSR_CADENCE -ne '1'){throw 'FSR cadence'}
+    if(!$cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '1'){throw 'FSR cadence'}
     Set-Experiments $true
     if($env:AURORA_FSR_CADENCE -ne '0'){throw 'Benchmark cadence'}
     $fg.SelectedIndex=1
     Set-Experiments $false
-    if($cadence.Enabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
+    if($cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
     $fg.SelectedIndex=0
-    $vram.Checked=$true
+    $vram.IsChecked=$true
     Set-Experiments $false
     if($env:AURORA_AF -ne '16' -or $env:AURORA_VRAM -ne '1'){throw 'Pressure control failed'}
     Set-Experiments $true
     if($env:AURORA_AF -ne '1' -or $env:AURORA_VRAM -ne '0'){throw 'Benchmark should use baseline memory settings'}
-    $vram.Checked=$false
+    $vram.IsChecked=$false
     $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
     $rate.SelectedIndex=2
@@ -238,7 +499,7 @@ if($Smoke){
     }
     $up.SelectedIndex=1
     Save-Profile
-    if($clarity.Enabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
+    if($clarity.IsEnabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
     $af.SelectedIndex=0
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
@@ -247,7 +508,39 @@ if($Smoke){
     $clarity.SelectedIndex=0
     $up.SelectedIndex=0
     Save-Profile
-    $f.Dispose()
+    $mode.SelectedIndex=2
+    $detail.IsChecked=$true
+    Save-Preferences
+    $mode.SelectedIndex=0
+    $detail.IsChecked=$false
+    Restore-Preferences
+    if($mode.SelectedIndex -ne 2 -or !$detail.IsChecked){throw 'Settings restore failed'}
+    $mode.SelectedIndex=0
+    $detail.IsChecked=$false
+    $folder.Text=''
+    Update-Location
+    if($status.Text -ne 'Select game folder'){throw 'Empty game path not detected'}
+    $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
+    Update-Location
+    if($status.Text -ne 'Ready to play'){throw 'Fixture not detected'}
+    $folder.Text='E:\Games\Grand Theft Auto VI'
+    $adapter.Text='AMD Radeon RX 7800 XT'
+    $monitor.Text='3840 x 2160   /   188 Hz'
+    $f.Show()
+    foreach($tab in $tabs){
+        $tab.IsChecked=$true
+        $f.UpdateLayout()
+        if($pages[[array]::IndexOf($tabs,$tab)].Visibility -ne 'Visible'){throw 'Navigation failed'}
+        foreach($density in 1,1.5){
+            $bitmap=[Windows.Media.Imaging.RenderTargetBitmap]::new([int]($surface.ActualWidth*$density),[int]($surface.ActualHeight*$density),96*$density,96*$density,[Windows.Media.PixelFormats]::Pbgra32)
+            $bitmap.Render($surface)
+            $png=[Windows.Media.Imaging.PngBitmapEncoder]::new()
+            $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+            $file=[IO.File]::Create((Join-Path $PSScriptRoot ("preview-"+$tab.Name+"-"+[int](100*$density)+".png")))
+            try{$png.Save($file)}finally{$file.Dispose()}
+        }
+    }
+    $f.Close()
     return
 }
 [void]$f.ShowDialog()

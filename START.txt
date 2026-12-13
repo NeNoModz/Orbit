@@ -1,10 +1,10 @@
-ORBIT   /   AURORA 0.12.2    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.13    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
 
-Open Aurora.cmd. Click Game folder and choose the directory containing
-game_scarlett_master.exe. Play saves the path. Aurora can stay elsewhere.
+Open Aurora.cmd. Click Browse and choose the directory containing
+game_scarlett_master.exe. Your choices are saved on exit. Aurora can stay elsewhere.
 Keep MicrosoftGame.Config beside the EXE for the correct save location.
 First play needs internet for the Microsoft D3D12 runtime from NuGet.
 Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.
@@ -58,5 +58,5 @@ Leave it off for the original timing. It cannot prevent a game stall.
 NATIVE FPS / 0.10
 For a throughput test select Uncapped and frame generation Off. Keep 4K
 Quality and the same graphics options on both runs. Use the same warmed-up
-route with Apply profile and play. The separate 1080p benchmark changes
+route with Play. The separate 1080p benchmark changes
 resolution. Return to your preferred cap after testing.
