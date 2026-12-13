@@ -1,0 +1,19 @@
+ORBIT   /   AURORA 0.4    Windows 11 x64   |   Experimental
+Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
+Keep your existing installations separate. No Jaxe install or compiler required.
+Use a supported game folder you own. The package includes no game or saves.
+
+Open Aurora.cmd and select MicrosoftGame.Config in your game folder.
+Keep the executable referenced in that file beside it. Play saves the selection.
+First play needs internet for the Microsoft D3D12 runtime from NuGet.
+Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.
+AMD FidelityFX and SDL3 are included. See licenses. Install Microsoft's current
+Visual C++ x64 redistributable if Windows reports a missing VCRUNTIME DLL.
+If Windows blocks scripts, verify the original ZIP and its source before
+using Properties > Unblock on that ZIP and extracting again.
+
+Start with 4K Quality, Series X, 30 FPS and generation off. The target render
+size is 2560 x 1440. Check F10 and logs/settings-* to verify. Let shaders
+warm up before comparing. Test pacing and texture detail one at a time.
+Compare frame generation separately. No in-game performance guarantee.
+See AURORA.md for test procedure. The 1080p benchmark is a separate preset.

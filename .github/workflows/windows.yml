@@ -1,8 +1,14 @@
 name: Aurora Windows build
 on:
   workflow_dispatch:
+    inputs:
+      reuse_engine:
+        description: Repackage verified 0.3 engine only if build inputs match
+        type: boolean
+        default: false
 permissions:
   contents: read
+  actions: read
 jobs:
   windows:
     runs-on: windows-2022
@@ -10,16 +16,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - name: Test and build x64
+        if: ${{ !inputs.reuse_engine }}
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_engine
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49090759096
+          name: Aurora-Windows-x64-overlay
+          path: prior
+      - name: Package unchanged engine and compiled shaders
+        if: inputs.reuse_engine
+        shell: pwsh
+        run: |
+          git diff --exit-code 95bc0c5745e0e0e4531029d2b9dff4c5e7667ef3 HEAD -- apps crates shaders locales .cargo Cargo.toml Cargo.lock rust-toolchain.toml
+          if($LASTEXITCODE){throw 'Run a full build after engine changes'}
+          ./Package-Aurora.ps1 -Engine prior/bin/jaxe.exe -Shaders prior/bin/shader-replace
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-Windows-x64-overlay
-          path: Aurora-overlay-*/
+          name: Orbit-Aurora-0.4-Windows-x64
+          path: target/Aurora/
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
+  verify:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: Test-Package.ps1
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Orbit-Aurora-0.4-Windows-x64
+          path: ${{ runner.temp }}/Fresh Orbit
+      - name: Check extracted archive without a previous installation
+        shell: powershell
+        run: ./Test-Package.ps1 -Folder "$env:RUNNER_TEMP\Fresh Orbit"

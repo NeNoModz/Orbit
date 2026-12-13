@@ -11,10 +11,4 @@ cargo test --locked -p jaxe-gpu --lib aurora
 if($LASTEXITCODE){throw 'GPU unit tests failed'}
 cargo build --locked -p jaxe --release
 if($LASTEXITCODE){throw 'Build failed'}
-$out=Join-Path $PSScriptRoot ('Aurora-overlay-'+(Get-Date -Format yyyyMMdd-HHmmss))
-New-Item -ItemType Directory -Path $out | Out-Null
-$bin=New-Item -ItemType Directory -Path (Join-Path $out 'bin')
-Copy-Item target/release/jaxe.exe $bin.FullName
-Copy-Item target/shader-replace $bin.FullName -Recurse
-Copy-Item aurora/Aurora.cmd,aurora/Aurora.ps1,release/jaxe.ps1,LICENSE,AURORA.md $out
-Write-Host "Overlay ready in $out"
+& ./Package-Aurora.ps1 -Engine target/release/jaxe.exe -Shaders target/shader-replace

@@ -1,4 +1,4 @@
-param([switch]$Test)
+param([switch]$Test,[switch]$Smoke)
 $ErrorActionPreference='Stop'
 function Update-Ini($lines,$values){
     $result = foreach($line in $lines){
@@ -34,8 +34,8 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Aurora  /  Jaxe'
-$f.ClientSize='650,584'
+$f.Text='Orbit  /  Aurora 0.4'
+$f.ClientSize='650,654'
 $f.StartPosition='CenterScreen'
 $f.FormBorderStyle='FixedDialog'
 $f.MaximizeBox=$false
@@ -63,7 +63,7 @@ function Choice($title,$x,$y,$options){
 $logo=Item Label 'A U R O R A' 30 20 300 45
 $logo.Font=New-Object Drawing.Font('Segoe UI',22, [Drawing.FontStyle]::Bold)
 $logo.ForeColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
-$null=Item Label 'JAXE    /    WINDOWS 11' 440 36 200 26
+$null=Item Label 'ORBIT    /    WINDOWS 11' 440 36 200 26
 $info=Item Label 'Display detection unavailable' 32 77 590 52
 try{
     $gpu=Get-CimInstance Win32_VideoController | Where-Object CurrentHorizontalResolution | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
@@ -75,11 +75,11 @@ $fg=Choice 'Frame generation' 32 216 @('Off','XeSS 2x','FSR 2x')
 $rate=Choice 'Game FPS cap' 342 216 @('30','60')
 $consoleBox=Choice 'Console profile' 32 299 @('Series X','Series S')
 $null=Item Label "FSR Quality at 4K targets 2560 x 1440 internally. Check F10 after launch." 342 321 278 60
-$detail=Item CheckBox "Experimental texture detail (patched builds only)" 32 363 540 29
+$detail=Item CheckBox "Experimental texture detail" 32 363 540 29
 $pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 398 580 29
 $compare=Item Button 'Compare captures' 32 442 275 42
 $bench=Item Button 'Jaxe benchmark   /   1080p' 342 442 275 42
-$play=Item Button 'Apply profile and play' 32 505 585 52
+$play=Item Button 'Apply profile and play' 32 575 585 52
 $play.BackColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
 $play.ForeColor=[Drawing.ColorTranslator]::FromHtml('#101625')
 $compare.Add_Click({
@@ -97,30 +97,67 @@ $compare.Add_Click({
         [void][Windows.Forms.MessageBox]::Show(($report -join [Environment]::NewLine),'Present intervals')
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 })
+$ini=Join-Path $PSScriptRoot 'jaxe.ini'
+$pick=Item Button 'Choose game' 32 503 160 44
+$folder=Item Label '' 205 511 410 53
+$folder.AutoEllipsis=$true
+$folder.Text='Select MicrosoftGame.Config'
+$folder.Tag=''
+if(Test-Path -LiteralPath $ini){
+    foreach($line in Get-Content -LiteralPath $ini -Encoding UTF8){
+        if($line -match '^GameDir=(.+)$'){$folder.Tag=$Matches[1]; $folder.Text=$folder.Tag}
+    }
+}
+function Check-Game($dir){
+    if(!$dir){throw 'Choose MicrosoftGame.Config first.'}
+    $cfg=Join-Path $dir 'MicrosoftGame.Config'
+    $xml=Get-Content -LiteralPath $cfg -Raw
+    $exe=[regex]::Match($xml,'<Executable\s+Name="([^"]+)"').Groups[1].Value
+    if(!$exe -or $exe -match '[\\/:]' -or !$exe.EndsWith('.exe',[StringComparison]::OrdinalIgnoreCase) -or !(Test-Path -LiteralPath (Join-Path $dir $exe) -PathType Leaf)){
+        throw 'Expected a supported MicrosoftGame.Config and its named .exe in the same folder.'
+    }
+}
+$pick.Add_Click({
+    $dialog=New-Object Windows.Forms.OpenFileDialog
+    $dialog.Filter='Game configuration|MicrosoftGame.Config'
+    try{
+        if($dialog.ShowDialog() -eq 'OK'){
+            $dir=Split-Path -LiteralPath $dialog.FileName
+            Check-Game $dir
+            $folder.Tag=$dir
+            $folder.Text=$dir
+        }
+    }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
+    finally{$dialog.Dispose()}
+})
+function Save-Profile {
+    Check-Game $folder.Tag
+    $lines=@()
+    if(Test-Path -LiteralPath $ini){$lines=@(Get-Content -LiteralPath $ini -Encoding UTF8)}
+    $values=[ordered]@{
+        GameDir=$folder.Tag; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
+        Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
+        Profile='High end'; Compile='Smooth'; Console=$consoleBox.Text; Ultrawide='Off'
+        Resolution=@('4K','1440p','4K')[$mode.SelectedIndex]
+        UpscaleQuality=@('Quality','Native','Balanced')[$mode.SelectedIndex]
+        Upscaler=$up.Text; FrameGen=$fg.Text; FrameRate=$rate.Text
+        FsrVersion='3.1 (FSR 3)'; Overlay='Off'
+        AntiLag=$(if($fg.SelectedIndex -eq 1){'Off'}else{'On'})
+    }
+    $tmp="$ini.$([guid]::NewGuid()).tmp"
+    Update-Ini $lines $values | Set-Content -LiteralPath $tmp -Encoding UTF8
+    if(Test-Path -LiteralPath $ini){
+        [IO.File]::Replace($tmp,$ini,"$ini.bak")
+    }else{[IO.File]::Move($tmp,$ini)}
+}
 function Run-Jaxe($benchmark){
     try{
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
-        $ini=Join-Path $PSScriptRoot 'jaxe.ini'
-        if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close Jaxe before changing settings.'}
-        $lines=Get-Content -LiteralPath $ini -Encoding UTF8
-        if(!($lines -match '^GameDir=.+')){throw 'Finish setup in Jaxe first.'}
-        $source=Get-Content -Raw -LiteralPath $scriptPath
-        if(!$source.Contains('[switch]$NoGui') -or !$source.Contains('[switch]$Benchmark')){throw 'Unsupported Jaxe version.'}
+        if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
+        if(!(Test-Path -LiteralPath $scriptPath)){throw 'Extract the full archive first.'}
+        Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         if($benchmark){$arguments+=' -Benchmark'}
-        else{
-            $values=[ordered]@{
-                Profile='High end'; Compile='Smooth'; Console=$consoleBox.Text; Ultrawide='Off'
-                Resolution=@('4K','1440p','4K')[$mode.SelectedIndex]
-                UpscaleQuality=@('Quality','Native','Balanced')[$mode.SelectedIndex]
-                Upscaler=$up.Text; FrameGen=$fg.Text; FrameRate=$rate.Text
-                FsrVersion='3.1 (FSR 3)'; Overlay='Off'
-                AntiLag=$(if($fg.SelectedIndex -eq 1){'Off'}else{'On'})
-            }
-            $tmp="$ini.$([guid]::NewGuid()).tmp"
-            Update-Ini $lines $values | Set-Content -LiteralPath $tmp -Encoding UTF8
-            [IO.File]::Replace($tmp,$ini,"$ini.$(Get-Date -Format yyyyMMddHHmmssfff).bak")
-        }
         $env:AURORA_PACING=if($pacing.Checked -and !$benchmark){"1"}else{"0"}
         $env:AURORA_DETAIL=if($detail.Checked -and !$benchmark){"1"}else{"0"}
         Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
@@ -129,4 +166,11 @@ function Run-Jaxe($benchmark){
 }
 $play.Add_Click({Run-Jaxe $false})
 $bench.Add_Click({Run-Jaxe $true})
+if($Smoke){
+    $folder.Tag=Join-Path $PSScriptRoot 'Fixture Game'
+    Save-Profile
+    Save-Profile
+    $f.Dispose()
+    return
+}
 [void]$f.ShowDialog()

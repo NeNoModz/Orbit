@@ -1,6 +1,6 @@
 # jaxe launcher: picks a profile (High end or Low end), writes the game's settings, runs the game.
 # Settings live in jaxe.ini beside this file; every run writes logs\run-<time>.log and logs\settings-<time>.txt.
-param([switch]$NoGui, [int]$Tune = 0, [switch]$Benchmark)
+param([switch]$NoGui, [int]$Tune = 0, [switch]$Benchmark, [switch]$AuroraCheck)
 $ErrorActionPreference = 'Stop'
 # TLS 1.2 for every request from the start: the update check ran before any download set it, and on PCs where
 # Windows PowerShell still offers only old TLS the server dropped it ("The underlying connection was closed").
@@ -1542,10 +1542,10 @@ function Start-Game($s, $hw) {
     $keroOn = $s.Kerosene -eq 'On' -and $s.Mods -ne 'Off' -and ($s.Multiplayer -ne 'On' -or $viseFixed)
     if ($keroOn -and -not (Set-Kerosene $true)) { Show-Msg 'Kerosene could not be downloaded (offline?). The game starts without it.' | Out-Null }
     if (-not $keroOn) { [void](Set-Kerosene $false) }
-    if (-not (Get-Agility)) { Show-Msg "bin\D3D12 is not the DirectX 12 Agility SDK $AgilityVer this build runs with, and it could not be downloaded (offline?). The game may not start: try Tools > Update DirectX when online." 'OK' 'Warning' | Out-Null }
+    if (-not (Get-Agility)) { if ($NoGui) { throw "DirectX runtime setup failed. Check internet access and retry." }; Show-Msg "bin\D3D12 is not the DirectX 12 Agility SDK $AgilityVer this build runs with, and it could not be downloaded (offline?). The game may not start: try Tools > Update DirectX when online." 'OK' 'Warning' | Out-Null }
     Initialize-Cache
     Install-BundledSave
-    [void](Sync-FromGame)
+    if (-not $NoGui) { [void](Sync-FromGame) }
     $l = Get-Launch $hw $s
     # A DualSense connected: its adaptive triggers, light bar, R2 notch, haptics and touchpad come from jaxe's own HID
     # reader, which only runs while SDL does not read the pads; SDL is pointed at an empty folder so it stays out.
@@ -1958,6 +1958,18 @@ function Start-Compile {
 try {
 $hw = Get-Hardware
 $s = Load-Settings
+if ($AuroraCheck) {
+    if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
+    $launch = Get-Launch $hw $s
+    if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
+        $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
+        throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
+    }
+    if (-not (Get-Agility)) { throw 'DirectX setup failed' }
+    if (-not (Get-Xess)) { throw 'Intel setup failed' }
+    Write-Output 'Aurora first run verified'
+    exit 0
+}
 # Files from a downloaded zip carry Windows' 'from the internet' mark: starting jaxe.exe then asks first, and a
 # cancelled prompt broke Compile Shaders ('operation was canceled by the user'). Our own files only.
 foreach ($d in $Bin, (Join-Path $Root 'optiscaler')) {
@@ -9061,6 +9073,7 @@ $script:uiWin.Show()
 [Environment]::Exit(0)
 
 } catch {
+    if ($AuroraCheck) { throw }
     [void][Windows.Forms.MessageBox]::Show("The launcher hit an error:`n`n$($_.Exception.Message)`n`n$($_.InvocationInfo.PositionMessage)", 'jaxe', 'OK', 'Error')
     [Environment]::Exit(1)
 }
