@@ -198,3 +198,13 @@ F10 uses Aurora Settings with the launcher palette and a mint focus stripe.
 The F9 display uses Aurora worker labels and version, and the pipeline
 banner uses the same accent. Only displayed names change. Keep bin/jaxe.exe,
 jaxe.ps1, jaxe.ini and the existing data and shader-cache paths in place.
+
+For an existing 0.12 or 0.13 installation, close the game and Aurora.
+Extract Aurora-0.14-Update.zip directly into the folder containing Aurora.cmd
+and replace matching files, including bin/jaxe.exe. The update omits
+bindings.ini, user settings, saves and caches. Use the full Windows x64
+archive in a fresh folder for a new installation.
+
+![Aurora settings, performance overlay and pipeline progress](docs/Aurora-0.14-Preview.png)
+
+Preview rendered with sample data. Actual placement and scale depend on the display.

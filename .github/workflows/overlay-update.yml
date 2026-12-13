@@ -1,0 +1,40 @@
+name: Stage Aurora 0.14 upgrade for 0.12 and 0.13 installations
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: docs
+      - name: Package the verified overlay and launcher without user settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: aurora-0.14-49120752422
+        run: |
+          set -euo pipefail
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          full=Orbit-Aurora-0.14-Windows-x64.zip
+          small=Aurora-0.14-Update.zip
+          gh release download "$TAG" --pattern "$full"
+          echo "4adfdb40492b82959012bb3d2ca834ffffb78c6c06d1ef489024c938d4fd0425  $full" | sha256sum -c -
+          python3 - "$full" "$small" <<'PY'
+          import hashlib, sys, zipfile
+          names = ['Aurora.cmd', 'Aurora.ps1', 'jaxe.ps1', 'GamePath.ps1', 'aurora-sky.png',
+                   'bin/jaxe.exe', 'AURORA.md', 'SOURCE.txt', 'START.txt', 'LICENSE']
+          with zipfile.ZipFile(sys.argv[1]) as source, zipfile.ZipFile(sys.argv[2], 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as update:
+              manifest = []
+              for name in names:
+                  data = source.read(name)
+                  update.writestr(name, data)
+                  manifest.append(hashlib.sha256(data).hexdigest().upper() + '  ' + name.replace('/', '\\') + '\r\n')
+              update.writestr('SHA256SUMS.txt', ''.join(manifest))
+          PY
+          unzip -tq "$small"
+          sha256sum "$small"
+          gh release upload "$TAG" "$small" docs/Aurora-0.14-Preview.png
+          gh release edit "$TAG" --draft --notes "For Aurora 0.12 through 0.13.1, close Aurora and the game. Extract Aurora-0.14-Update.zip into your existing folder and replace matching files. Keep bindings.ini, settings, data and shader-cache in place. Start Aurora.cmd. Use Orbit-Aurora-0.14-Windows-x64.zip in a new folder for a clean install. The preview uses sample data."
