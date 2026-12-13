@@ -1,0 +1,22 @@
+name: Test Aurora launcher with verified 0.12 engine
+on: workflow_dispatch
+permissions:
+  contents: read
+  actions: read
+jobs:
+  launcher:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49114822673
+          name: Orbit-Aurora-0.12-Windows-x64
+          path: prior
+      - shell: powershell
+        run: |
+          ./Package-Aurora.ps1 -Engine "$PWD/prior/bin/jaxe.exe" -Shaders "$PWD/prior/bin/shader-replace"
+          ./Test-Package.ps1 -Folder "$PWD/target/Aurora"

@@ -1,9 +1,12 @@
-ORBIT   /   AURORA 0.12    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.12.1    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
 
-Open Aurora.cmd and select MicrosoftGame.Config in your game folder.
+For automatic detection put the Aurora folder directly inside the game folder.
+Keep the Aurora files together in that separate folder.
+Open Aurora.cmd and select game_scarlett_master.exe or paste its folder path.
+Keep MicrosoftGame.Config beside the EXE for the correct save location.
 Keep the executable referenced in that file beside it. Play saves the selection.
 First play needs internet for the Microsoft D3D12 runtime from NuGet.
 Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.

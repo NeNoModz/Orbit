@@ -60,16 +60,10 @@ $Ini = Join-Path $Root 'jaxe.ini'
 $Repo = 'MrEikka/jaxe'
 $MirrorRepo = 'JaxeMaster/Jaxe'  # GitHub: where updates are checked for and downloaded from
 
-# The title's executable and title ID come from the game folder's own MicrosoftGame.Config, so any title
-# folder the player picks works; nothing title-specific is written here.
+. (Join-Path $PSScriptRoot 'GamePath.ps1')
 function Read-TitleInfo($dir) {
-    $cfg = if ($dir) { Join-Path $dir 'MicrosoftGame.Config' } else { $null }
-    if (-not $cfg -or -not (Test-Path -LiteralPath $cfg)) { return $null }
-    $text = Get-Content -LiteralPath $cfg -Raw
-    $exe = [regex]::Match($text, '<Executable\s+Name="([^"]+)"').Groups[1].Value
-    $id = [regex]::Match($text, '<TitleId>\s*([0-9A-Fa-f]+)\s*</TitleId>').Groups[1].Value
-    if (-not $exe) { return $null }
-    [pscustomobject]@{ Exe = $exe; TitleId = $id.ToUpper() }
+    if (!$dir) { return $null }
+    try { Resolve-OrbitGame $dir } catch { return $null }
 }
 $GameExeName = ''
 $TitleId = ''
