@@ -1,4 +1,4 @@
-# Aurora 0.5 • Standalone Windows 11 experiment
+# Aurora 0.6 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -71,3 +71,26 @@ Changes on 2026-12-13 in jaxe-pipeline/src/cache.rs and jaxe-gpu/src/shader_cach
 reuse the freshly encoded shader bytes after successful disk publication. The original
 cache path API, key and encoding remain compatible. Hits still use file reads. This saves
 one reopen and read per successful conversion. It does not avoid compilation on a miss.
+
+## 0.6 • Learned graphics preload
+
+Turn on **Learn late graphics pipelines** before each comparison run. It starts
+off. Orbit records up to 64 identifiers in orbit-late-v1.txt under the pipeline
+cache at normal exit. It uses existing budget-miss flags and excludes compute
+and permanent bake work. On the next launch, normal preload workers keep
+predicted graphics objects alive even when their disk cache is warm. Live
+draw requests still take priority. Earlier misses outrank previously learned
+entries. No extra workers, longer waits, or resolution changes are requested.
+
+In logs/run-* look for "Orbit graphics preload summary". The counts refer to
+distinct pipeline objects. A late object missed the shared wait budget at least
+once. predictions_used counts previously listed objects used and successfully
+built. ready_on_first_use counts predicted objects ready at their first request.
+Neither count measures dropped frames. A busy pipeline table or abrupt exit
+may leave previous history in place. Disable the option to ignore the history.
+
+For a fair test, warm the cache first, exit normally, then compare the same
+90-second route with learning disabled and enabled in alternating order.
+Repeat three times each. Hold all other options constant, including frame
+generation off. Measure load time and memory too. Reject extra pop-in,
+worse frame times or lower FPS. Test experimental texture detail separately.

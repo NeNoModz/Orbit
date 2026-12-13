@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.5    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.6    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -17,3 +17,11 @@ size is 2560 x 1440. Check F10 and logs/settings-* to verify. Let shaders
 warm up before comparing. Test pacing and texture detail one at a time.
 Compare frame generation separately. No in-game performance guarantee.
 See AURORA.md for test procedure. The 1080p benchmark is a separate preset.
+
+OPTIONAL / Learn late graphics pipelines for next launch
+Check this option on both the learning run and the repeat run. Exit the
+game normally after playing. Keep the same folder, settings and route.
+The first session observes late graphics pipelines. Later sessions can
+retain up to 64 predicted objects during normal loading. More startup time
+or memory use is possible. Untick to return to normal loading. This does
+not change rendering resolution, FPS cap or the frame wait budget.

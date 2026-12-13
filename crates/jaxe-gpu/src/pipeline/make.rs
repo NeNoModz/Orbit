@@ -29,6 +29,8 @@
 //! made makes it itself, and a dispatch dropped meanwhile loses what later
 //! passes and frames read ([`Pending::lasting`]).
 
+mod aurora_preload;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -160,7 +162,11 @@ impl Pending {
         // and released again, 102,687 in 43 to 47 s of the menu's hold
         // (two runs: 17 GB of blobs read). A draw asking for it
         // since makes it now; one asking later finds it released.
-        let warming = (!self.computes() || self.lazy.load(Ordering::Relaxed))
+        // Predicted graphics PSOs use the same workers and queue order,
+        // but materialize cached state and retain it through first use.
+        let predicted = !self.computes() && self.asked.load(Ordering::Relaxed) == u64::MAX
+            && aurora_preload::predicted(&self.key) && !self.lasting();
+        let warming = !predicted && (!self.computes() || self.lazy.load(Ordering::Relaxed))
             && self.asked.load(Ordering::Relaxed) == u64::MAX;
         let (mut made, passed) = super::blobs::unless_on_disk(warming, host);
         if passed {
@@ -182,7 +188,7 @@ impl Pending {
             made = host();
         }
         let compute = made.is_some() && self.computes();
-        let keep = made.is_none() || compute || {
+        let keep = made.is_none() || compute || predicted || {
             let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
             let asked = self.asked.load(Ordering::Relaxed) != u64::MAX;
             if !asked {
@@ -341,10 +347,14 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
     let frame = crate::frame::current();
     if p.asked.load(Ordering::Relaxed) == u64::MAX
         && p.asked.compare_exchange(u64::MAX, frame, Ordering::Relaxed, Ordering::Relaxed).is_ok()
-        && let Some(base) = &p.base
     {
-        // The next start makes the variant with its pipeline ([`listed`]).
-        super::created::note_quad(&base.key);
+        if p.made.get().is_some_and(Option::is_some) {
+            aurora_preload::first_ready(&p.key);
+        }
+        if let Some(base) = &p.base {
+            // The next start makes the variant with its pipeline ([`listed`]).
+            super::created::note_quad(&base.key);
+        }
     }
     if p.made.get().is_none() {
         start(p, REQUESTED);
@@ -966,6 +976,7 @@ fn listed() {
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("jaxe-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();
+        aurora_preload::load(super::blobs::dir().map(|d| d.as_path()));
         let list = super::created::list();
         let bytes = super::created::container_bytes();
         let mut stored = super::created::ListedShaders::new(&bytes);
@@ -1616,4 +1627,9 @@ mod tests {
         assert_eq!(parse_wait_budget(Some("8")), Some(Duration::from_millis(8)));
         assert_eq!(parse_wait_budget(Some(" 12 ")), Some(Duration::from_millis(12)));
     }
+}
+
+
+pub(super) fn save_aurora_history() {
+    aurora_preload::save(super::blobs::dir().map(|d| d.as_path()));
 }

@@ -1019,6 +1019,7 @@ pub fn precompile() -> Result<u64, String> {
 pub fn save_pipeline_cache() {
     blobs::end();
     blobs::save_created();
+    make::save_aurora_history();
 }
 
 /// The diagnostics report's line of the pipeline blobs (`blobs::report`).

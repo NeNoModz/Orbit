@@ -34,8 +34,8 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.5'
-$f.ClientSize='650,654'
+$f.Text='Orbit  /  Aurora 0.6'
+$f.ClientSize='650,694'
 $f.StartPosition='CenterScreen'
 $f.FormBorderStyle='FixedDialog'
 $f.MaximizeBox=$false
@@ -77,9 +77,10 @@ $consoleBox=Choice 'Console profile' 32 299 @('Series X','Series S')
 $null=Item Label "FSR Quality at 4K targets 2560 x 1440 internally. Check F10 after launch." 342 321 278 60
 $detail=Item CheckBox "Experimental texture detail" 32 363 540 29
 $pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 398 580 29
-$compare=Item Button 'Compare captures' 32 442 275 42
-$bench=Item Button 'Jaxe benchmark   /   1080p' 342 442 275 42
-$play=Item Button 'Apply profile and play' 32 575 585 52
+$preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 437 585 30
+$compare=Item Button 'Compare captures' 32 482 275 42
+$bench=Item Button 'Jaxe benchmark   /   1080p' 342 482 275 42
+$play=Item Button 'Apply profile and play' 32 615 585 52
 $play.BackColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
 $play.ForeColor=[Drawing.ColorTranslator]::FromHtml('#101625')
 $compare.Add_Click({
@@ -98,8 +99,8 @@ $compare.Add_Click({
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 })
 $ini=Join-Path $PSScriptRoot 'jaxe.ini'
-$pick=Item Button 'Choose game' 32 503 160 44
-$folder=Item Label '' 205 511 410 53
+$pick=Item Button 'Choose game' 32 543 160 44
+$folder=Item Label '' 205 551 410 53
 $folder.AutoEllipsis=$true
 $folder.Text='Select MicrosoftGame.Config'
 $folder.Tag=''
@@ -158,6 +159,7 @@ function Run-Jaxe($benchmark){
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         if($benchmark){$arguments+=' -Benchmark'}
+        $env:AURORA_PRELOAD=if($preload.Checked -and !$benchmark){"1"}else{"0"}
         $env:AURORA_PACING=if($pacing.Checked -and !$benchmark){"1"}else{"0"}
         $env:AURORA_DETAIL=if($detail.Checked -and !$benchmark){"1"}else{"0"}
         Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
