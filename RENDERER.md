@@ -122,3 +122,9 @@ driver version, experimental switches, cache warmth or route. EarlyReleases
 counts the entire logged session. All timing statistics refer to the CSV only.
 Check image stability on moving foliage and reflections. Discard a faster mode
 if it introduces broken lighting, missing details or worse frame-time tails.
+
+## Output shader experiment
+
+[Build and validation instructions](tools/renderer/README.md) cover an
+experimental highlight curve in the final pixel shader. It is isolated
+from the 0.16 runtime. GPU and image comparisons are pending.
