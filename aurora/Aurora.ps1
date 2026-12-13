@@ -34,7 +34,7 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.9'
+$f.Text='Orbit  /  Aurora 0.9.1'
 $f.AutoScroll=$true
 $f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(804,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
 $f.StartPosition='CenterScreen'
@@ -91,7 +91,10 @@ Update-Picture
 $af=Choice 'Texture filtering' 32 365 @('Profile','8x','16x') 175
 $distance=Choice 'Object distance' 237 365 @('Profile','1.5') 175
 $reflection=Choice 'Reflections' 442 365 @('Profile','High') 175
-$detail=Item CheckBox "Experimental texture detail" 32 433 540 29
+$detail=Item CheckBox "Experimental texture detail" 32 433 286 29
+$cadence=Item CheckBox "FSR 2x timing (experimental)" 326 433 306 29
+$cadence.Enabled=$false
+$fg.Add_SelectedIndexChanged({$cadence.Enabled=$fg.Text -eq 'FSR 2x'})
 $pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 468 580 29
 $preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 507 585 30
 $vram=Item CheckBox "Release idle graphics memory under pressure (experimental)" 32 547 585 30
@@ -174,6 +177,7 @@ function Set-Experiments($benchmark){
     $env:AURORA_VRAM=if($vram.Checked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.Checked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PACING=if($pacing.Checked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_FSR_CADENCE=if($cadence.Checked -and $fg.Text -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.Checked -and !$benchmark){"1"}else{"0"}
 }
@@ -202,6 +206,16 @@ if($Smoke){
     $af.SelectedIndex=2
     $distance.SelectedIndex=1
     $reflection.SelectedIndex=1
+    $fg.SelectedIndex=2
+    $cadence.Checked=$true
+    Set-Experiments $false
+    if(!$cadence.Enabled -or $env:AURORA_FSR_CADENCE -ne '1'){throw 'FSR cadence'}
+    Set-Experiments $true
+    if($env:AURORA_FSR_CADENCE -ne '0'){throw 'Benchmark cadence'}
+    $fg.SelectedIndex=1
+    Set-Experiments $false
+    if($cadence.Enabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
+    $fg.SelectedIndex=0
     $vram.Checked=$true
     Set-Experiments $false
     if($env:AURORA_AF -ne '16' -or $env:AURORA_VRAM -ne '1'){throw 'Pressure control failed'}

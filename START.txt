@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.9    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.9.1    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -47,3 +47,7 @@ Try object distance 1.5 and High reflections separately. These game options
 may be ignored or cost frame time. Profile restores each default.
 Compare the same warmed route with generation Off before testing 2x.
 Watch for trails on fences, traffic and HUD edges during fast turns.
+
+FSR 2x timing (experimental) filters one-off timing spikes when scheduling
+the real frame after an interpolated frame. Try it separately with FSR 2x.
+Leave it off for the original timing. It cannot prevent a game stall.
