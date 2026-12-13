@@ -1,7 +1,7 @@
 name: Test Aurora launcher with verified 0.12 engine
 on: workflow_dispatch
 permissions:
-  contents: read
+  contents: write
   actions: read
 jobs:
   launcher:
@@ -10,6 +10,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
@@ -20,3 +21,26 @@ jobs:
         run: |
           ./Package-Aurora.ps1 -Engine "$PWD/prior/bin/jaxe.exe" -Shaders "$PWD/prior/bin/shader-replace"
           ./Test-Package.ps1 -Folder "$PWD/target/Aurora"
+      - shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --exit-code bca370f HEAD -- aurora release START.txt AURORA.md
+          if($LASTEXITCODE){throw "Only stage the tested 0.12.1 scripts"}
+          $files = 'Aurora.ps1','GamePath.ps1','jaxe.ps1','START.txt','AURORA.md'
+          foreach($name in $files){
+            $source = switch ($name) {
+              'Aurora.ps1' { "aurora/$name" }
+              'GamePath.ps1' { "release/$name" }
+              'jaxe.ps1' { "release/$name" }
+              default { $name }
+            }
+            Copy-Item $source "prior/$name" -Force
+          }
+          Push-Location prior
+          Get-ChildItem -File -Recurse | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
+            "$( (Get-FileHash -LiteralPath $_.FullName).Hash )  $($_.FullName.Substring($PWD.Path.Length+1))"
+          } | Set-Content SHA256SUMS.txt -Encoding UTF8
+          Compress-Archive -Path ($files + 'SHA256SUMS.txt') -DestinationPath ../Aurora-0.12.1-Launcher-Update.zip
+          Pop-Location
+          gh release upload aurora-0.12.1 Aurora-0.12.1-Launcher-Update.zip
