@@ -1,4 +1,4 @@
-# Aurora 0.8 • Standalone Windows 11 experiment
+# Aurora 0.9 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -124,3 +124,17 @@ FSR output sharpening uses the existing FidelityFX dispatch and defaults to
 separately. Check moving silhouettes, hair, fences and wet road markings
 against the same route on 0.7. Reject changes that add trails, halos,
 shimmer or frame-time regressions. XeSS uses its existing reconstruction.
+
+## 0.9 • Detail controls and frame generation
+
+AURORA_AF accepts 8 or 16 as a minimum for existing anisotropic samplers
+with linear mip filtering and a LOD range. Comparison and reduction filters
+keep their original values. Object distance and reflections request the
+game's lod_scale and reflection_quality overrides. Actual effects need
+in-game verification. All three default to Profile.
+
+An unavailable XeSS runtime now triggers a fresh launch configuration with
+FSR for the affected choices, preserving saved preferences and applying
+FSR pacing only when generating. FSR explicitly resets both preparation
+and generation on the first frame of each new context. No new temporal
+filter, queue or per-frame wait was added.

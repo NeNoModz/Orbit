@@ -28,6 +28,16 @@ struct Fields {
 
 impl Fields {
     fn host(&self) -> D3D12_SAMPLER_DESC {
+        static FLOOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+        let floor = FLOOR.get_or_init(|| match std::env::var("AURORA_AF").as_deref() {
+            Ok("8") => 8,
+            Ok("16") => 16,
+            _ => 1,
+        });
+        self.host_with_floor(*floor)
+    }
+
+    fn host_with_floor(&self, floor: u32) -> D3D12_SAMPLER_DESC {
         let linear = |f: u32| u32::from(f == 1 || f == 3);
         let aniso = self.mag >= 2 || self.min >= 2;
         // The console compares when the instruction says so, with the
@@ -53,7 +63,11 @@ impl Fields {
             AddressV: D3D12_TEXTURE_ADDRESS_MODE(self.address[1] as i32),
             AddressW: D3D12_TEXTURE_ADDRESS_MODE(self.address[2] as i32),
             MipLODBias: self.bias,
-            MaxAnisotropy: if aniso {
+            MaxAnisotropy: if self.mode == 0 && !compares && self.min == 3 && self.mip == 2
+                && self.max_lod > self.min_lod && self.anisotropy > 1
+            {
+                self.anisotropy.max(floor).min(16)
+            } else if aniso {
                 self.anisotropy.clamp(1, 16)
             } else {
                 1
@@ -192,5 +206,26 @@ mod tests {
         // A word that is no number is none.
         assert_eq!(level_bias(f32::NAN, -2.0), -2.0);
         assert_eq!(level_bias(0.5, f32::INFINITY), 0.5);
+    }
+}
+
+#[test]
+fn aurora_filter_preserves_special_samplers() {
+    let base = Fields {
+        mag: 3, min: 3, mip: 2, mode: 0, address: [1; 3], anisotropy: 4,
+        compare: 0, min_lod: 0.0, max_lod: 12.0, bias: -0.25, border: [0.0; 4],
+    };
+    for (floor, expected) in [(1, 4), (8, 8), (16, 16)] {
+        let desc = base.host_with_floor(floor);
+        assert_eq!(desc.MaxAnisotropy, expected);
+        assert_eq!(desc.MipLODBias, base.bias);
+    }
+    for special in [
+        Fields { compare: 4, ..base }, Fields { mode: 1, ..base },
+        Fields { mode: 2, ..base }, Fields { mip: 1, ..base },
+        Fields { min: 2, ..base }, Fields { max_lod: 0.0, ..base },
+        Fields { anisotropy: 1, ..base }, Fields { anisotropy: 16, ..base },
+    ] {
+        assert_eq!(special.host_with_floor(8).MaxAnisotropy, special.anisotropy);
     }
 }

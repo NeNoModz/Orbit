@@ -342,6 +342,7 @@ impl Context {
     pub(crate) fn generate(&self, list: &ID3D12GraphicsCommandList, f: &Frame) -> Result<(), String> {
         let api = ffx::api().ok_or("no FidelityFX runtime")?;
         let frame = self.next.fetch_add(1, Relaxed);
+        let reset = reset_history(frame, f.reset);
         let rect = [0, 0, f.size[0] as i32, f.size[1] as i32];
         let mut handle = self.handle;
         let configure = Configure {
@@ -374,7 +375,7 @@ impl Context {
             jitter: f.jitter,
             vectors_scale: f.vectors_scale.map(|v| if v == 0.0 { 1.0 } else { v }),
             frame_ms: f.frame_ms,
-            reset: f.reset,
+            reset,
             near: f.planes[0],
             far: f.planes[1],
             fov: f.fov,
@@ -410,7 +411,7 @@ impl Context {
             picture: ffx::resource(f.picture, ffx::STATE_COMPUTE_READ),
             outputs,
             count: 1,
-            reset: f.reset,
+            reset,
             transfer,
             luminance,
             rect,
@@ -423,4 +424,17 @@ impl Context {
         }
         Ok(())
     }
+}
+
+// A replacement context has no previous picture even if the game kept rendering.
+fn reset_history(frame: u64, requested: bool) -> bool {
+    frame == 0 || requested
+}
+
+#[test]
+fn aurora_fsr_history_per_context() {
+    assert!(reset_history(0, false));
+    assert!(!reset_history(1, false));
+    assert!(reset_history(42, true));
+    assert!(!reset_history(43, false));
 }

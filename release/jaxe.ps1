@@ -407,7 +407,7 @@ public static bool On() {
         [jaxeLauncher.Hdr]::On()
     } catch { $false }
 }
-function Get-Launch($hw, $s) {
+function Get-Launch($hw, $s, [switch]$WithoutXess) {
     $prof = Get-Profile $hw $s
     $low = $prof -eq 'Low end'
     $ultra = $prof -eq 'Ultra'
@@ -450,6 +450,10 @@ function Get-Launch($hw, $s) {
     $game['frame_rate'] = if ($rate -eq 'Uncapped') { '0' } elseif ($fg30) { '30' } else { "$rate" }
     # XeSS frame generation for it (testers: FSR's generated frames came out uneven, looking like 30; XeSS's do not).
     $fgPick = if ($fg30 -and $s.FrameGen -eq 'Off') { 'XeSS 2x' } else { $s.FrameGen }
+    if ($WithoutXess) {
+        if ($up -eq 'XeSS') { $up = 'FSR' }
+        if ($fgPick -like 'XeSS*') { $fgPick = 'FSR 2x' }
+    }
     $uw = Get-UltrawideSize $s.Ultrawide
     # The output size and the ultrawide mod's size go to the game's settings file (resolution, ultrawide), shared with
     # F10 like the upscaler's lines; under the ultrawide mod the file's resolution is left as it is.
@@ -565,7 +569,7 @@ function Get-Launch($hw, $s) {
     # Frame generation shows a frame begun early to catch up as a judder: frames begin evenly with it.
     # Not with XeSS: Intel's swap chain paces its own frames (XeLL sleep); our pacing on top of it cut fps for some
     # players and XeSS FG ran well before it was added (12.09.1).
-    if ($s.FrameGen -and $s.FrameGen -ne 'Off' -and $s.FrameGen -notmatch '^XeSS') { $e.JAXE_EVEN_PACING = 1 }
+    if ($fgPick -and $fgPick -ne 'Off' -and $fgPick -notmatch '^XeSS') { $e.JAXE_EVEN_PACING = 1 }
     if ($s.Compile -eq 'Smooth') { $e.JAXE_PIPELINE_SMOOTH = 1 }
     # Faster shader translation options (native 16-bit, plain multiply, exact min/max and half rounding) and the
     # graphics heap fed straight from title memory: about +17 % fps on an RX 9070 XT. Extra can override either.
@@ -1547,6 +1551,11 @@ function Start-Game($s, $hw) {
     Install-BundledSave
     if (-not $NoGui) { [void](Sync-FromGame) }
     $l = Get-Launch $hw $s
+    $needXess = ($l.Env.JAXE_UPSCALER -eq 'xess' -or $l.Env.JAXE_XESS_FG -or ($l.Opti -and $l.Opti.Mode -eq 'xefg'))
+    if ($needXess -and -not (Get-Xess)) {
+        Show-Msg "Intel's XeSS files could not be downloaded (offline?). FSR is used instead this time." | Out-Null
+        $l = Get-Launch $hw $s -WithoutXess
+    }
     # A DualSense connected: its adaptive triggers, light bar, R2 notch, haptics and touchpad come from jaxe's own HID
     # reader, which only runs while SDL does not read the pads; SDL is pointed at an empty folder so it stays out.
     # Any other pad keeps SDL. JAXE_DS_TRIGGERS=0 or JAXE_DUALSENSE=0 in Extra keeps SDL too.
@@ -1558,21 +1567,6 @@ function Start-Game($s, $hw) {
     if ($l.Env.JAXE_ULTRAWIDE_DLL -and -not (Get-UltrawideMod (Get-UltrawideSize $s.Ultrawide))) {
         Show-Msg "The ultrawide mod could not be downloaded (offline?). The game starts at the profile's own size, with bars." | Out-Null
         $l.Env.Remove('JAXE_ULTRAWIDE_DLL')
-    }
-    $needXess = ($l.Env.JAXE_UPSCALER -eq 'xess' -or $l.Env.JAXE_XESS_FG -or ($l.Opti -and $l.Opti.Mode -eq 'xefg'))
-    if ($needXess -and -not (Get-Xess)) {
-        Show-Msg "Intel's XeSS files could not be downloaded (offline?). FSR is used instead this time." | Out-Null
-        if ($l.Env.JAXE_UPSCALER -eq 'xess') {
-            $l.Env.JAXE_UPSCALER = 'fsr'
-            if ($l.Opti) { $l.Opti.Upscaler = 'fsr' }
-        }
-        if ($l.Env.JAXE_XESS_FG -or ($l.Opti -and $l.Opti.Mode -eq 'xefg')) {
-            if ($l.Env.Contains('JAXE_XESS_FG')) { $l.Env.Remove('JAXE_XESS_FG') }
-            if ($l.Opti -and $l.Opti.Mode -eq 'xefg') { $l.Opti = $null }
-            $l.Env.JAXE_FRAME_GENERATION = '2x'; $l.Env.JAXE_FRAME_GENERATOR = 'fsr'
-            $l.Game['frame_generation'] = '2x'; $l.Game['frame_generator'] = 'fsr'
-            if ($hw.Gen -ne 'RDNA4') { $l.Env.JAXE_FSR_FG_VERSION = '3.1' }
-        }
     }
     if ($l.Opti -and $l.Opti.Mode -eq 'anr' -and -not (Get-Anr)) {
         Show-Msg "Apex ANR FG could not be downloaded (offline?). FSR 2x is used instead this time." | Out-Null
@@ -1975,6 +1969,30 @@ if ($AuroraCheck) {
     foreach ($key in $launch.Game.Keys) {
         if ($key -notin 'upscaler_mode','upscaler_sharpening' -and $launch.Game[$key] -ne $enhanced.Game[$key]) { throw "Unexpected picture setting change $key" }
     }
+    $s.D_lod_scale='1.5'
+    $s.D_reflection_quality='high'
+    $picture=Get-Launch $hw $s
+    if ($picture.Game.lod_scale -ne '1.5' -or $picture.Game.reflection_quality -ne 'high') { throw 'Detail settings missing' }
+    foreach ($key in $enhanced.Game.Keys) {
+        if ($key -notin 'lod_scale','reflection_quality' -and $picture.Game[$key] -ne $enhanced.Game[$key]) { throw "Detail changed $key" }
+    }
+    foreach ($gen in 'Off','FSR 2x','XeSS 2x') {
+        $s.Upscaler='FSR'
+        $s.FrameGen=if ($gen -eq 'Off') {'Off'} else {'FSR 2x'}
+        $direct=Get-Launch $hw $s
+        $s.Upscaler='XeSS'
+        $s.FrameGen=$gen
+        $fallback=Get-Launch $hw $s -WithoutXess
+        if ($fallback.Env.JAXE_XESS_FG -or $s.FrameGen -ne $gen -or $s.Upscaler -ne 'XeSS') { throw 'Fallback state leaked' }
+        foreach ($key in $direct.Game.Keys) {
+            if ($direct.Game[$key] -ne $fallback.Game[$key]) { throw "Fallback game mismatch $key" }
+        }
+        foreach ($key in 'JAXE_UPSCALER','JAXE_EVEN_PACING','JAXE_FRAME_GENERATOR','JAXE_FRAME_GENERATION','JAXE_FSR_FG_VERSION','JAXE_ANTILAG2') {
+            if ($direct.Env[$key] -ne $fallback.Env[$key]) { throw "Fallback mismatch $key" }
+        }
+        if (($gen -ne 'Off') -ne [bool]$fallback.Env.JAXE_EVEN_PACING) { throw 'Unexpected pacing' }
+    }
+    Write-Output 'Verified picture overrides and XeSS fallback pacing'
     Write-Output 'Verified Quality, Ultra Quality, FSR clarity and unchanged remaining game settings'
     if (-not (Get-Agility)) { throw 'DirectX setup failed' }
     if (-not (Get-Xess)) { throw 'Intel setup failed' }

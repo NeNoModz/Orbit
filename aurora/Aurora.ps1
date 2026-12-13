@@ -34,9 +34,9 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.8'
+$f.Text='Orbit  /  Aurora 0.9'
 $f.AutoScroll=$true
-$f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(734,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
+$f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(804,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
 $f.StartPosition='CenterScreen'
 $f.FormBorderStyle='FixedDialog'
 $f.MaximizeBox=$false
@@ -53,9 +53,9 @@ function Item($type,$title,$x,$y,$w,$h){
     $f.Controls.Add($c)
     return $c
 }
-function Choice($title,$x,$y,$options){
-    $null=Item Label $title $x $y 275 25
-    $c=Item ComboBox '' $x ($y+26) 275 32
+function Choice($title,$x,$y,$options,$width=275){
+    $null=Item Label $title $x $y $width 25
+    $c=Item ComboBox '' $x ($y+26) $width 32
     $c.DropDownStyle='DropDownList'
     $c.Items.AddRange($options)
     $c.SelectedIndex=0
@@ -88,13 +88,16 @@ function Update-Picture {
 $mode.Add_SelectedIndexChanged({Update-Picture})
 $up.Add_SelectedIndexChanged({Update-Picture})
 Update-Picture
-$detail=Item CheckBox "Experimental texture detail" 32 363 540 29
-$pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 398 580 29
-$preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 437 585 30
-$vram=Item CheckBox "Release idle graphics memory under pressure (experimental)" 32 477 585 30
-$compare=Item Button 'Compare captures' 32 522 275 42
-$bench=Item Button 'Jaxe benchmark   /   1080p' 342 522 275 42
-$play=Item Button 'Apply profile and play' 32 655 585 52
+$af=Choice 'Texture filtering' 32 365 @('Profile','8x','16x') 175
+$distance=Choice 'Object distance' 237 365 @('Profile','1.5') 175
+$reflection=Choice 'Reflections' 442 365 @('Profile','High') 175
+$detail=Item CheckBox "Experimental texture detail" 32 433 540 29
+$pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 468 580 29
+$preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 507 585 30
+$vram=Item CheckBox "Release idle graphics memory under pressure (experimental)" 32 547 585 30
+$compare=Item Button 'Compare captures' 32 592 275 42
+$bench=Item Button 'Jaxe benchmark   /   1080p' 342 592 275 42
+$play=Item Button 'Apply profile and play' 32 725 585 52
 $play.BackColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
 $play.ForeColor=[Drawing.ColorTranslator]::FromHtml('#101625')
 $compare.Add_Click({
@@ -113,8 +116,8 @@ $compare.Add_Click({
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 })
 $ini=Join-Path $PSScriptRoot 'jaxe.ini'
-$pick=Item Button 'Choose game' 32 583 160 44
-$folder=Item Label '' 205 591 410 53
+$pick=Item Button 'Choose game' 32 653 160 44
+$folder=Item Label '' 205 661 410 53
 $folder.AutoEllipsis=$true
 $folder.Text='Select MicrosoftGame.Config'
 $folder.Tag=''
@@ -155,6 +158,7 @@ function Save-Profile {
         Profile='High end'; Compile='Smooth'; Console=$consoleBox.Text; Ultrawide='Off'
         Resolution=@('4K','1440p','4K','4K')[$mode.SelectedIndex]
         UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality')[$mode.SelectedIndex]
+        D_lod_scale=$distance.Text; D_reflection_quality=$(if($reflection.SelectedIndex){'high'}else{'Profile'})
         D_upscaler_sharpening=$(if($up.Text -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
         Upscaler=$up.Text; FrameGen=$fg.Text; FrameRate=$rate.Text
         FsrVersion='3.1 (FSR 3)'; Overlay='Off'
@@ -170,6 +174,7 @@ function Set-Experiments($benchmark){
     $env:AURORA_VRAM=if($vram.Checked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.Checked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PACING=if($pacing.Checked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.Checked -and !$benchmark){"1"}else{"0"}
 }
 function Run-Jaxe($benchmark){
@@ -190,11 +195,18 @@ $bench.Add_Click({Run-Jaxe $true})
 if($Smoke){
     Set-Experiments $false
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
+    if($env:AURORA_AF -ne '1'){throw 'AF default'}
+    $af.SelectedIndex=1
+    Set-Experiments $false
+    if($env:AURORA_AF -ne '8'){throw 'AF 8'}
+    $af.SelectedIndex=2
+    $distance.SelectedIndex=1
+    $reflection.SelectedIndex=1
     $vram.Checked=$true
     Set-Experiments $false
-    if($env:AURORA_VRAM -ne '1'){throw 'Pressure control failed'}
+    if($env:AURORA_AF -ne '16' -or $env:AURORA_VRAM -ne '1'){throw 'Pressure control failed'}
     Set-Experiments $true
-    if($env:AURORA_VRAM -ne '0'){throw 'Benchmark should use baseline memory settings'}
+    if($env:AURORA_AF -ne '1' -or $env:AURORA_VRAM -ne '0'){throw 'Benchmark should use baseline memory settings'}
     $vram.Checked=$false
     $folder.Tag=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
@@ -202,12 +214,15 @@ if($Smoke){
     $clarity.SelectedIndex=1
     Save-Profile
     $written=Get-Content -LiteralPath $ini
-    foreach($expect in 'Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
+    foreach($expect in 'D_lod_scale=1.5','D_reflection_quality=high','Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
         if($written -notcontains $expect){throw "Missing setting $expect"}
     }
     $up.SelectedIndex=1
     Save-Profile
     if($clarity.Enabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
+    $af.SelectedIndex=0
+    $distance.SelectedIndex=0
+    $reflection.SelectedIndex=0
     $mode.SelectedIndex=0
     $clarity.SelectedIndex=0
     $up.SelectedIndex=0
