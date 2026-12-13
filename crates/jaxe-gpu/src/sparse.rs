@@ -651,6 +651,11 @@ pub(crate) fn counts(class: Class) -> Counts {
     }
 }
 
+/// Current occupancy only. Reading it never consumes the diagnostics counters.
+pub(crate) fn held_bytes(class: Class) -> u64 {
+    HELD[class as usize].load(Ordering::Relaxed)
+}
+
 /// A class's state for the ray-tracing line of a build without diagnostics (`crate::rt`, whose
 /// report there is only in diagnostics builds): bytes with memory, chunks mapped, spans refused
 /// for want of heap memory, and chunks mapped and unmapped, all since the start (nothing takes

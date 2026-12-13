@@ -538,7 +538,8 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if ($hw.Gen -in 'RDNA2', 'RDNA3', 'RDNA3.5') { $e.JAXE_BARRIER_DEDUP = 0 }
     # Every card with 16 GB: the alias pool's copies kept apart, as on 20/24 GB cards (sharing them left a coloured
     # tint on water edges and grass at night, players found, RX 9000 too; it only saves memory). Under 16 GB it stays.
-    if ($hw.VramGB -ge 16) { $e.JAXE_ALIAS_SHARE = 0 }
+    if ($env:AURORA_SHARE_POOL -eq '1') { $e.JAXE_ALIAS_SHARE = 1 }
+    elseif ($hw.VramGB -ge 16) { $e.JAXE_ALIAS_SHARE = 0 }
     # RX 9000: one queue for the card's work, no async compute queue (+8% fps on an RX 9070 XT: 52.5 vs 48.5, 3 rounds each; JAXE_ASYNC_COMPUTE=1 in Extra brings it back).
     if ($hw.Gen -eq 'RDNA4') { $e.JAXE_ASYNC_COMPUTE = 0 }
     # Copies only the card still holds are let go (every PC). With 12+ threads: title waits poll 50 us, its job
@@ -580,7 +581,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = '0.19'
+    $e.JAXE_RELEASE = '0.20'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -1950,12 +1951,21 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
-    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.19') { throw 'Aurora overlay profile mismatch' }
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.20') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
     }
     if ($launch.Game.upscaler_sharpening -ne '0.3') { throw 'Default clarity changed' }
+    $savedPool = $env:AURORA_SHARE_POOL
+    try {
+        $env:AURORA_SHARE_POOL='1'
+        $sharedLaunch=Get-Launch $hw $s
+        if ($sharedLaunch.Env.JAXE_ALIAS_SHARE -ne 1) { throw 'Shared pool request lost' }
+        foreach ($key in $launch.Game.Keys) {
+            if ($launch.Game[$key] -ne $sharedLaunch.Game[$key]) { throw "Sharing changed $key" }
+        }
+    } finally { $env:AURORA_SHARE_POOL=$savedPool }
     $s.FrameRate = 'Uncapped'
     $native = Get-Launch $hw $s
     if ($native.Game.frame_rate -ne '0' -or $native.Game.frame_generation -ne 'off' -or

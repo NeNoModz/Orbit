@@ -1,10 +1,11 @@
-ORBIT   /   AURORA 0.19    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.20    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
 
-For a slowdown after driving, test Experiments > Compact GPU heaps alone.
-Restart the game after switching. Turn it off if frame times worsen.
+For the 0.19 slowdown, match your last settings including Compact GPU heaps.
+Enable Experiments > Reuse RT scratch and relaunch. Keep Render pool sharing
+off for that test. See AURORA.md for comparison steps and known risks.
 
 For more GPU headroom, choose 4K Performance in Quick Settings. Try
 4K Balanced if foliage or distant signs look soft. Quality stays the default.

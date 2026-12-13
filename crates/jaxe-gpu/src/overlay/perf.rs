@@ -883,7 +883,7 @@ fn chase_ns() -> f64 {
                 let vram = if on(VRAM) {
                     crate::host::host()
                         .and_then(|h| h.video_memory_groups())
-                        .map_or(String::new(), |g| format!("VRAM {:.1}/{:.0} GB", gb(g[0][1]), gb(g[0][0])))
+                        .map_or(String::new(), |g| format!("VRAM {:.1}/{:.1} GB", gb(g[0][1]), gb(g[0][0])))
                 } else {
                     String::new()
                 };

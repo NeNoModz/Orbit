@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.19" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.20" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -297,6 +297,8 @@ $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges fo
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
 $preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
+$rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tracing batches. Restart to apply.'
+$shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
 Heading $tools 'PERFORMANCE'
@@ -304,7 +306,7 @@ $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental opt
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
@@ -445,6 +447,8 @@ function Save-Profile {
 }
 function Set-Experiments($benchmark){
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
+    $env:AURORA_RT_REUSE=if($rtReuse.IsChecked -and !$benchmark){"1"}else{"0"}
+    $env:AURORA_SHARE_POOL=if($shareTargets.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_COMPACT=if($compact.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -502,6 +506,17 @@ if($Smoke){
     if($cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
     $fg.SelectedIndex=0
     if($env:AURORA_COMPACT -ne '0'){throw 'Compact heaps must default off'}
+    if($env:AURORA_RT_REUSE -ne '0' -or $env:AURORA_SHARE_POOL -ne '0'){throw 'Memory experiments must default off'}
+    $rtReuse.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_RT_REUSE -ne '1' -or $env:AURORA_SHARE_POOL -ne '0'){throw 'RT toggle affected sharing'}
+    $shareTargets.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_SHARE_POOL -ne '1'){throw 'Render pool switch failed'}
+    Set-Experiments $true
+    if($env:AURORA_RT_REUSE -ne '0' -or $env:AURORA_SHARE_POOL -ne '0'){throw 'Memory experiments leaked into benchmark'}
+    $rtReuse.IsChecked=$false
+    $shareTargets.IsChecked=$false
     $compact.IsChecked=$true
     Set-Experiments $false
     if($env:AURORA_COMPACT -ne '1'){throw 'Compact heap switch failed'}

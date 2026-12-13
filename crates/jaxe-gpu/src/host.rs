@@ -3938,6 +3938,8 @@ struct Deferred {
     /// The objects of `kept`, by interface pointer: each is kept once
     /// however often the list's commands name it.
     kept_ids: FastSet<usize>,
+    /// Addresses in the list's private rehydrate scratch, owned by kept.
+    rt_workspace: crate::aurora_rt::Recording,
     /// Host copies whose card buffer is the layer's that the list's commands
     /// read or write, each once, by pointer ([`HostList::hold_copy`]).
     copies_held: FastMap<usize, std::sync::Arc<crate::shadow::Shadow>>,
@@ -4019,6 +4021,7 @@ impl Deferred {
             upload_bytes,
             kept,
             kept_ids,
+            rt_workspace,
             copies_held,
             held,
             refreshed,
@@ -4045,6 +4048,7 @@ impl Deferred {
         gpu_writes.reuse();
         uploads.reuse();
         *upload_bytes = 0;
+        rt_workspace.clear();
         kept.reuse();
         kept_ids.reuse();
         copies_held.reuse();
@@ -12377,6 +12381,26 @@ impl HostList {
         self.deferred().copies_held.contains_key(&(std::sync::Arc::as_ptr(shadow) as usize))
     }
 
+    /// Called under list::with_recording. No other recorder can interleave
+    /// builds on this list. Do not hold the deferred lock during allocation.
+    pub(crate) fn rt_build_scratch(&self, bytes: u64, make: impl FnOnce(u64) -> Option<ID3D12Resource>) -> Option<u64> {
+        let reuse = crate::aurora_rt::enabled();
+        if reuse && let Some(base) = self.deferred().rt_workspace.lookup(bytes) {
+            return Some(base);
+        }
+        let size = crate::aurora_rt::capacity(bytes, reuse);
+        let resource = make(size)?;
+        // SAFETY: live UAV buffer, owned below until the recording retires.
+        let base = unsafe { resource.GetGPUVirtualAddress() };
+        let held = resource.cast::<windows::core::IUnknown>().ok()?;
+        let mut deferred = self.deferred();
+        // This buffer is private to this method. Retain exactly once on
+        // creation, including earlier smaller buffers after a growth.
+        deferred.kept.push(held);
+        deferred.rt_workspace.retain(base, size);
+        Some(base)
+    }
+
     /// Keeps `object` alive until the list is reset.
     pub(crate) fn keep(&self, object: &impl Interface) {
         let mut deferred = self.deferred();
@@ -14074,8 +14098,8 @@ impl Meter {
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
                  {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; \
                  {memory}; tracked MiB textures {textures} RT {rt} FG {fg} buffer slack {free}; \
-                 cumulative heap idle releases {} recreations {}; card heaps (active, live slack MiB, empty MiB) {:?}",
-                crate::heaps::idle_releases(), crate::heaps::recreated(), crate::heaps::card_snapshot(),
+                 cumulative heap idle releases {} recreations {}; card heaps (active, live slack MiB, empty MiB, pieces, max per heap) {:?}; {}",
+                crate::heaps::idle_releases(), crate::heaps::recreated(), crate::heaps::card_snapshot(), crate::aurora_rt::report(),
                 making = crate::pipeline::making(),
             );
             {

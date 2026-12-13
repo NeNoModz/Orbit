@@ -1,4 +1,4 @@
-# Aurora 0.19 • Standalone Windows 11 experiment
+# Aurora 0.20 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -277,3 +277,15 @@ For a comparison, warm the shader cache and drive the same route twice per mode 
 In Experiments, enable Compact GPU heaps and restart the game. This halves the size of new card buffer heaps from 128 to 64 MiB so fewer bytes can be stranded in each partially occupied heap. The 32 MiB placement limit, CPU heaps, release checks and graphics settings stay unchanged. The option defaults off and is disabled for the fixed benchmark.
 
 Smaller heaps may increase allocation frequency and CPU cost. Compare the same route twice, with only this switch changed. Look for the GPU buffer heap size in the log (67108864 bytes enabled) and compare the DXGI budget, FPS, 99th percentile frame time and buffer slack. The new tuple lists active card heap count, unused MiB inside live heaps, and MiB in empty heaps. None means the pool was busy. Never treat all slack as releasable. Turn the switch off if frame pacing worsens or memory pressure persists. No hardware gain has been verified.
+
+## 0.20 • Investigating sudden FPS loss
+
+This build is for testing. Keep the release in draft until repeated, warmed runs on the affected hardware confirm sustained frame times and unchanged detail. The previous logs showed a sharp increase in ray-tracing allocations. A temporary Windows budget overrun can coincide with a lasting slowdown. These measurements do not prove a RAM leak.
+
+1. Match the affected run's graphics settings, including frame generation, compact heaps and cap. Enable **Experiments → Reuse RT scratch**. Leave Render pool sharing off. Restart the game. Use Play since the separate benchmark disables experiments.
+2. Repeat the same route and any pause or resume sequence before the drop. If practical, run beyond the previous failure point, including a longer drive. Compare actual game FPS, frame-time percentiles, hitches, reflections and moving detail. Disable the option and restart to roll back.
+3. If VRAM pressure persists, **Render pool sharing** is a separate fallback for 16 GB and larger cards. It requests the engine's existing alias pool for temporary render resources. It can cause a tint around water and grass at night. Turn it back off and relaunch if that occurs. Custom JAXE_ALIAS_SHARE overrides take priority. Smaller cards may already share by default.
+
+Each command list can reuse a scratch buffer for later batches that fit, behind existing UAV barriers. Batches retain independent offsets within a call. Old buffers stay alive through list retirement. No cross-list reuse, new GPU wait, resolution change or ray-tracing quality reduction is requested.
+
+In logs/run-*.log.err check RT scratch reuse true. Live and peak report MiB of requested scratch buffer capacity retained by command lists. Hits and skipped requests are cumulative and cannot be interpreted as instantaneous VRAM savings. The card heap snapshot reports active heaps, slack in live heaps, empty MiB, occupied buffer and tile allocations, and the highest allocation count in one heap. None indicates a busy pool. These counts exclude other device resources. Budget-crossing reports now include occupancy of sparse buffers. Keep the matching logs and settings after closing the game.

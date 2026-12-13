@@ -119,6 +119,8 @@ impl Kind {
 
 struct Heap {
     capacity: u64,
+    // Placed buffers and tile spans currently occupying this heap.
+    pieces: u32,
     heap: ID3D12Heap,
     /// Free pieces: offset to length, none touching another.
     free: BTreeMap<u64, u64>,
@@ -189,6 +191,7 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
                 h.free.insert(at + len, n - len);
             }
             h.free_bytes -= len;
+            h.pieces += 1;
             let heap = h.heap.clone();
             if pool.spare.is_some_and(|(slot, _)| slot == i) {
                 pool.spare = None;
@@ -240,7 +243,7 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     if capacity > len {
         free.insert(len, capacity - len);
     }
-    let made = Heap { capacity, heap: heap.clone(), free, free_bytes: capacity - len };
+    let made = Heap { capacity, pieces: 1, heap: heap.clone(), free, free_bytes: capacity - len };
     let mut pools = pools();
     let pool = &mut pools[kind as usize];
     let number = match pool.heaps.iter().position(Option::is_none) {
@@ -272,6 +275,8 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
         let pool = &mut pools[kind];
         let Some(Some(h)) = pool.heaps.get_mut(heap) else { return };
         h.free_bytes += len;
+        h.pieces -= 1;
+        debug_assert_eq!(h.pieces == 0, h.empty());
         if let Some((&before, &n)) = h.free.range(..at).next_back()
             && before + n == at
         {
@@ -360,10 +365,11 @@ pub(crate) fn may_have_spare() -> bool {
 
 /// Distinguish a releasable spare from holes in live heaps. One nonblocking
 /// snapshot per FPS report, without inspecting maps or holding the lock for I/O.
-pub(crate) fn card_snapshot() -> Option<(usize, u64, u64)> {
+pub(crate) fn card_snapshot() -> Option<(usize, u64, u64, u64, u32)> {
     let pools = POOLS.try_lock().ok()?;
     let pool = &pools[Kind::Card as usize];
     let mut active = 0;
+    let (mut total, mut busiest) = (0, 0);
     let mut slack = 0;
     let mut spare = 0;
     for heap in pool.heaps.iter().flatten() {
@@ -371,10 +377,12 @@ pub(crate) fn card_snapshot() -> Option<(usize, u64, u64)> {
             spare += heap.capacity;
         } else {
             active += 1;
+            total += u64::from(heap.pieces);
+            busiest = busiest.max(heap.pieces);
             slack += heap.free_bytes;
         }
     }
-    Some((active, slack >> 20, spare >> 20))
+    Some((active, slack >> 20, spare >> 20, total, busiest))
 }
 
 const NORMAL_SPARE_MS: u64 = 60_000;

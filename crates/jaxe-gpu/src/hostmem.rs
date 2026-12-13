@@ -476,7 +476,7 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) -> String {
     );
     format!(
         "the layer's memory on the host device, MB{}: on the card {}: {}; free in the layer's heaps there {} (of it in the \
-         streamed textures' heaps {}); in the PC's memory {}: {}; free in the layer's heaps there {}; {}{}{}{}",
+         streamed textures' heaps {}); in the PC's memory {}: {}; free in the layer's heaps there {}; {}{}{}{}; {}; sparse MiB positions {} structures {} geometry {}",
         if passed { ", as the card's use passes its budget" } else { "" },
         mb(card),
         list(Place::Card),
@@ -509,7 +509,11 @@ fn line(groups: Option<[[u64; 4]; 2]>, passed: bool) -> String {
             0 => String::new(),
             n => format!("; {n} objects not counted (they took no private data)"),
         },
-        crate::cardmem::line(&a, kept)
+        crate::cardmem::line(&a, kept),
+        crate::aurora_rt::report(),
+        mb(crate::sparse::held_bytes(crate::sparse::Class::Positions)),
+        mb(crate::sparse::held_bytes(crate::sparse::Class::Structures)),
+        mb(crate::sparse::held_bytes(crate::sparse::Class::Geometry)),
     )
 }
 
