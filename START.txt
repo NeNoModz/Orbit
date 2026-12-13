@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.7    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.8    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -31,3 +31,11 @@ Leave off for the baseline. Enable for a second drive on the same route
 and check the run log for "Orbit released an empty graphics heap".
 If it never appears, no early release was recorded. This can only reclaim
 one empty 128 MiB spare at a time. It does not change image quality.
+
+PICTURE OPTIONS / 0.8
+For the same render size, select 4K Quality and try FSR output sharpening
+0.4 Crisp. The original value is 0.3. This control is disabled for XeSS.
+For more source detail try 4K Ultra Quality at 0.3 first. It renders about
+34% more pixels than 4K Quality and can reduce FPS. No new temporal filter
+is applied. Compare fast pans, thin railings and cars against bright skies.
+Return to Quality and Original if you notice trails, halos or shimmer.

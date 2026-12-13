@@ -1,4 +1,4 @@
-# Aurora 0.7 • Standalone Windows 11 experiment
+# Aurora 0.8 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -110,3 +110,17 @@ On the same warmed route compare FPS, p99 and the count of frames above 50 ms
 with only this option changed. Inspect logs/run-* for "Orbit released an empty
 graphics heap". A new allocation shortly after release can cause stutter.
 Keep this off if pressure never occurs or if the loaded scene regresses.
+
+## 0.8 • Independent reconstruction and clarity controls
+
+The original Quality mode targets 2560 x 1440 at 4K output. Ultra Quality
+uses the existing 0.77 scale, rounded to the engine's 16-pixel grid, for
+2960 x 1664. Actual input sizes depend on the title and upscaler. This is
+an optional load increase. No new history buffers, jitter overrides, motion
+vector adjustments or generation settings are introduced.
+
+FSR output sharpening uses the existing FidelityFX dispatch and defaults to
+0.3. Compare 0.4 at original Quality first, then try Ultra Quality at 0.3
+separately. Check moving silhouettes, hair, fences and wet road markings
+against the same route on 0.7. Reject changes that add trails, halos,
+shimmer or frame-time regressions. XeSS uses its existing reconstruction.

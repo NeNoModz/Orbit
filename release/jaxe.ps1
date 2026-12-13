@@ -1965,6 +1965,17 @@ if ($AuroraCheck) {
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
     }
+    if ($launch.Game.upscaler_sharpening -ne '0.3') { throw 'Default clarity changed' }
+    $s.UpscaleQuality = 'Ultra Quality'
+    $s.D_upscaler_sharpening = '0.4'
+    $enhanced = Get-Launch $hw $s
+    if ($enhanced.Game.upscaler_mode -ne 'ultra quality' -or $enhanced.Game.upscaler_sharpening -ne '0.4') {
+        throw 'Enhanced profile failed'
+    }
+    foreach ($key in $launch.Game.Keys) {
+        if ($key -notin 'upscaler_mode','upscaler_sharpening' -and $launch.Game[$key] -ne $enhanced.Game[$key]) { throw "Unexpected picture setting change $key" }
+    }
+    Write-Output 'Verified Quality, Ultra Quality, FSR clarity and unchanged remaining game settings'
     if (-not (Get-Agility)) { throw 'DirectX setup failed' }
     if (-not (Get-Xess)) { throw 'Intel setup failed' }
     Write-Output 'Aurora first run verified'

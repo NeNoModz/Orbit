@@ -1,6 +1,11 @@
 name: Aurora Windows build
 on:
   workflow_dispatch:
+    inputs:
+      reuse_engine:
+        description: Repackage verified 0.7 engine only if build inputs match
+        type: boolean
+        default: false
 permissions:
   contents: read
   actions: read
@@ -14,14 +19,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Test and build x64
+        if: ${{ !inputs.reuse_engine }}
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
+      - uses: actions/download-artifact@v4
+        if: inputs.reuse_engine
+        with:
+          github-token: ${{ github.token }}
+          run-id: 49101205349
+          name: Orbit-Aurora-0.7-Windows-x64
+          path: prior
+      - name: Package unchanged engine and compiled shaders
+        if: inputs.reuse_engine
+        shell: pwsh
+        run: |
+          git diff --exit-code 31b1633cbcb151236ea87489985757e315f0626a HEAD -- apps crates shaders locales .cargo Cargo.toml Cargo.lock rust-toolchain.toml
+          if($LASTEXITCODE){throw 'Run a full build after engine changes'}
+          $exe = @(Get-ChildItem prior -Recurse -File -Filter jaxe.exe)
+          if($exe.Count -ne 1){throw 'Expected one engine in original artifact'}
+          ./Package-Aurora.ps1 -Engine $exe[0].FullName -Shaders (Join-Path $exe[0].DirectoryName shader-replace)
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Aurora-0.7-Windows-x64
+          name: Orbit-Aurora-0.8-Windows-x64
           path: target/Aurora/
           if-no-files-found: error
           retention-days: 30
@@ -37,7 +59,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: Orbit-Aurora-0.7-Windows-x64
+          name: Orbit-Aurora-0.8-Windows-x64
           path: ${{ runner.temp }}/Fresh Orbit
       - name: Check extracted archive without a previous installation
         shell: powershell

@@ -34,7 +34,7 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.7'
+$f.Text='Orbit  /  Aurora 0.8'
 $f.AutoScroll=$true
 $f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(734,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
 $f.StartPosition='CenterScreen'
@@ -65,17 +65,29 @@ $logo=Item Label 'A U R O R A' 30 20 300 45
 $logo.Font=New-Object Drawing.Font('Segoe UI',22, [Drawing.FontStyle]::Bold)
 $logo.ForeColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
 $null=Item Label 'ORBIT    /    WINDOWS 11' 440 36 200 26
-$info=Item Label 'Display detection unavailable' 32 77 590 52
+$info=Item Label 'Display detection unavailable' 32 77 590 25
 try{
     $gpu=Get-CimInstance Win32_VideoController | Where-Object CurrentHorizontalResolution | Sort-Object CurrentHorizontalResolution -Descending | Select-Object -First 1
     if($gpu){$info.Text="$($gpu.Name)    /    $($gpu.CurrentHorizontalResolution) x $($gpu.CurrentVerticalResolution)    /    $($gpu.CurrentRefreshRate) Hz"}
 }catch{}
-$mode=Choice 'Output and reconstruction' 32 133 @('4K   /   Quality','1440p   /   Native AA','4K   /   Balanced')
+$mode=Choice 'Output and reconstruction' 32 133 @('4K   /   Quality','1440p   /   Native AA','4K   /   Balanced','4K   /   Ultra Quality')
 $up=Choice 'Upscaler' 342 133 @('FSR','XeSS')
 $fg=Choice 'Frame generation' 32 216 @('Off','XeSS 2x','FSR 2x')
 $rate=Choice 'Game FPS cap' 342 216 @('30','60')
 $consoleBox=Choice 'Console profile' 32 299 @('Series X','Series S')
-$null=Item Label "FSR Quality at 4K targets 2560 x 1440 internally. Check F10 after launch." 342 321 278 60
+$clarity=Choice 'FSR output sharpening' 342 299 @('0.3   /   Original','0.4   /   Crisp','0.2   /   Soft','Off')
+$hint=Item Label '' 32 101 600 28
+$hint.ForeColor=[Drawing.ColorTranslator]::FromHtml('#67E8CF')
+function Update-Picture {
+    $clarity.Enabled=$up.Text -eq 'FSR'
+    $hint.Text=@('2560 x 1440 to 4K   /   Original render size',
+        '2560 x 1440   /   Native anti-aliasing',
+        '2224 x 1248 to 4K   /   Lower GPU load',
+        '2960 x 1664 to 4K   /   34% more pixels than Quality')[$mode.SelectedIndex]
+}
+$mode.Add_SelectedIndexChanged({Update-Picture})
+$up.Add_SelectedIndexChanged({Update-Picture})
+Update-Picture
 $detail=Item CheckBox "Experimental texture detail" 32 363 540 29
 $pacing=Item CheckBox "Experimental pacing (short CPU waits, test with FG off)" 32 398 580 29
 $preload=Item CheckBox "Learn late graphics pipelines for next launch (experimental)" 32 437 585 30
@@ -141,8 +153,9 @@ function Save-Profile {
         GameDir=$folder.Tag; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
         Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
         Profile='High end'; Compile='Smooth'; Console=$consoleBox.Text; Ultrawide='Off'
-        Resolution=@('4K','1440p','4K')[$mode.SelectedIndex]
-        UpscaleQuality=@('Quality','Native','Balanced')[$mode.SelectedIndex]
+        Resolution=@('4K','1440p','4K','4K')[$mode.SelectedIndex]
+        UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality')[$mode.SelectedIndex]
+        D_upscaler_sharpening=$(if($up.Text -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
         Upscaler=$up.Text; FrameGen=$fg.Text; FrameRate=$rate.Text
         FsrVersion='3.1 (FSR 3)'; Overlay='Off'
         AntiLag=$(if($fg.SelectedIndex -eq 1){'Off'}else{'On'})
@@ -185,6 +198,19 @@ if($Smoke){
     $vram.Checked=$false
     $folder.Tag=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
+    $mode.SelectedIndex=3
+    $clarity.SelectedIndex=1
+    Save-Profile
+    $written=Get-Content -LiteralPath $ini
+    foreach($expect in 'Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
+        if($written -notcontains $expect){throw "Missing setting $expect"}
+    }
+    $up.SelectedIndex=1
+    Save-Profile
+    if($clarity.Enabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
+    $mode.SelectedIndex=0
+    $clarity.SelectedIndex=0
+    $up.SelectedIndex=0
     Save-Profile
     $f.Dispose()
     return
