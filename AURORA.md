@@ -1,4 +1,4 @@
-# Aurora 0.11 • Standalone Windows 11 experiment
+# Aurora 0.12 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -165,3 +165,13 @@ batch. Shader translation, presentation and image settings are unchanged.
 Run the native FPS comparison from START.txt with the same warmed route
 and check p99 and p99.9 alongside FPS. Synthetic replay tests check byte
 equivalence and command count. Gameplay frame times require hardware testing.
+
+## 0.12 • Queue dependency checks
+
+Graphics and compute submissions probe the smaller texture map, stop after
+a shared texture write, and skip order-only checks once ordering is known.
+A buffer conflict still gets its own check and retained resources are tested
+independently. Sorted buffer spans with disjoint bounds skip individual
+lookups. The 0.11 decision logic remains in tests for randomized comparisons
+in both directions. Queue fences, presentation, shader sources and image
+settings are unchanged. Measure with frame generation off as in START.txt.

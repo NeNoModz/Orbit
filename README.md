@@ -1,7 +1,7 @@
 # Orbit
 Ultra performance and ultra graphical compatibility layer 
 
-## Aurora 0.11 • Experimental Windows x64 build
+## Aurora 0.12 • Experimental Windows x64 build
 
 Orbit hosts an experimental fork of [Jaxe](https://git.gtahub.st/MrEikka/jaxe).
 See [build instructions and test plan](AURORA.md) and [upstream notes](UPSTREAM.md).

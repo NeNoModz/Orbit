@@ -4774,31 +4774,37 @@ struct Shared {
 /// the console. They are counted.
 fn meet(a: &Touch, b: &Touch) -> Shared {
     let mut s = Shared::default();
-    for (k, u) in &a.textures {
-        let Some(v) = b.textures.get(k) else { continue };
+    let (small, large) = if a.textures.len() <= b.textures.len() {
+        (&a.textures, &b.textures)
+    } else {
+        (&b.textures, &a.textures)
+    };
+    for (k, u) in small {
+        let Some(v) = large.get(k) else { continue };
         if u.write || v.write {
             s.order = true;
             s.textures = true;
-        } else if u.bracket || v.bracket {
-            s.order = true;
+            break;
         }
+        s.order |= u.bracket || v.bracket;
     }
-    for (x, y) in [(a, b), (b, a)] {
+    s.order |= !a.card.is_empty() && !b.card.is_empty();
+    // A range conflict settles both range and order. A layout or card
+    // conflict settles order alone. Held references remain independent.
+    'writes: for (x, y) in [(a, b), (b, a)] {
         for (k, w) in &x.writes {
             if y.reads.get(k).is_some_and(|r| ranges_meet(r, w)) || y.writes.get(k).is_some_and(|r| ranges_meet(r, w)) {
                 s.order = true;
                 s.ranges = true;
+                break 'writes;
             }
-            if y.steps.get(k).is_some_and(|r| ranges_meet(r, w)) || y.card.contains(k) || y.fills.contains(k) {
-                s.order = true;
+            if !s.order {
+                s.order = y.card.contains(k) || y.fills.contains(k) || y.steps.get(k).is_some_and(|r| ranges_meet(r, w));
             }
         }
-        if x.fills.iter().any(|k| y.card.contains(k)) {
-            s.order = true;
+        if !s.order && !y.card.is_empty() {
+            s.order = x.fills.iter().any(|k| y.card.contains(k));
         }
-    }
-    if !a.card.is_empty() && !b.card.is_empty() {
-        s.order = true;
     }
     s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
     s
@@ -4894,6 +4900,14 @@ fn across(
 /// Whether `ranges` (sorted and joined, of one host copy) meet any of
 /// `other`'s.
 fn ranges_meet(ranges: &[(usize, usize)], other: &[(usize, usize)]) -> bool {
+    // Both lists are sorted and joined. Reject disjoint envelopes before
+    // probing each individual write against the other list.
+    if ranges.is_empty() || other.is_empty()
+        || ranges[0].0 >= other[other.len() - 1].1
+        || other[0].0 >= ranges[ranges.len() - 1].1
+    {
+        return false;
+    }
     other.iter().any(|&(from, to)| touches(ranges, from, to))
 }
 
@@ -16021,5 +16035,83 @@ mod copy_runs_tests {
         assert_eq!(sc.run_bounds.len(), 2);
         assert_eq!(&sc.runs_data[sc.run_bounds[0].0..sc.run_bounds[0].1], &[0, 1, 2]);
         assert_eq!(&sc.runs_data[sc.run_bounds[1].0..sc.run_bounds[1].1], &[3]);
+    }
+}
+
+#[cfg(test)]
+mod aurora_queue {
+    use super::*;
+
+    // Frozen 0.11 reference. Use its original range search as well.
+    fn original(a: &Touch, b: &Touch) -> Shared {
+        let mut s = Shared::default();
+        for (k, u) in &a.textures {
+            let Some(v) = b.textures.get(k) else { continue };
+            if u.write || v.write {
+                s.order = true;
+                s.textures = true;
+            } else if u.bracket || v.bracket {
+                s.order = true;
+            }
+        }
+        for (x, y) in [(a, b), (b, a)] {
+            for (k, w) in &x.writes {
+                if y.reads.get(k).is_some_and(|r| reference_ranges(r, w)) || y.writes.get(k).is_some_and(|r| reference_ranges(r, w)) {
+                    s.order = true;
+                    s.ranges = true;
+                }
+                if y.steps.get(k).is_some_and(|r| reference_ranges(r, w)) || y.card.contains(k) || y.fills.contains(k) {
+                    s.order = true;
+                }
+            }
+            if x.fills.iter().any(|k| y.card.contains(k)) {
+                s.order = true;
+            }
+        }
+        if !a.card.is_empty() && !b.card.is_empty() {
+            s.order = true;
+        }
+        s.held = a.held.iter().any(|k| b.names(*k)) || b.held.iter().any(|k| a.names(*k));
+        s
+    }
+
+    fn reference_ranges(ranges: &[(usize, usize)], other: &[(usize, usize)]) -> bool {
+        other.iter().any(|&(from, to)| touches(ranges, from, to))
+    }
+
+    #[test]
+    fn aurora_queue_matches_original() {
+        let mut seed = 0x7520ab12u32;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize
+        };
+        let mut make = || {
+            let mut t = Touch::default();
+            for _ in 0..next() % 48 {
+                let k = next() % 16;
+                let a = next() % 8;
+                let spans = vec![(a, a + 2), (a + 12, a + 14)];
+                match next() % 7 {
+                    0 => { t.textures.insert(k, TexUse { write: next() % 2 == 0, bracket: next() % 2 == 0 }); }
+                    1 => { t.reads.insert(k, spans); }
+                    2 => { t.writes.insert(k, spans); }
+                    3 => { t.steps.insert(k, spans); }
+                    4 => { t.card.insert(k); }
+                    5 => { t.fills.insert(k); }
+                    _ => { t.held.insert(k); }
+                }
+            }
+            t
+        };
+        let flags = |s: Shared| (s.order, s.textures, s.ranges, s.held);
+        for _ in 0..4096 {
+            let (a, b) = (make(), make());
+            let expected = flags(original(&a, &b));
+            assert_eq!(flags(meet(&a, &b)), expected);
+            assert_eq!(flags(meet(&b, &a)), expected);
+        }
     }
 }
