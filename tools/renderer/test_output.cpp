@@ -4,7 +4,7 @@
 #include <cstdio>
 using std::max;
 #define AURORA_CPU_TEST
-#include "output.hlsli"
+#include "../../shaders/aurora/output.hlsli"
 
 int main() {
     float last = 0;

@@ -689,9 +689,16 @@ impl HostPipeline {
         fn translation(s: &Shader, quad: bool) -> Option<&Translated> {
             if quad { s.quad_translated() } else { s.translated() }
         }
-        for &(s, _, quad) in &stages {
-            translation(s, quad)?;
+        // Resolve each stage once. The owning Shader lives through the synchronous
+        // driver call. Hash the same slices used in the descriptor, without a
+        // second read through a raw pointer or a temporary bytecode allocation.
+        let mut translated_stages = [None; 2];
+        for (i, &(s, _, quad)) in stages.iter().enumerate() {
+            *translated_stages.get_mut(i)? = Some(translation(s, quad)?);
         }
+        let bytes = translated_stages.map(|stage| stage.map(|t| t.host.dxil.as_slice()));
+        let primary = bytes[0]?;
+        let pixel = bytes[1].unwrap_or_default();
         let host = host()?;
 
         // The root signature the translated shaders' bindings define.
@@ -701,8 +708,8 @@ impl HostPipeline {
         let mut ranges: Vec<Box<D3D12_DESCRIPTOR_RANGE1>> = Vec::new();
         let mut samplers = Vec::new();
         let mut bound = Vec::new();
-        for &(shader, visibility, quad) in &stages {
-            let translated = translation(shader, quad)?;
+        for (i, &(shader, visibility, quad)) in stages.iter().enumerate() {
+            let translated = translated_stages[i]?;
             let t = &translated.host;
             let mut stage = Stage {
                 shader: shader.clone(),
@@ -834,15 +841,7 @@ impl HostPipeline {
                 return None;
             }
         };
-        let code = |i: usize| {
-            stages.get(i).and_then(|&(s, _, quad)| translation(s, quad)).map_or(
-                D3D12_SHADER_BYTECODE::default(),
-                |t| D3D12_SHADER_BYTECODE {
-                    pShaderBytecode: t.host.dxil.as_ptr().cast(),
-                    BytecodeLength: t.host.dxil.len(),
-                },
-            )
-        };
+        let code = |i: usize| stage_bytecode(bytes[i]);
         if compute.is_some() {
             let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 // SAFETY: a borrowed pointer the description never releases.
@@ -850,7 +849,7 @@ impl HostPipeline {
                 CS: code(0),
                 ..Default::default()
             };
-            let name = super::blobs::name("compute", &root_blob, &[&code_bytes(&code(0))], "");
+            let name = super::blobs::name("compute", &root_blob, &[primary], "");
             // Before the host compiles it: a crash in the driver's compiler
             // leaves this line without the "made" line after it.
             tracing::trace!(?shaders, "host pipeline: creating");
@@ -931,7 +930,7 @@ impl HostPipeline {
             let name = super::blobs::name(
                 "mesh triangles",
                 &root_blob,
-                &[&code_bytes(&code(0)), &code_bytes(&code(1))],
+                &[primary, pixel],
                 &state,
             );
             // Before the host compiles it: a crash in the driver's compiler
@@ -978,9 +977,7 @@ impl HostPipeline {
         // fall back on what `draw` does for rectangles.
         let mut rect_gs = None;
         if g.topology.0 == RECTANGLES {
-            let ps = stages.get(1).and_then(|&(s, _, quad)| translation(s, quad));
-            let vs = &stages[0].0.translated()?.host.dxil;
-            match jaxe_shader::emit::rect_list_gs(vs, ps.map(|t| &t.host.dxil[..])) {
+            match jaxe_shader::emit::rect_list_gs(primary, bytes[1]) {
                 Ok(gs) => rect_gs = Some(gs),
                 Err(e) => tracing::warn!(error = %e, ?shaders, "rectangle geometry stage: not made, the draws fall back"),
             }
@@ -1024,13 +1021,13 @@ impl HostPipeline {
             Some(gs) => super::blobs::name(
                 "graphics rectangles",
                 &root_blob,
-                &[&code_bytes(&code(0)), &code_bytes(&code(1)), &gs[..]],
+                &[primary, pixel, &gs[..]],
                 &state,
             ),
             None => super::blobs::name(
                 "graphics",
                 &root_blob,
-                &[&code_bytes(&code(0)), &code_bytes(&code(1))],
+                &[primary, pixel],
                 &state,
             ),
         };
@@ -1347,13 +1344,42 @@ fn mesh_pipeline(
     }
 }
 
-/// The bytes of shader code (none for an absent stage).
-fn code_bytes(code: &D3D12_SHADER_BYTECODE) -> Vec<u8> {
-    if code.pShaderBytecode.is_null() {
-        return Vec::new();
+/// The descriptor borrows the shader through the pipeline creation call.
+fn stage_bytecode(bytes: Option<&[u8]>) -> D3D12_SHADER_BYTECODE {
+    bytes.map_or_else(D3D12_SHADER_BYTECODE::default, |data| D3D12_SHADER_BYTECODE {
+        pShaderBytecode: data.as_ptr().cast(),
+        BytecodeLength: data.len(),
+    })
+}
+
+#[test]
+fn aurora_borrowed_stage_cache_identity() {
+    let primary = vec![0x55; 4097];
+    let second = vec![0x77; 255];
+    for pixel in [None, Some(second.as_slice())] {
+        let code = stage_bytecode(pixel);
+        assert_eq!(code.pShaderBytecode.is_null(), pixel.is_none());
+        assert_eq!(code.BytecodeLength, pixel.unwrap_or_default().len());
+        if let Some(data) = pixel {
+            assert_eq!(code.pShaderBytecode, data.as_ptr().cast());
+        }
+        let original = |src: Option<&[u8]>| {
+            let c = stage_bytecode(src);
+            if c.pShaderBytecode.is_null() { return Vec::new(); }
+            // SAFETY: src still owns a live slice, length as passed to stage_bytecode.
+            unsafe { std::slice::from_raw_parts(c.pShaderBytecode.cast::<u8>(), c.BytecodeLength) }.to_vec()
+        };
+        let vs = original(Some(&primary));
+        let ps = original(pixel);
+        for kind in ["graphics", "mesh triangles", "graphics rectangles", "compute"] {
+            let key = |first: &[u8], next: &[u8]| match kind {
+                "compute" => super::blobs::name(kind, b"root", &[first], ""),
+                "graphics rectangles" => super::blobs::name(kind, b"root", &[first, next, b"gs"], "state"),
+                _ => super::blobs::name(kind, b"root", &[first, next], "state"),
+            };
+            assert_eq!(key(&vs, &ps), key(&primary, pixel.unwrap_or_default()));
+        }
     }
-    // SAFETY: a translation's own bytes, alive while its shader is.
-    unsafe { std::slice::from_raw_parts(code.pShaderBytecode.cast::<u8>(), code.BytecodeLength) }.to_vec()
 }
 
 fn root_signature(

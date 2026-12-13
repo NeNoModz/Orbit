@@ -39,6 +39,8 @@
 //! interface is made from the console's layout and that file
 //! ([`without_translation`]).
 
+mod aurora;
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -233,6 +235,7 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
     // `JAXE_VIGNETTE=on`: the vignette is off by default (the final pass's replacement draws none); its variant
     // with the title's vignette is in `vignette\` beside it and is read in its place.
     let vignette = std::env::var("JAXE_VIGNETTE").is_ok_and(|v| v == "on" || v == "1");
+    let highlights = std::env::var("AURORA_OUTPUT").as_deref() == Ok("highlights");
     for path in paths {
         let path = match path.file_name() {
             Some(name) if vignette && dir.join("vignette").join(name).is_file() => dir.join("vignette").join(name),
@@ -240,7 +243,7 @@ fn read(dir: &Path) -> Result<HashMap<(String, &'static str), File>, String> {
         };
         match load(&path) {
             Ok((key, file)) => {
-                files.insert(key, file);
+                files.insert(key, aurora::select(file, highlights));
             }
             Err(why) => {
                 refused += 1;

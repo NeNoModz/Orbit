@@ -1,3 +1,6 @@
+#ifdef AURORA_OUTPUT
+#include "../aurora/output.hlsli"
+#endif
 // 7c649c422f6208e4, pixel: the final picture's full-screen pass: one triangle (vertex
 // program 7affbd5bbaa830f3, which stays the translation) over the 3840x2160 output, no depth test, no blend.
 // What the values mean is not read here; the arithmetic is the translation's, which is the console's.
@@ -1334,6 +1337,9 @@ void frag_main()
         _4096 = asuint(((_303 == 0.0f) || (_4090 == 0.0f)) ? 0.0f : _304);
     }
     float _4097 = asfloat(_4096);
+#ifdef AURORA_OUTPUT
+    SV_Target = AuroraOutput(float3(_4071, _4068, _4073), _4074, _4053, _4097, _4076);
+#else
     float _4098 = mad(_4053.x, _4097, _4071);
     uint _4099 = asuint(_4098);
     float _4100 = mad(_4053.y, _4097, _4068);
@@ -1362,6 +1368,7 @@ void frag_main()
     SV_Target.y = asfloat(_4133);
     SV_Target.z = asfloat(_4134);
     SV_Target.w = asfloat(_4132);
+#endif
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

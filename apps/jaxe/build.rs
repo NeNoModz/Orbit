@@ -93,9 +93,13 @@ fn dxc() -> PathBuf {
 
 /// One file compiled; written beside the output and renamed, so a reader
 /// never sees half a file, and on failure the old output stays.
-fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str) -> Result<(), String> {
+fn compile(dxc: &Path, from: &Path, to: &Path, profile: &str, aurora: bool) -> Result<(), String> {
     let part = to.with_extension("dxil.part");
-    let run = Command::new(dxc)
+    let mut command = Command::new(dxc);
+    if aurora {
+        command.arg("-DAURORA_OUTPUT=1");
+    }
+    let run = command
         .args(["-nologo", "-T", profile, "-E", "main", "-HV", "2021", "-O3", "-Qstrip_reflect"])
         .arg(from)
         .arg("-Fo")
@@ -159,12 +163,21 @@ fn replacements_in(sources: &Path, out: &Path) {
             }
             continue;
         }
-        let to = out.join(format!("{name}.dxil"));
-        if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
-            continue;
-        }
-        if let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, profile) {
-            failed.push(e);
+        // Only the final color pass has an Aurora variant. Leave all other
+        // shader bytecode, including the stock output, on its original path.
+        for aurora in [false, true] {
+            if aurora && name != "7c649c422f6208e4.pixel" {
+                continue;
+            }
+            let folder = if aurora { out.join("aurora") } else { out.clone() };
+            let to = folder.join(format!("{name}.dxil"));
+            if modified(&to).is_some_and(|made| Some(made) >= from && Some(made) >= include) {
+                continue;
+            }
+            std::fs::create_dir_all(&folder).expect("create shader variant folder");
+            if let Err(e) = compile(compiler.get_or_insert_with(dxc), path, &to, profile, aurora) {
+                failed.push(e);
+            }
         }
     }
     assert!(failed.is_empty(), "replacement shaders:\n{}", failed.join("\n"));

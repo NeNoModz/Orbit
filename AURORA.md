@@ -1,4 +1,4 @@
-# Aurora 0.16 • Standalone Windows 11 experiment
+# Aurora 0.17 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -242,3 +242,26 @@ remain unchanged. Profile remains the default. Compare Profile and 4x on
 the same warmed route with other settings fixed. Look for clearer road
 markings at a distance and check moving edges for shimmer. Revert to Profile
 if frame times rise or detail does not improve. This is an experimental build.
+
+## 0.17 • Aurora output and D3D12 pipeline creation
+
+Graphics → Aurora output offers Original (the 0.16 image) or Highlights
+(experimental). The choice is saved on exit and applied on the next Play.
+The separate 1080p benchmark always uses Original. F10 does not control it.
+
+Highlights operates only on the bounded color output of the supported
+final pass. It rolls off very bright RGB peaks before dithering, preserving
+channel ratios and the original alpha signal. It can soften white text or
+bright reflections. The other output branch bypasses the curve. Both
+vignette modes ship precompiled. Missing or incompatible variants fall
+back to Original. Check logs/run-*.log.err for "Aurora output" and the
+"shader replaced" line for 7c649c422f6208e4 with an aurora subfolder.
+Selection alone does not prove the game used that pass.
+
+Test the same scene first with Original, then Highlights. Keep resolution,
+upscaling, sharpening, frame generation and weather fixed. Warm up the
+selected mode before a timed drive. Compare bright clouds and reflections,
+neutral whites and HUD readability. Revert to Original if the image looks
+dimmer or frame pacing regresses. Keep the shader cache. Pipeline keys
+include the active bytecode, so a new variant may need a first compilation.
+No change to frame generation, synchronization or render resolution.

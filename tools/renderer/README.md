@@ -1,9 +1,8 @@
 # Aurora output experiment
 
-This is an isolated first stage of renderer work. The Windows package uses
-the existing renderer. The probe replaces the final RGB and alpha export
-inside the existing full-screen shader for comparison. It leaves the game
-inputs, color grading, other shader code and runtime untouched.
+Aurora 0.17 includes an optional Highlights variant for the final
+full-screen color pass. The Original mode is the default. The offline
+probe compiles the same source and flags as the production build.
 
 The bounded path scales all channels by the same factor above a peak of
 0.94. It aims to retain differences between highlights that would otherwise
@@ -22,9 +21,9 @@ python3 tools/renderer/probe.py --dxc dxc
 
 The probe builds both vignette variants under `target/aurora-output-probe`.
 It checks the compiled interface and counts selected DXIL calls including
-texture reads. Counts do not measure GPU cost. Keep these files outside
-the runtime shader directory until the downstream alpha and color-space
-assumptions have been verified with frame captures.
+texture reads. Counts do not measure GPU cost. Keep probe binaries outside
+the runtime shader directory. Compare both modes on hardware before
+recommending Highlights as a default.
 
 ## Hardware comparison
 

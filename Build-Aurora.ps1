@@ -11,4 +11,9 @@ cargo test --locked -p jaxe-gpu --lib aurora
 if($LASTEXITCODE){throw 'GPU unit tests failed'}
 cargo build --locked -p jaxe --release
 if($LASTEXITCODE){throw 'Build failed'}
+$env:AURORA_TEST_SHADERS=(Resolve-Path 'target/shader-replace').Path
+try {
+    cargo test --locked -p jaxe-gpu --lib aurora_packaged_output
+    if($LASTEXITCODE){throw 'Compiled output shaders failed verification'}
+} finally { Remove-Item Env:AURORA_TEST_SHADERS }
 & ./Package-Aurora.ps1 -Engine target/release/jaxe.exe -Shaders target/shader-replace

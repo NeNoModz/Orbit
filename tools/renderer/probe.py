@@ -13,13 +13,12 @@ dest = here.parents[1] / "target" / "aurora-output-probe"
 dest.mkdir(parents=True, exist_ok=True)
 
 
-def compile_shader(name, src):
-    path = dest / (name + ".hlsl")
-    path.write_text(src, encoding="utf8")
-    binary = path.with_suffix(".dxil")
-    asm = path.with_suffix(".asm")
+def compile_shader(name, path, aurora):
+    binary = dest / (name + ".dxil")
+    asm = dest / (name + ".asm")
+    defines = ["-DAURORA_OUTPUT=1"] if aurora else []
     subprocess.run([args.dxc, "-T", "ps_6_6", "-E", "main", "-HV", "2021",
-                    "-O3", "-Qstrip_reflect", str(path), "-Fo", str(binary),
+                    "-O3", "-Qstrip_reflect", *defines, str(path), "-Fo", str(binary),
                     "-Fc", str(asm)], check=True)
     ir = asm.read_text()
     # Compare signatures and count shader operations which could add bandwidth.
@@ -32,7 +31,8 @@ def compile_shader(name, src):
 
 
 for variant in ["", "vignette"]:
-    original = (base / variant / "7c649c422f6208e4.pixel.hlsl").read_text()
+    source = base / variant / "7c649c422f6208e4.pixel.hlsl"
+    original = source.read_text()
     # Fail on an upstream change instead of guessing the meaning of registers.
     for marker in ["float _4071 = asfloat(_3972);", "float _4073 = asfloat(_3974);",
                    "float _4068 = asfloat(_3973);", "float _4097 = asfloat(_4096);",
@@ -42,11 +42,7 @@ for variant in ["", "vignette"]:
                    "_4132 = asuint(saturate(_4074));"]:
         if original.count(marker) != 1:
             raise ValueError(marker)
-    start = original.index("    float _4098 =")
-    end = original.index("\n}", start)
-    replacement = """    SV_Target = AuroraOutput(float3(_4071, _4068, _4073), _4074, _4053, _4097, _4076);"""
-    candidate = (here / "output.hlsli").read_text() + original[:start] + replacement + original[end:]
-    reference = compile_shader("original-" + (variant or "plain"), original)
-    result = compile_shader("aurora-" + (variant or "plain"), candidate)
+    reference = compile_shader("original-" + (variant or "plain"), source, False)
+    result = compile_shader("aurora-" + (variant or "plain"), source, True)
     if result != reference:
         raise RuntimeError("Interface or memory operation counts changed")

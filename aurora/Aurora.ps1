@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.16" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.17" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -287,6 +287,7 @@ $up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
+$outputMode=Choice $picture 'Aurora output' 'Highlights softens bright clipping. Experimental, may dim whites.' @('Original','Highlights')
 $clarity=Choice $picture 'FSR sharpening' 'Available when FSR is the selected upscaler.' @('Original','Crisp','Soft','Off')
 $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x','4x')
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
@@ -301,7 +302,7 @@ Heading $tools 'PERFORMANCE'
 $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
-$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection}
+$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode}
 $flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
@@ -442,6 +443,7 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark){
+    $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -471,6 +473,12 @@ $bench.Add_Click({Run-Jaxe $true})
 if($Smoke){
     Set-Experiments $false
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
+    if($env:AURORA_OUTPUT -ne 'original'){throw 'Output must default to Original'}
+    $outputMode.SelectedIndex=1
+    Set-Experiments $false
+    if($env:AURORA_OUTPUT -ne 'highlights'){throw 'Output selection failed'}
+    Set-Experiments $true
+    if($env:AURORA_OUTPUT -ne 'original'){throw 'Benchmark should use Original'}
     if($env:AURORA_AF -ne '1'){throw 'AF default'}
     $af.SelectedIndex=3
     Set-Experiments $false
@@ -521,9 +529,11 @@ if($Smoke){
     $mode.SelectedIndex=2
     $detail.IsChecked=$true
     Save-Preferences
+    $outputMode.SelectedIndex=0
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
     Restore-Preferences
+    if($outputMode.SelectedIndex -ne 1){throw 'Output preference lost'}
     if($mode.SelectedIndex -ne 2 -or !$detail.IsChecked){throw 'Settings restore failed'}
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
@@ -534,6 +544,7 @@ if($Smoke){
     Update-Location
     if($status.Text -ne 'Ready to play'){throw 'Fixture not detected'}
     $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($outputMode.SelectedIndex -ne 0){throw 'Output reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
     $mode.SelectedIndex=3
     if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}

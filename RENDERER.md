@@ -128,3 +128,18 @@ if it introduces broken lighting, missing details or worse frame-time tails.
 [Build and validation instructions](tools/renderer/README.md) cover an
 experimental highlight curve in the final pixel shader. It is isolated
 from the 0.16 runtime. GPU and image comparisons are pending.
+
+## 0.17 • Output selection and pipeline keys
+
+The launcher selects the final pixel shader once at startup. Original
+remains the default. Highlights uses the same draw, root signature and
+texture inputs. No extra render target, history surface or dispatch is
+introduced. The loader checks shader feature flags, input/output signatures,
+pipeline validation data and container digest before switching.
+
+Pipeline creation now borrows the active translated bytecode directly for
+the driver descriptor and the disk key. The shader owners stay alive
+through synchronous creation. Both mesh and regular graphics paths keep
+the empty pixel-stage key component when the pixel shader is absent.
+Geometry bytecode remains a separate key component. Validate with the
+Aurora cache identity tests and the packaged shader tests in Build-Aurora.ps1.

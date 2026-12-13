@@ -1,7 +1,11 @@
-ORBIT   /   AURORA 0.16    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.17    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
+
+In Graphics, Aurora output defaults to Original. Try Highlights for
+bright skies and reflections. Restart via Play to switch. Leave all
+other settings unchanged for comparison. See AURORA.md for test details.
 
 Open Aurora.cmd. Click Browse and choose the directory containing
 game_scarlett_master.exe. Your choices are saved on exit. Aurora can stay elsewhere.
