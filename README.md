@@ -12,3 +12,5 @@ The [Windows workflow](https://github.com/rejdarichard-coder/Orbit/actions/workf
 a standalone package. Download the artifact from a successful run and extract all files.
 Read [START.txt](START.txt) before launching. No game files are included.
 See [license](LICENSE) and the third-party notices in the source tree.
+
+[Renderer review, CPU measurements and development plan](RENDERER.md)
