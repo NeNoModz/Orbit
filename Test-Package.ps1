@@ -2,6 +2,9 @@ param([Parameter(Mandatory)][string]$Folder)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
+foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/jaxe.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
+    if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw "Missing package file $required"}
+}
 foreach($line in Get-Content SHA256SUMS.txt){
     if($line -notmatch '^([0-9a-f]{64})  (.+)$'){throw 'Malformed manifest'}
     if((Get-FileHash -LiteralPath $Matches[2]).Hash -ne $Matches[1]){throw "Damaged file $line"}

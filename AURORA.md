@@ -199,11 +199,11 @@ The F9 display uses Aurora worker labels and version, and the pipeline
 banner uses the same accent. Only displayed names change. Keep bin/jaxe.exe,
 jaxe.ps1, jaxe.ini and the existing data and shader-cache paths in place.
 
-For an existing 0.12 or 0.13 installation, close the game and Aurora.
-Extract Aurora-0.14-Update.zip directly into the folder containing Aurora.cmd
-and replace matching files, including bin/jaxe.exe. The update omits
-bindings.ini, user settings, saves and caches. Use the full Windows x64
-archive in a fresh folder for a new installation.
+The complete Windows x64 ZIP includes the launcher, engine, compiled shaders
+and overlay. No previous version or separate update is required. For a clean
+installation, extract into a new writable folder. If upgrading in place, close
+the game and Aurora first. Back up your folder and skip overwriting your
+custom bindings.ini. Keep jaxe.ini, data and shader-cache in place.
 
 ![Aurora settings, performance overlay and pipeline progress](docs/Aurora-0.14-Preview.png)
 
