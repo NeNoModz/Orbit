@@ -372,18 +372,8 @@ fn path_of(dir: &Path, name: &str) -> PathBuf {
     dir.join(&name[..split]).join(&name[split..])
 }
 
-/// An entry's header: [`TAG`], the blob's length (u64, little-endian) and
-/// the first 16 bytes of its blake3 hash; the blob follows.
-const TAG: &[u8; 8] = b"VICBLOB1";
-const HEADER: usize = 8 + 8 + 16;
-
-fn header(blob: &[u8]) -> [u8; HEADER] {
-    let mut header = [0u8; HEADER];
-    header[..8].copy_from_slice(TAG);
-    header[8..16].copy_from_slice(&(blob.len() as u64).to_le_bytes());
-    header[16..].copy_from_slice(&blake3::hash(blob).as_bytes()[..16]);
-    header
-}
+mod aurora_payload;
+use aurora_payload::{Payload, HEADER, header};
 
 thread_local! {
     /// This thread makes a pipeline only for its blob ([`unless_on_disk`]),
@@ -423,7 +413,7 @@ fn on_disk(name: &str) -> bool {
 /// What [`read`] found for a pipeline.
 enum Found {
     /// The host's blob.
-    Blob(Arc<[u8]>),
+    Blob(Payload),
     /// No entry.
     Absent,
     /// An entry that is short, of another tag or whose hash does not match.
@@ -433,7 +423,7 @@ enum Found {
 /// The entry named `name`: still in the writer's queue, or on disk.
 fn read(name: &str) -> Found {
     if let Some(blob) = QUEUED.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|q| q.get(name)) {
-        return Found::Blob(blob.clone());
+        return Found::Blob(Payload::queued(blob.clone()));
     }
     let Some(dir) = entries() else { return Found::Absent };
     let _zone = jaxe_tracy::zone!("pipeline blob: read");
@@ -442,13 +432,7 @@ fn read(name: &str) -> Found {
     let found = match bytes {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Found::Absent,
         Err(_) => Found::Damaged,
-        Ok(bytes) => {
-            let whole = bytes.len() >= HEADER
-                && &bytes[..8] == TAG
-                && u64::from_le_bytes(bytes[8..16].try_into().unwrap_or_default()) == (bytes.len() - HEADER) as u64
-                && bytes[16..HEADER] == blake3::hash(&bytes[HEADER..]).as_bytes()[..16];
-            if whole { Found::Blob(Arc::from(&bytes[HEADER..])) } else { Found::Damaged }
-        }
+        Ok(bytes) => Payload::from_disk(bytes).map_or(Found::Damaged, Found::Blob),
     };
     COUNTS.read.add(began.elapsed());
     found
@@ -553,11 +537,12 @@ pub(crate) fn pipeline(
     let kind = KINDS.iter().position(|&k| k == kind).unwrap_or(KINDS.len() - 1);
     let began = Instant::now();
     let (found, replace) = match read(name) {
-        Found::Blob(blob) => {
+        Found::Blob(payload) => {
+            let blob = payload.bytes();
             let created = Instant::now();
             let made = {
                 let _call = call("load", name);
-                guarded("load", || create(Some(&blob)))
+                guarded("load", || create(Some(blob)))
             };
             match made {
                 Ok(pso) => {

@@ -34,7 +34,7 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.4'
+$f.Text='Orbit  /  Aurora 0.5'
 $f.ClientSize='650,654'
 $f.StartPosition='CenterScreen'
 $f.FormBorderStyle='FixedDialog'

@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.4    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.5    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
