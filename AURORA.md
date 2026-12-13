@@ -1,4 +1,4 @@
-# Aurora 0.6 • Standalone Windows 11 experiment
+# Aurora 0.7 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -94,3 +94,19 @@ For a fair test, warm the cache first, exit normally, then compare the same
 Repeat three times each. Hold all other options constant, including frame
 generation off. Measure load time and memory too. Reject extra pop-in,
 worse frame times or lower FPS. Test experimental texture detail separately.
+
+## 0.7 • Optional idle VRAM release
+
+The background worker reuses existing budget observations. Below 128 MiB of
+room under the internal target, three distinct samples spanning at least two
+seconds permit release of the spare card buffer heap after five idle seconds.
+The usual timeout is 60 seconds. A missing or repeated measurement, recovery
+or a sampling gap over three seconds interrupts the streak. Each early release
+starts a 60-second cooldown. This affects no active allocations or texture levels.
+The option is vendor independent. It defaults off and is excluded from the
+fixed 1080p benchmark.
+
+On the same warmed route compare FPS, p99 and the count of frames above 50 ms
+with only this option changed. Inspect logs/run-* for "Orbit released an empty
+graphics heap". A new allocation shortly after release can cause stutter.
+Keep this off if pressure never occurs or if the loaded scene regresses.

@@ -21,7 +21,7 @@ jobs:
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Aurora-0.6-Windows-x64
+          name: Orbit-Aurora-0.7-Windows-x64
           path: target/Aurora/
           if-no-files-found: error
           retention-days: 30
@@ -37,7 +37,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: Orbit-Aurora-0.6-Windows-x64
+          name: Orbit-Aurora-0.7-Windows-x64
           path: ${{ runner.temp }}/Fresh Orbit
       - name: Check extracted archive without a previous installation
         shell: powershell

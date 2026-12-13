@@ -49,6 +49,8 @@
 //! installed under the lock afterwards, its number looked for again there
 //! ([`take`]). A heap is released after the lock is let go ([`put_back`]).
 
+mod aurora_pressure;
+
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::Mutex;
@@ -341,8 +343,17 @@ pub(crate) fn ram_spare_ms(available: Option<u64>) -> u64 {
 
 /// Releases empty spare heaps whose idle age exceeds their timeout.
 /// RAM-backed heaps (`Upload`, `ReadBack`, `Shared`) scale against available Windows RAM;
-/// `Card` keeps the 60 s timeout. Called from the background pipeline-blobs worker thread.
+/// `Card` normally keeps the 60 s timeout. Called from the background pipeline-blobs worker thread.
 pub(crate) fn release_idle(now: u64, available: Option<u64>) {
+    thread_local! {
+        static PRESSURE: std::cell::RefCell<aurora_pressure::Pressure> = Default::default();
+    }
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let enabled = *ENABLED.get_or_init(|| std::env::var("AURORA_VRAM").as_deref() == Ok("1"));
+    let pressure = enabled && PRESSURE.with(|state| {
+        state.borrow_mut().observe(now, crate::cardmem::room(), HEAP)
+    });
+    let mut early = None;
     let ram_ms = ram_spare_ms(available);
     let released = {
         let mut pools = pools();
@@ -350,8 +361,15 @@ pub(crate) fn release_idle(now: u64, available: Option<u64>) {
             let pool = &mut pools[kind];
             let (index, since) = pool.spare?;
             let timeout = if kind == Kind::Card as usize { NORMAL_SPARE_MS } else { ram_ms };
-            if now.saturating_sub(since) < timeout {
-                return None;
+            let idle = now.saturating_sub(since);
+            if idle < timeout {
+                if kind != Kind::Card as usize
+                    || !aurora_pressure::eligible(pressure, idle, NORMAL_SPARE_MS)
+                    || !pool.heaps.get(index)?.as_ref()?.empty()
+                {
+                    return None;
+                }
+                early = Some(idle);
             }
             pool.spare = None;
             pool.heaps[index].take()
@@ -361,6 +379,10 @@ pub(crate) fn release_idle(now: u64, available: Option<u64>) {
         if let Some(heap) = heap {
             release(kind, heap);
             IDLE_RELEASES.fetch_add(1, Ordering::Relaxed);
+            if kind == Kind::Card as usize && let Some(idle_ms) = early {
+                PRESSURE.with(|state| state.borrow_mut().released(now));
+                tracing::info!(idle_ms, bytes = HEAP, "Orbit released an empty graphics heap under pressure");
+            }
         }
     }
 }

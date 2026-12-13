@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.6    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.7    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -25,3 +25,9 @@ The first session observes late graphics pipelines. Later sessions can
 retain up to 64 predicted objects during normal loading. More startup time
 or memory use is possible. Untick to return to normal loading. This does
 not change rendering resolution, FPS cap or the frame wait budget.
+
+OPTIONAL / Release idle graphics memory under pressure
+Leave off for the baseline. Enable for a second drive on the same route
+and check the run log for "Orbit released an empty graphics heap".
+If it never appears, no early release was recorded. This can only reclaim
+one empty 128 MiB spare at a time. It does not change image quality.
