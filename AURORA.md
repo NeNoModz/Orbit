@@ -1,4 +1,4 @@
-# Aurora 0.20 • Standalone Windows 11 experiment
+# Aurora 0.21 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -289,3 +289,17 @@ This build is for testing. Keep the release in draft until repeated, warmed runs
 Each command list can reuse a scratch buffer for later batches that fit, behind existing UAV barriers. Batches retain independent offsets within a call. Old buffers stay alive through list retirement. No cross-list reuse, new GPU wait, resolution change or ray-tracing quality reduction is requested.
 
 In logs/run-*.log.err check RT scratch reuse true. Live and peak report MiB of requested scratch buffer capacity retained by command lists. Hits and skipped requests are cumulative and cannot be interpreted as instantaneous VRAM savings. The card heap snapshot reports active heaps, slack in live heaps, empty MiB, occupied buffer and tile allocations, and the highest allocation count in one heap. None indicates a busy pool. These counts exclude other device resources. Budget-crossing reports now include occupancy of sparse buffers. Keep the matching logs and settings after closing the game.
+
+## 0.21 • Trace a slowdown with frame generation enabled
+
+Use **Tools → Trace GPU** for one diagnostic session. Match the affected settings and route. Leave XeSS 2x on throughout if you use it. After a slowdown, allow about 20 seconds for several samples if possible, then exit normally. Keep the matching `logs/run-*.log.err` and settings file. No shader cache reset is needed.
+
+This action requests `JAXE_CARD_TIMES=1` without turning on full debug mode. GPU timestamps and log processing can lower FPS. Use **Play** for normal sessions and performance comparisons. The launcher saves no trace preference. Manual debug flags still apply.
+
+Compare the last healthy and first slow intervals in the same log.
+
+- The card timing report groups GPU timestamps by graphics and compute queue. Work can overlap. The SDK may use queues outside this report.
+- **Aurora present CPU** measures wall time inside the normal or XeSS presentation path. It records back buffer acquisition, XeLL sleep, XeFG tagging, submission, the DXGI or proxy Present call, SDK calls immediately around Present and remaining work. Peak is the longest total in that interval. Driver waits can occur in these calls. A long Present alone cannot identify the cause. Do not add these times to GPU times.
+- Compare these with the XeSS generated frame count, the CPU join time and the Windows memory budget samples. A successful generation result does not measure its cost.
+
+This build is for diagnosis. Keep it in draft until the affected system sustains the target performance with the same picture settings.

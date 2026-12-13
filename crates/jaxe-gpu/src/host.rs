@@ -13715,6 +13715,7 @@ impl Plots {
 /// The frame rate, shown in the window's caption every second and logged
 /// every few seconds.
 struct Meter {
+    presentation: crate::aurora_present::Window,
     memory: crate::aurora_memory::Window,
     since: std::time::Instant,
     frames: u32,
@@ -13736,6 +13737,7 @@ impl Meter {
     fn new() -> Self {
         let now = std::time::Instant::now();
         Meter {
+            presentation: Default::default(),
             memory: Default::default(),
             since: now,
             frames: 0,
@@ -13991,6 +13993,9 @@ impl Meter {
         if self.logged.elapsed() >= std::time::Duration::from_secs(5) {
             self.logged = std::time::Instant::now();
             self.intervals_line();
+            if let Some(line) = self.presentation.take() {
+                tracing::info!("{line}");
+            }
             crate::reflex::line();
             #[cfg(feature = "diagnostics")]
             crate::descriptor::makings_line();
@@ -14288,7 +14293,9 @@ impl Host {
         spaces: [u32; 2],
         frame: u64,
     ) -> Option<bool> {
+        use crate::aurora_present::{Stage, Trace};
         let _zone = jaxe_tracy::zone!("present: copy and Present");
+        let mut trace = Trace::start(crate::cardzones::times());
         // SAFETY: a live resource.
         let desc = unsafe { shown.texture.GetDesc() };
         let Some(viewed) = swap_format(desc.Format) else {
@@ -14517,8 +14524,10 @@ impl Host {
         }
         // SAFETY: our swap chain, list and a live source texture.
         unsafe {
-            let index = p.swap_chain.GetCurrentBackBufferIndex();
-            let Ok(back) = p.swap_chain.GetBuffer::<ID3D12Resource>(index) else {
+            let Ok(back) = trace.measure(Stage::Acquire, || {
+                let index = p.swap_chain.GetCurrentBackBufferIndex();
+                p.swap_chain.GetBuffer::<ID3D12Resource>(index)
+            }) else {
                 return None;
             };
             // Sent ahead ([`late`]) unless the frame is to be
@@ -14581,11 +14590,11 @@ impl Host {
             // Drawn scaled (the first plane smaller than the picture): the back buffer after the first plane is copied
             // into a HUD-less picture of the back buffer's size below, and that is tagged.
             if whole {
-                if let Some(inputs) = crate::xefg::tag(list, &base.0.texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
+                if let Some(inputs) = crate::xefg::tag(&mut trace, list, &base.0.texture, D3D12_RESOURCE_STATE_COPY_SOURCE, [width, height]) {
                     copy.hold(Box::new(inputs));
                 }
             } else if !crate::xefg::on() {
-                if let Some(inputs) = crate::xefg::tag(list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
+                if let Some(inputs) = crate::xefg::tag(&mut trace, list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
                     copy.hold(Box::new(inputs));
                 }
             }
@@ -14659,7 +14668,7 @@ impl Host {
                                     crate::xefg::HUDLESS_REST,
                                 )]);
                             }
-                            if let Some(inputs) = crate::xefg::tag(list, &hudless, crate::xefg::HUDLESS_REST, [width, height]) {
+                            if let Some(inputs) = crate::xefg::tag(&mut trace, list, &hudless, crate::xefg::HUDLESS_REST, [width, height]) {
                                 copy.hold(Box::new(inputs));
                             }
                         }
@@ -14676,13 +14685,13 @@ impl Host {
                                     list.ResourceBarrier(&[transition(&hudless, crate::xefg::HUDLESS_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
                                     list.CopyResource(&hudless, &back);
                                     list.ResourceBarrier(&[transition(&hudless, D3D12_RESOURCE_STATE_COPY_DEST, crate::xefg::HUDLESS_REST)]);
-                                    if let Some(inputs) = crate::xefg::tag(list, &hudless, crate::xefg::HUDLESS_REST, [width, height]) {
+                                    if let Some(inputs) = crate::xefg::tag(&mut trace, list, &hudless, crate::xefg::HUDLESS_REST, [width, height]) {
                                         copy.hold(Box::new(inputs));
                                     }
                                     to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
                                 }
                                 None => {
-                                    if let Some(inputs) = crate::xefg::tag(list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
+                                    if let Some(inputs) = crate::xefg::tag(&mut trace, list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
                                         copy.hold(Box::new(inputs));
                                     }
                                 }
@@ -14732,7 +14741,7 @@ impl Host {
             }
             crate::cardzones::layer_close(list);
             copy.close();
-            let flown = match slot {
+            let flown = trace.measure(Stage::Submit, || match slot {
                 Some(i) => {
                     let flown = self.execute_own(copy);
                     p.ahead[i].1 = flown;
@@ -14742,7 +14751,7 @@ impl Host {
                     self.execute(&[copy]);
                     0
                 }
-            };
+            });
             #[cfg(feature = "diagnostics")]
             crate::passrec::rows_sent(rows, flown);
             if let Some(panel) = overlay {
@@ -14763,13 +14772,14 @@ impl Host {
             {
                 let _zone = jaxe_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
-                crate::xefg::before_present();
-                presented(p.swap_chain.Present(0, present_flags()));
-                crate::xefg::after_present();
+                trace.measure(Stage::Markers, crate::xefg::before_present);
+                presented(trace.measure(Stage::Present, || p.swap_chain.Present(0, present_flags())));
+                trace.measure(Stage::Markers, crate::xefg::after_present);
                 if flown != 0 {
                     present_ahead(flown, air, called.elapsed());
                 }
             }
+            trace.finish(&mut p.meter.presentation);
             p.meter.frame(p.hwnd);
             #[cfg(feature = "diagnostics")]
             return Some(probe.is_some_and(|b| crate::capture::black(&b)));

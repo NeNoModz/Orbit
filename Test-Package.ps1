@@ -67,15 +67,18 @@ Add-Type -TypeDefinition @'
 using System.IO;
 public static class EngineProbe {
     public static void Main(string[] args) {
+        File.WriteAllText("timing.txt", System.Environment.GetEnvironmentVariable("JAXE_CARD_TIMES") ?? "off");
         File.WriteAllLines("handoff.txt", args);
     }
 }
 '@ -OutputAssembly (Join-Path $testBin.FullName 'jaxe.exe') -OutputType ConsoleApplication
+$oldTrace = $env:AURORA_TRACE_GPU
 Push-Location -LiteralPath $playTest.FullName
 try {
     $settings='data/00000001/settings.ini'
     $previous='data/00000001/launcher-wrote.ini'
     foreach($pass in 1,2){
+        $env:AURORA_TRACE_GPU = if($pass -eq 2){'1'}else{'0'}
         if($pass -eq 2){
             if((Get-Content $previous) -notcontains 'upscaler_sharpening=0.3'){throw 'Missing first launch state'}
             $edited=(Get-Content -Raw $settings).Replace('upscaler_sharpening = 0.3','upscaler_sharpening = 0.4')
@@ -87,6 +90,8 @@ try {
         if($proc.ExitCode -ne 0){throw "Play $pass failed"}
         for($retry=0; $retry -lt 100 -and !(Test-Path handoff.txt); $retry++){Start-Sleep -Milliseconds 50}
         if(!(Test-Path handoff.txt)){throw "No engine handoff on Play $pass"}
+        $expectedTiming = if($pass -eq 2){'1'}else{'off'}
+        if((Get-Content timing.txt -Raw) -ne $expectedTiming){throw "Timing mismatch on Play $pass"}
         $arguments=Get-Content handoff.txt
         if($arguments[0] -ne 'run' -or $arguments[1] -ne (Join-Path $fixture.FullName 'game_scarlett_master.exe') -or $arguments[2] -ne '--execute'){throw 'Wrong engine command'}
         Move-Item handoff.txt "handoff-$pass.txt"
@@ -94,4 +99,4 @@ try {
         if($pass -eq 2 -and (Get-Content $settings) -notcontains 'other_setting = keep'){throw 'Lost unrelated setting'}
         Write-Output "Play $pass reached the engine probe with expected settings"
     }
-} finally { Pop-Location }
+} finally { $env:AURORA_TRACE_GPU = $oldTrace; Pop-Location }

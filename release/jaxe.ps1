@@ -581,7 +581,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = '0.20'
+    $e.JAXE_RELEASE = '0.21'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -599,6 +599,8 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if ($s.WaveWidth -in '32', '64') { $e.JAXE_HOST_MAX_WAVE = $s.WaveWidth }
     # Advanced switches: KEY=value pairs separated by ';' (values may contain spaces).
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }
+    # Request just queue timestamps and presentation timing for this launch.
+    if ($env:AURORA_TRACE_GPU -eq '1') { $e.JAXE_CARD_TIMES = 1 }
     $e.Remove('JAXE_COOP')
     $cmd = @('--console', $(if ($console -eq 'Series S') { 'series-s' } else { 'series-x' }))
     # Streamed-memory pool, fixed by the card's size. The title's own pool (Series X 6236 MB, Series S 3977 MB) is
@@ -1951,12 +1953,40 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
-    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.20') { throw 'Aurora overlay profile mismatch' }
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.21') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
     }
     if ($launch.Game.upscaler_sharpening -ne '0.3') { throw 'Default clarity changed' }
+    $savedTrace = $env:AURORA_TRACE_GPU
+    try {
+        $testProfile = @{}
+        foreach ($key in $s.Keys) { $testProfile[$key] = $s[$key] }
+        $testProfile.Upscaler='XeSS'
+        $testProfile.FrameGen='XeSS 2x'
+        $testProfile.FrameRate='60'
+        $testProfile.Console='Series X'
+        $testProfile.D_reflection_quality='high'
+        $env:AURORA_TRACE_GPU='0'
+        $normal=Get-Launch $hw $testProfile
+        $env:AURORA_TRACE_GPU='1'
+        $timed=Get-Launch $hw $testProfile
+        if ($normal.Env.JAXE_CARD_TIMES -or $timed.Env.JAXE_CARD_TIMES -ne 1 -or
+            $timed.Env.JAXE_XESS_FG -ne '2' -or $timed.Env.JAXE_UPSCALER -ne 'xess' -or
+            $timed.Game.resolution -ne '3840x2160' -or $timed.Game.upscaler_mode -ne 'quality' -or
+            $timed.Game.reflection_quality -ne 'high') { throw 'XeSS trace profile mismatch' }
+        if ($timed.Game.Count -ne $normal.Game.Count -or $timed.Env.Count -ne ($normal.Env.Count+1)) {
+            throw 'Unexpected trace overrides'
+        }
+        foreach ($key in $normal.Game.Keys) {
+            if ($normal.Game[$key] -ne $timed.Game[$key]) { throw "Trace changed $key" }
+        }
+        foreach ($key in $normal.Env.Keys) {
+            if ($normal.Env[$key] -ne $timed.Env[$key]) { throw "Trace changed $key" }
+        }
+        Write-Output 'Verified 4K Quality with XeSS 2x and unchanged game settings during GPU tracing'
+    } finally { $env:AURORA_TRACE_GPU=$savedTrace }
     $savedPool = $env:AURORA_SHARE_POOL
     try {
         $env:AURORA_SHARE_POOL='1'

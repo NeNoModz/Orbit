@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.20" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.21" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -302,6 +302,7 @@ $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint 
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
 Heading $tools 'PERFORMANCE'
+$traceButton=ActionRow 'Trace a slowdown' 'Log GPU timings for one run. Profiling can lower FPS.' 'Trace GPU'
 $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
@@ -445,7 +446,8 @@ function Save-Profile {
         [IO.File]::Replace($tmp,$ini,"$ini.bak")
     }else{[IO.File]::Move($tmp,$ini)}
 }
-function Set-Experiments($benchmark){
+function Set-Experiments($benchmark,$profileGpu=$false){
+    $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_RT_REUSE=if($rtReuse.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_SHARE_POOL=if($shareTargets.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -457,7 +459,7 @@ function Set-Experiments($benchmark){
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
-function Run-Jaxe($benchmark){
+function Run-Jaxe($benchmark,$profileGpu=$false){
     try{
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
         if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
@@ -469,14 +471,21 @@ function Run-Jaxe($benchmark){
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         if($benchmark){$arguments+=' -Benchmark'}
-        Set-Experiments $benchmark
+        Set-Experiments $benchmark $profileGpu
         Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
         $f.Close()
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 }
 $play.Add_Click({Run-Jaxe $false})
+$traceButton.Add_Click({Run-Jaxe $false $true})
 $bench.Add_Click({Run-Jaxe $true})
 if($Smoke){
+    Set-Experiments $false $true
+    if($env:AURORA_TRACE_GPU -ne '1'){throw 'Trace GPU did not start'}
+    Set-Experiments $false
+    if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling leaked into Play'}
+    Set-Experiments $true $true
+    if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling leaked into benchmark'}
     Set-Experiments $false
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
     if($env:AURORA_OUTPUT -ne 'original'){throw 'Output must default to Original'}

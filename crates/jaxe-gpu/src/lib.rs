@@ -31,6 +31,7 @@ mod heaps;
 mod sparse;
 pub mod cardmem;
 mod aurora_memory;
+mod aurora_present;
 mod aurora_rt;
 mod hostmem;
 mod poolheap;

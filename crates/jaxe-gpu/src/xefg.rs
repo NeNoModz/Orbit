@@ -381,6 +381,7 @@ const IDENTITY: [f32; 16] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1
 /// could read freed memory.
 #[must_use]
 pub(crate) fn tag(
+    trace: &mut crate::aurora_present::Trace,
     list: &ID3D12GraphicsCommandList,
     hudless: &ID3D12Resource,
     hudless_state: D3D12_RESOURCE_STATES,
@@ -392,7 +393,7 @@ pub(crate) fn tag(
     let id = r.id;
     // SAFETY: a live XeLL context; the frame's sleep, then its markers.
     unsafe {
-        (api.xell_sleep)(r.xell, id);
+        trace.measure(crate::aurora_present::Stage::Sleep, || (api.xell_sleep)(r.xell, id));
         for marker in [XELL_SIMULATION_START, XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
             (api.xell_marker)(r.xell, id, marker);
         }
@@ -439,7 +440,7 @@ pub(crate) fn tag(
     let raw = list.as_raw();
     // SAFETY: a live context and an open list; the resources live until the list has run (the frame's copies are
     // kept by the next frame's dispatch only after this present).
-    let code = unsafe {
+    let code = trace.measure(crate::aurora_present::Stage::Tag, || unsafe {
         let mut code = (api.tag_resource)(r.fg, raw, id, &tag(RES_DEPTH, &input.depth, input.vectors_size, rest));
         if code == SUCCESS {
             code = (api.tag_resource)(r.fg, raw, id, &tag(RES_MOTION_VECTOR, &input.vectors, input.vectors_size, rest));
@@ -451,7 +452,7 @@ pub(crate) fn tag(
             code = (api.tag_constants)(r.fg, id, &constants);
         }
         code
-    };
+    });
     if code != SUCCESS {
         static SAID: AtomicBool = AtomicBool::new(false);
         if !SAID.swap(true, Relaxed) {
