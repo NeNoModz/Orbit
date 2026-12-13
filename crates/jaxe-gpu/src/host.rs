@@ -5278,13 +5278,7 @@ pub(crate) fn refresh_late() -> bool {
 /// from `src`'s buffer at `from` into `dst`'s at `to`, `len` bytes. Ahead
 /// of all the lists, as the title buffer copies done on the CPU and the
 /// refreshes are (their bytes go up before the lists).
-struct CardCopy {
-    src: std::sync::Arc<crate::shadow::Shadow>,
-    from: u64,
-    dst: std::sync::Arc<crate::shadow::Shadow>,
-    to: u64,
-    len: u64,
-}
+type CardCopy = crate::transfers::CopyRange<crate::shadow::Shadow>;
 
 /// What a submission does on the card for a step instead of settling
 /// ([`copy_late`], [`refresh_late`]), by the step's address.
@@ -8408,10 +8402,12 @@ impl Host {
                     })?;
                     crate::cardzones::layer(list, true, "layer: card copies brought up to date");
                     let copies = |shadow: &crate::shadow::Shadow, staging: &ID3D12Resource, ranges: &[(usize, usize)]| {
+                        let mut bytes = 0u64;
                         for &(a, b) in ranges {
                             list.CopyBufferRegion(&shadow.buffer, a as u64, staging, a as u64, (b - a) as u64);
-                            crate::shadow::CARD_STATS[0].fetch_add((b - a) as u64, Ordering::Relaxed);
+                            bytes += (b - a) as u64;
                         }
+                        crate::shadow::CARD_STATS[0].fetch_add(bytes, Ordering::Relaxed);
                         crate::shadow::CARD_STATS[1].fetch_add(ranges.len() as u64, Ordering::Relaxed);
                     };
                     // All copies first, then one barrier, then all passes.
@@ -11791,13 +11787,13 @@ impl HostList {
         }
         self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).push((dest.clone(), dst, len));
         CARD_COPIES.with(|c| {
-            c.borrow_mut().push(CardCopy {
+            CardCopy {
                 src: source.clone(),
                 from,
                 dst: dest.clone(),
                 to,
                 len: len as u64,
-            })
+            }.append(&mut c.borrow_mut())
         });
     }
 
@@ -12612,13 +12608,13 @@ impl HostList {
                                     source.clone(),
                                 ));
                                 CARD_COPIES.with(|c| {
-                                    c.borrow_mut().push(CardCopy {
+                                    CardCopy {
                                         src: source.clone(),
                                         from,
                                         dst: shadow.clone(),
                                         to,
                                         len: (b - a) as u64,
-                                    })
+                                    }.append(&mut c.borrow_mut())
                                 });
                                 CARD_ORDER[4].fetch_add((b - a) as u64, Ordering::Relaxed);
                             }

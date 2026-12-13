@@ -1,4 +1,4 @@
-# Aurora 0.10 • Standalone Windows 11 experiment
+# Aurora 0.11 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -154,3 +154,14 @@ portions of the short-watch index. Long watches still use the full set of
 changes. This reduces CPU work when updates cluster. GPU-bound scenes may
 see no FPS change. Uncapped is available for measuring throughput with
 frame generation off. The default cap and rendering settings are unchanged.
+
+## 0.11 • Buffer submissions
+
+Consecutive transfers between the same two distinct shadow buffers now
+share a copy command when source and destination ranges both continue
+exactly. Transfer order, total bytes, barriers and queue waits are unchanged.
+Upload ranges merge in place and byte accounting uses one atomic update per
+batch. Shader translation, presentation and image settings are unchanged.
+Run the native FPS comparison from START.txt with the same warmed route
+and check p99 and p99.9 alongside FPS. Synthetic replay tests check byte
+equivalence and command count. Gameplay frame times require hardware testing.
