@@ -34,7 +34,7 @@ if($Test){
 Add-Type -AssemblyName System.Windows.Forms,System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $f=New-Object Windows.Forms.Form
-$f.Text='Orbit  /  Aurora 0.9.1'
+$f.Text='Orbit  /  Aurora 0.10'
 $f.AutoScroll=$true
 $f.ClientSize=New-Object Drawing.Size(674,[Math]::Min(804,[Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height-64))
 $f.StartPosition='CenterScreen'
@@ -73,7 +73,7 @@ try{
 $mode=Choice 'Output and reconstruction' 32 133 @('4K   /   Quality','1440p   /   Native AA','4K   /   Balanced','4K   /   Ultra Quality')
 $up=Choice 'Upscaler' 342 133 @('FSR','XeSS')
 $fg=Choice 'Frame generation' 32 216 @('Off','XeSS 2x','FSR 2x')
-$rate=Choice 'Game FPS cap' 342 216 @('30','60')
+$rate=Choice 'Game FPS cap' 342 216 @('30','60','Uncapped')
 $consoleBox=Choice 'Console profile' 32 299 @('Series X','Series S')
 $clarity=Choice 'FSR output sharpening' 342 299 @('0.3   /   Original','0.4   /   Crisp','0.2   /   Soft','Off')
 $hint=Item Label '' 32 101 600 28
@@ -224,11 +224,12 @@ if($Smoke){
     $vram.Checked=$false
     $folder.Tag=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
+    $rate.SelectedIndex=2
     $mode.SelectedIndex=3
     $clarity.SelectedIndex=1
     Save-Profile
     $written=Get-Content -LiteralPath $ini
-    foreach($expect in 'D_lod_scale=1.5','D_reflection_quality=high','Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
+    foreach($expect in 'FrameRate=Uncapped','D_lod_scale=1.5','D_reflection_quality=high','Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
         if($written -notcontains $expect){throw "Missing setting $expect"}
     }
     $up.SelectedIndex=1
@@ -237,6 +238,7 @@ if($Smoke){
     $af.SelectedIndex=0
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
+    $rate.SelectedIndex=0
     $mode.SelectedIndex=0
     $clarity.SelectedIndex=0
     $up.SelectedIndex=0

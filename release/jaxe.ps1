@@ -1960,6 +1960,11 @@ if ($AuroraCheck) {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
     }
     if ($launch.Game.upscaler_sharpening -ne '0.3') { throw 'Default clarity changed' }
+    $s.FrameRate = 'Uncapped'
+    $native = Get-Launch $hw $s
+    if ($native.Game.frame_rate -ne '0' -or $native.Game.frame_generation -ne 'off' -or
+        $native.Game.resolution -ne '3840x2160' -or $native.Game.upscaler_mode -ne 'quality') { throw 'Native FPS profile mismatch' }
+    $s.FrameRate = '30'
     $s.UpscaleQuality = 'Ultra Quality'
     $s.D_upscaler_sharpening = '0.4'
     $enhanced = Get-Launch $hw $s

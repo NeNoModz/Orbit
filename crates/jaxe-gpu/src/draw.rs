@@ -2116,7 +2116,22 @@ struct Picked {
 const BIG_WATCH: u64 = 64 << 10;
 
 #[test]
-fn watched_meeting_finds_what_a_look_at_every_watch_finds() {
+fn aurora_clustered_buffer_changes() {
+    let mut picks = Picks::default();
+    for (slot, watch) in [(0, (0, BIG_WATCH)), (1, (10, 12)), (2, (10, 14)),
+                          (3, (0, BIG_WATCH + 1)), (4, (12, 13)), (5, (12, 13))] {
+        picks.put(slot, Picked { copy: None, watch, entry: None });
+    }
+    let changes = joined(vec![(12, 14), (1, 5), (5, 10), (2, 4), (1, 5)]);
+    assert_eq!(changes, [(1, 10), (12, 14)]);
+    let mut slots = Vec::new();
+    picks.watched_meeting(&changes, &mut slots);
+    slots.sort_unstable();
+    assert_eq!(slots, [0, 2, 3, 4, 5]);
+}
+
+#[test]
+fn aurora_watched_meeting_finds_what_a_look_at_every_watch_finds() {
     // A plain generator: no dependency for a test.
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
     let mut next = move |n: u64| {
@@ -2136,7 +2151,7 @@ fn watched_meeting_finds_what_a_look_at_every_watch_finds() {
         let mut fast = Vec::new();
         picks.watched_meeting(&changes, &mut fast);
         fast.sort_unstable();
-        fast.dedup();
+        assert!(fast.windows(2).all(|pair| pair[0] != pair[1]));
         let mut slow: Vec<u32> = picks.by_watch.iter().filter(|(w, _)| meets(&changes, **w)).flat_map(|(_, at)| at.iter().copied()).collect();
         slow.sort_unstable();
         assert_eq!(fast, slow);
@@ -2267,8 +2282,16 @@ impl Picks {
     /// are looked at (the pass looked at all 86,000 watches for some 100 changes, 2.5 ms a frame on the
     /// title's recording thread).
     fn watched_meeting(&self, changes: &[(u64, u64)], slots: &mut Vec<u32>) {
+        if changes.is_empty() || self.by_watch.is_empty() {
+            return;
+        }
+        let mut previous_end = 0;
         for &(start, end) in changes {
-            for (&(from, to), at) in self.by_watch.range((start.saturating_sub(BIG_WATCH), 0)..(end, 0)) {
+            // A watch starting before the preceding end and reaching this
+            // change already met the preceding one. Keep the endpoint itself.
+            let lower = start.saturating_sub(BIG_WATCH).max(previous_end);
+            previous_end = end;
+            for (&(from, to), at) in self.by_watch.range((lower, 0)..(end, 0)) {
                 if to > start && to - from <= BIG_WATCH {
                     slots.extend(at.iter().copied());
                 }
@@ -2304,14 +2327,14 @@ impl Picks {
 /// `ranges` in order, those that meet joined.
 fn joined(mut ranges: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
     ranges.sort_unstable();
-    let mut out: Vec<(u64, u64)> = Vec::with_capacity(ranges.len());
-    for (start, end) in ranges {
-        match out.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => out.push((start, end)),
+    ranges.dedup_by(|next, kept| {
+        if next.0 > kept.1 {
+            return false;
         }
-    }
-    out
+        kept.1 = kept.1.max(next.1);
+        true
+    });
+    ranges
 }
 
 /// Whether one of the ranges of [`joined`] meets `[start, end)`.

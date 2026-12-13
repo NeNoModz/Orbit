@@ -1,4 +1,4 @@
-# Aurora 0.9.1 • Standalone Windows 11 experiment
+# Aurora 0.10 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -146,3 +146,11 @@ above 150% or below two thirds of the current estimate. Two consistent
 samples allow the estimate to follow a new frame rate. Only presentation
 spacing changes. SDK frame time, motion vectors and image history are
 untouched. Compare with the box unchecked on the same route.
+
+## 0.10 • Native frame throughput
+
+Buffer change ranges merge in place. Nearby changes now search disjoint
+portions of the short-watch index. Long watches still use the full set of
+changes. This reduces CPU work when updates cluster. GPU-bound scenes may
+see no FPS change. Uncapped is available for measuring throughput with
+frame generation off. The default cap and rendering settings are unchanged.
