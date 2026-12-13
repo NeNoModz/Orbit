@@ -2,7 +2,7 @@
 
 The target is 2560×1440 input reconstructed to 3840×2160 on an RX 7800 XT
 with a Ryzen 7 7800X3D and 32 GB DDR5. This review covers source, not game results.
-The first implementation is [cba722a](https://github.com/rejdarichard-coder/Orbit/commit/cba722a).
+The first implementation is [cba722a](https://github.com/NeNoModz/Orbit/commit/cba722a).
 
 ## 1. D3D12 backend and pipeline ownership
 

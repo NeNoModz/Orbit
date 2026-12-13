@@ -37,7 +37,8 @@ Expand-Archive target/SDL.zip target/SDL -Force
 Copy-Item target/SDL/SDL3.dll $bin
 Copy-Item target/SDL/LICENSE.txt "$notice/SDL.txt"
 $revision=if($env:GITHUB_SHA){$env:GITHUB_SHA}elseif((Test-Path .git) -and (Get-Command git -ErrorAction SilentlyContinue)){git rev-parse HEAD}
-if($revision){"https://github.com/rejdarichard-coder/Orbit/tree/$revision" | Set-Content "$out/SOURCE.txt"}
+$repositoryUrl=if($env:GITHUB_SERVER_URL -and $env:GITHUB_REPOSITORY){"$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY"}else{'https://github.com/NeNoModz/Orbit'}
+if($revision){"$repositoryUrl/tree/$revision" | Set-Content "$out/SOURCE.txt"}
 Get-ChildItem $out -Recurse -File | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName).Hash + '  ' + $_.FullName.Substring($out.Length+1)
 } | Set-Content "$out/SHA256SUMS.txt" -Encoding UTF8
