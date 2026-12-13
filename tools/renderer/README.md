@@ -41,3 +41,23 @@ assumptions have been verified with frame captures.
    dark scenes and UI whites. Check a short pan for trails and shimmer.
    Reject any gain accompanied by clipping, visible dimming of UI, worse
    motion stability or worse frame pacing.
+
+## Primary baseline • Jaxe
+
+Use the exact Jaxe release under comparison and record its version. The
+upstream archive named in AURORA.md is a source reference only. Aurora
+0.16 retains that archive's replacement shader sources. It includes
+independent host-side changes and optional sampler overrides.
+
+Run the following with Python 3. Repeat the pair argument for more runs.
+
+```sh
+python tools/renderer/compare.py --pair jaxe1.csv aurora1.csv --pair jaxe2.csv aurora2.csv --pair jaxe3.csv aurora3.csv
+```
+
+The last column is the median of Aurora minus Jaxe for each pair. Positive
+FPS and negative frame-time deltas favor Aurora. Counts use all positive
+intervals, including stalls. Measure a clean route after loading. Do not
+pool frame-generation runs with native runs. The script checks process
+and swap-chain consistency within each capture and comparable durations.
+It cannot identify game settings or evaluate the image.
