@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.15" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.16" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -288,7 +288,7 @@ $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
 $clarity=Choice $picture 'FSR sharpening' 'Available when FSR is the selected upscaler.' @('Original','Crisp','Soft','Off')
-$af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x')
+$af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x','4x')
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
 $reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
 Heading $lab 'EXPERIMENTAL SETTINGS'
@@ -446,7 +446,7 @@ function Set-Experiments($benchmark){
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_FSR_CADENCE=if($cadence.IsChecked -and $fg.SelectedItem -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
-    $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16')[$af.SelectedIndex]}
+    $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
 function Run-Jaxe($benchmark){
@@ -472,6 +472,9 @@ if($Smoke){
     Set-Experiments $false
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
     if($env:AURORA_AF -ne '1'){throw 'AF default'}
+    $af.SelectedIndex=3
+    Set-Experiments $false
+    if($env:AURORA_AF -ne '4'){throw 'AF 4'}
     $af.SelectedIndex=1
     Set-Experiments $false
     if($env:AURORA_AF -ne '8'){throw 'AF 8'}

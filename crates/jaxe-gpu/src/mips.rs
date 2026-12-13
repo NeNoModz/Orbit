@@ -1579,6 +1579,8 @@ pub fn cpu_image(handle: u64) -> Option<CpuImage> {
 /// submissions running at the drop have finished (`crate::host::retire`).
 const GOING_FRAMES: u64 = 3;
 
+mod aurora_pending;
+
 /// A texture of the store.
 struct Stored {
     hosted: Arc<Hosted>,
@@ -1604,7 +1606,7 @@ struct Store {
     kept_bytes: u64,
     /// Bytes dropped that the system may count still: submissions started
     /// and the frame at the drop, the bytes.
-    going: VecDeque<(u64, u64, u64)>,
+    going: aurora_pending::Pending,
     /// The frame of the last look at the card's memory ([`Store::trim`]).
     looked: u64,
     /// The most the kept side holds ([`kept_limit`], at the last look; zero
@@ -1710,8 +1712,7 @@ impl Store {
         self.limit = kept_limit(f.target(), kept_cap());
         self.trim_to_limit(frame);
         let finished = crate::host::finished();
-        self.going.retain(|&(started, at, _)| finished < started || frame < at + GOING_FRAMES);
-        let going: u64 = self.going.iter().map(|g| g.2).sum();
+        let going = self.going.remaining(finished, frame, GOING_FRAMES);
         let asked = (f.used + f.reserve()).saturating_sub(f.target());
         if asked == 0 {
             return;
@@ -1738,7 +1739,7 @@ impl Store {
         let (_, name) = self.kept.pop_first()?;
         let s = self.by_name.remove(&name)?;
         self.kept_bytes = self.kept_bytes.saturating_sub(s.bytes);
-        self.going.push_back((crate::host::started(), frame, s.bytes));
+        self.going.add(crate::host::started(), frame, s.bytes);
         add(DROPPED, 1);
         add(DROPPED_BYTES, s.bytes);
         crate::cardmem::add(crate::cardmem::KEPT_DROPPED, 1);

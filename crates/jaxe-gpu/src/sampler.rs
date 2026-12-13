@@ -30,6 +30,7 @@ impl Fields {
     fn host(&self) -> D3D12_SAMPLER_DESC {
         static FLOOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
         let floor = FLOOR.get_or_init(|| match std::env::var("AURORA_AF").as_deref() {
+            Ok("4") => 4,
             Ok("8") => 8,
             Ok("16") => 16,
             _ => 1,
@@ -215,7 +216,10 @@ fn aurora_filter_preserves_special_samplers() {
         mag: 3, min: 3, mip: 2, mode: 0, address: [1; 3], anisotropy: 4,
         compare: 0, min_lod: 0.0, max_lod: 12.0, bias: -0.25, border: [0.0; 4],
     };
-    for (floor, expected) in [(1, 4), (8, 8), (16, 16)] {
+    let low = Fields { anisotropy: 2, ..base };
+    assert_eq!(low.host_with_floor(4).MaxAnisotropy, 4);
+    assert_eq!(low.host_with_floor(1).MaxAnisotropy, 2);
+    for (floor, expected) in [(1, 4), (4, 4), (8, 8), (16, 16)] {
         let desc = base.host_with_floor(floor);
         assert_eq!(desc.MaxAnisotropy, expected);
         assert_eq!(desc.MipLODBias, base.bias);

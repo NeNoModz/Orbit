@@ -1,4 +1,4 @@
-# Aurora 0.15 • Standalone Windows 11 experiment
+# Aurora 0.16 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -228,3 +228,17 @@ The samples reuse existing roughly one-second readings. Brief spikes may
 be missed. Pool counters exclude allocations made outside Aurora.
 The GPU milliseconds in this line include waits and are not GPU timestamp
 measurements. This build does not establish what caused a prior slowdown.
+
+## 0.16 • Texture tracking and HUD work
+
+Aurora groups retired texture byte counts only when both the submission
+and frame match. It keeps the same release rules. F9 computes the median
+and slowest one percent from one copy of the frame history. Hidden rows
+no longer require a full sort.
+
+Texture filtering now includes 4x, appended to preserve existing saved
+choices. It raises eligible 2x anisotropic samplers to 4x. Stronger filters
+remain unchanged. Profile remains the default. Compare Profile and 4x on
+the same warmed route with other settings fixed. Look for clearer road
+markings at a distance and check moving edges for shimmer. Revert to Profile
+if frame times rise or detail does not improve. This is an experimental build.

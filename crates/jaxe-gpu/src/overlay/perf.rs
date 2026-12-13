@@ -218,6 +218,8 @@ pub(crate) fn second(busy_percent: f64, copied_mb: f64) {
 
 pub(crate) use sampler::frame;
 
+mod aurora_stats;
+
 mod sampler {
     use std::collections::VecDeque;
     use std::sync::{Mutex, MutexGuard};
@@ -786,24 +788,8 @@ fn chase_ns() -> f64 {
     }
 
     impl Sampler {
-        /// The last minute's stutters: frames longer than twice the minute's median frame and at least 4 ms over
-        /// it (a hitch a player sees, not the spread of a steady rate); their count and their share of the
-        /// minute's frames in percent. None before [`LOWS_LEAST`] frames.
-        fn stutters(&self) -> Option<(usize, f32)> {
-            if self.minute.len() < LOWS_LEAST {
-                return None;
-            }
-            let mut sorted: Vec<f32> = self.minute.iter().copied().collect();
-            sorted.sort_by(f32::total_cmp);
-            let median = sorted[sorted.len() / 2];
-            let over = (2.0 * median).max(median + 4.0);
-            let count = self.minute.iter().filter(|&&ms| ms > over).count();
-            Some((count, count as f32 * 100.0 / self.minute.len() as f32))
-        }
-
-        /// The stutters as a row: "1.2 %  (14)", pink from 1 % of the frames.
-        fn stutter_row(&self) -> Row {
-            match self.stutters() {
+        fn stutter_row(result: Option<(usize, f32)>) -> Row {
+            match result {
                 Some((count, share)) => {
                     let tone = if share >= 1.0 { Tone::Rgb(ALERT) } else { Tone::Value };
                     line("STUTTER", format!("{share:.1} %  ({count})"), tone)
@@ -855,20 +841,21 @@ fn chase_ns() -> f64 {
                 rows.push(Row { band: Band::Bars(bars), spans: Vec::new() });
             }
             // The lows of the last minute: the slowest hundredth's and thousandth's mean, as frame rates.
-            let mut slowest: Vec<f32> = self.minute.iter().copied().collect();
-            slowest.sort_by(|a, b| b.total_cmp(a));
-            if on(LOWS) && slowest.len() >= LOWS_LEAST {
+            let (lows, stutter) = (on(LOWS), on(STUTTER));
+            let ready = self.minute.len() >= LOWS_LEAST;
+            let (slowest, result) = super::aurora_stats::measure(&self.minute, ready && lows, ready && stutter);
+            if lows && ready {
                 let low = |share: f32| {
                     let k = ((slowest.len() as f32 * share).ceil() as usize).max(1);
                     slowest[..k].iter().sum::<f32>() / k as f32
                 };
                 let fps = |ms: f32| 1000.0 / ms.max(0.001);
                 rows.push(line("LOWS 1% / 0.1%", format!("{:.0} / {:.0} fps", fps(low(0.01)), fps(low(0.001))), Tone::Value));
-            } else if on(LOWS) {
+            } else if lows {
                 rows.push(line("LOWS 1% / 0.1%", "-", Tone::Dim));
             }
-            if on(STUTTER) {
-                rows.push(self.stutter_row());
+            if stutter {
+                rows.push(Self::stutter_row(result));
             }
             // CPU: the process's share of all cores.
             if on(CPU) {
@@ -1050,23 +1037,24 @@ fn chase_ns() -> f64 {
             // The last minute's frames: the slowest hundredth and the
             // slowest thousandth of them, each as the mean of those
             // frames' times (at least one frame), and the longest.
-            let mut slowest: Vec<f32> = self.minute.iter().copied().collect();
-            slowest.sort_by(|a, b| b.total_cmp(a));
+            let (lows, stutter) = (on(LOWS), on(STUTTER));
+            let ready = self.minute.len() >= LOWS_LEAST;
+            let (slowest, result) = super::aurora_stats::measure(&self.minute, ready && lows, ready && stutter);
             let low = |share: f32| {
                 let k = ((slowest.len() as f32 * share).ceil() as usize).max(1);
                 slowest[..k].iter().sum::<f32>() / k as f32
             };
-            if on(LOWS) && slowest.len() >= LOWS_LEAST {
+            if lows && ready {
                 rows.push(line(jaxe_core::i18n::text("perf.1pct_low"), rate_and_time(low(0.01)), Tone::Value));
                 rows.push(line(jaxe_core::i18n::text("perf.01pct_low"), rate_and_time(low(0.001)), Tone::Value));
                 rows.push(line(jaxe_core::i18n::text("perf.longest"), rate_and_time(slowest[0]), Tone::Dim));
-            } else if on(LOWS) {
+            } else if lows {
                 for key in ["perf.1pct_low", "perf.01pct_low", "perf.longest"] {
                     rows.push(line(jaxe_core::i18n::text(key), "-", Tone::Dim));
                 }
             }
-            if on(STUTTER) {
-                rows.push(self.stutter_row());
+            if stutter {
+                rows.push(Self::stutter_row(result));
             }
             // The CPU: the process's share of all cores, then its busiest
             // threads and the submitting one, each in percent of one core
