@@ -10,7 +10,8 @@ if(Test-Path $out){throw 'Move the previous target/Aurora package before rebuild
 New-Item -Type Directory -Path $fsr,$notice -Force | Out-Null
 Copy-Item $Engine "$bin/jaxe.exe"
 Copy-Item $Shaders "$bin/shader-replace" -Recurse
-Copy-Item aurora/Aurora.cmd,aurora/Aurora.ps1,release/jaxe.ps1,release/GamePath.ps1,LICENSE,AURORA.md,bindings.ini,START.txt $out
+Copy-Item aurora/Aurora.ps1,release/jaxe.ps1,release/GamePath.ps1,LICENSE,AURORA.md,bindings.ini,START.txt $out
+& ./aurora/Build-Launcher.ps1 -Folder $out
 Copy-Item crates/jaxe-gpu/d3d12ma/LICENSE.txt "$notice/D3D12MA.txt"
 Copy-Item crates/jaxe-gpu/d3d12ma/NOTICES.txt "$notice/D3D12MA-NOTICES.txt"
 Copy-Item crates/jaxe-gpu/src/nis/LICENSE.txt "$notice/NIS.txt"

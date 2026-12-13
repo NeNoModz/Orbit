@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.12.1    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.12.2    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -10,8 +10,10 @@ First play needs internet for the Microsoft D3D12 runtime from NuGet.
 Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.
 AMD FidelityFX and SDL3 are included. See licenses. Install Microsoft's current
 Visual C++ x64 redistributable if Windows reports a missing VCRUNTIME DLL.
-If Windows blocks scripts, verify the original ZIP and its source before
-using Properties > Unblock on that ZIP and extracting again.
+Aurora.cmd checks the three script hashes before startup. If Windows marked
+them as downloads, review the listed paths. Type YES only if you trust the
+package. Enter cancels. This removes the download mark on those files only.
+A signed-only policy requires a signed build. Hashes do not verify authorship.
 
 Start with 4K Quality, Series X, 30 FPS and generation off. The target render
 size is 2560 x 1440. Check F10 and logs/settings-* to verify. Let shaders

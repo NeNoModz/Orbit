@@ -1,0 +1,25 @@
+@echo off
+setlocal DisableDelayedExpansion
+set "ORBIT_DIR=%~dp0"
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+set "CHECK="
+if /i "%~1"=="--check" set "CHECK=-Test"
+"%PS%" -NoProfile -Command ^
+ "$ErrorActionPreference='Stop';" ^
+ "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'};" ^
+ "if((Get-ExecutionPolicy) -eq 'AllSigned' -or (Get-ExecutionPolicy -Scope MachinePolicy) -eq 'Restricted' -or (Get-ExecutionPolicy -Scope UserPolicy) -eq 'Restricted'){Get-ExecutionPolicy -List | Out-Host; throw 'This policy does not allow unsigned launchers. Contact your administrator.'};" ^
+ "$marked=@(foreach($name in $pins.Keys){" ^
+ "$file=Get-Item -LiteralPath (Join-Path $env:ORBIT_DIR $name);" ^
+ "if($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $pins[$name]){throw ('Unexpected file: '+$name+'. Extract the complete launcher update again.')};" ^
+ "if(Get-Item -LiteralPath $file.FullName -Stream Zone.Identifier -ErrorAction SilentlyContinue){$file.FullName}});" ^
+ "if($marked.Count){Write-Host 'Windows marked these unsigned Aurora scripts as downloaded. Their SHA-256 checks match this launcher.'; $marked | Out-Host;" ^
+ "Write-Host 'Only if you trust this package, type YES to unblock just these files. Enter cancels.';" ^
+ "if([Console]::ReadLine() -ne 'YES'){Write-Host 'Cancelled. No files changed.'; exit 2};" ^
+ "foreach($path in $marked){Unblock-File -LiteralPath $path}}"
+if errorlevel 1 goto failed
+"%PS%" -NoProfile -STA -ExecutionPolicy RemoteSigned -File "%~dp0Aurora.ps1" %CHECK%
+if errorlevel 1 goto failed
+exit /b 0
+:failed
+if not defined CHECK pause
+exit /b 1

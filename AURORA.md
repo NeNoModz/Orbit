@@ -1,4 +1,4 @@
-# Aurora 0.12.1 • Standalone Windows 11 experiment
+# Aurora 0.12.2 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
