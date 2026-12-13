@@ -120,35 +120,36 @@ $compare.Add_Click({
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 })
 $ini=Join-Path $PSScriptRoot 'jaxe.ini'
-$pick=Item Button 'Browse EXE' 32 653 130 42
-$browseDir=Item Button 'Folder' 170 653 90 42
-$folder=Item TextBox '' 270 659 347 32
-$null=Item Label 'Paste the game folder or full executable path above.' 32 697 585 24
+$pick=Item Button 'Game folder' 32 653 155 42
+$folder=Item TextBox '' 198 659 419 32
+$status=Item Label 'Choose the folder containing game_scarlett_master.exe' 32 697 585 24
+$folder.Add_TextChanged({
+    $status.Text='Click Play to check the selected folder.'
+})
 if(Test-Path -LiteralPath $ini){
     foreach($line in Get-Content -LiteralPath $ini -Encoding UTF8){
         if($line -match '^GameDir=(.+)$'){$folder.Text=$Matches[1]}
     }
 }
-$folder.Text=Find-OrbitGame $PSScriptRoot $folder.Text
-function Pick-Game($directory){
-    if($directory){
-        $dialog=New-Object Windows.Forms.FolderBrowserDialog
-        $dialog.ShowNewFolderButton=$false
-        $dialog.Description='Choose the folder containing the game executable'
-    }else{
-        $dialog=New-Object Windows.Forms.OpenFileDialog
-        $dialog.Filter='Game executable or config|*.exe;MicrosoftGame.Config'
-    }
+if($folder.Text){
+    try{
+        $loaded=Resolve-OrbitGame $folder.Text
+        $status.Text="Found $($loaded.Exe)"
+    }catch{$status.Text='Game missing. Choose the folder containing game_scarlett_master.exe.'}
+}
+$pick.Add_Click({
+    $dialog=New-Object Windows.Forms.FolderBrowserDialog
+    $dialog.ShowNewFolderButton=$false
+    $dialog.Description='Select the GTA VI folder containing game_scarlett_master.exe'
     try{
         if($dialog.ShowDialog() -eq 'OK'){
-            $path=if($directory){$dialog.SelectedPath}else{$dialog.FileName}
-            $folder.Text=(Resolve-OrbitGame $path).Dir
+            $folder.Text=$dialog.SelectedPath
+            $chosen=Resolve-OrbitGame $folder.Text
+            $status.Text="Found $($chosen.Exe)"
         }
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
     finally{$dialog.Dispose()}
-}
-$pick.Add_Click({Pick-Game $false})
-$browseDir.Add_Click({Pick-Game $true})
+})
 function Save-Profile {
     $game=Resolve-OrbitGame $folder.Text
     if($game.TitleId -eq '00000000'){
@@ -225,7 +226,7 @@ if($Smoke){
     Set-Experiments $true
     if($env:AURORA_AF -ne '1' -or $env:AURORA_VRAM -ne '0'){throw 'Benchmark should use baseline memory settings'}
     $vram.Checked=$false
-    $folder.Text=Join-Path $PSScriptRoot 'Fixture Game/Sample.exe'
+    $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
     $rate.SelectedIndex=2
     $mode.SelectedIndex=3

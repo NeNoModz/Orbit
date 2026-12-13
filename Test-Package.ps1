@@ -11,8 +11,8 @@ if(!(Get-ChildItem bin/shader-replace -Recurse -File)){throw 'No compiled shader
 if($LASTEXITCODE){throw 'Engine startup failed'}
 if(Test-Path jaxe.ini){throw 'Run this only in a fresh disposable copy'}
 $fixture=New-Item -ItemType Directory -Path 'Fixture Game'
-Set-Content 'Fixture Game/MicrosoftGame.Config' '<Game><Executable Name="Sample.exe"/><TitleId>00000001</TitleId></Game>'
-New-Item -Type File -Path 'Fixture Game/Sample.exe' | Out-Null
+Set-Content 'Fixture Game/MicrosoftGame.Config' '<Game><Executable Name="game_scarlett_master.exe"/><TitleId>00000001</TitleId></Game>'
+New-Item -Type File -Path 'Fixture Game/game_scarlett_master.exe' | Out-Null
 & "$PSScriptRoot/Test-GamePath.ps1" -Resolver (Join-Path $path "GamePath.ps1")
 & .\Aurora.ps1 -Test
 & .\Aurora.ps1 -Smoke

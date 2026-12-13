@@ -22,8 +22,8 @@ try {
     if(!$rejected){throw 'Wrong EXE accepted'}
     $sub=Join-Path $tmp 'Aurora'
     [void][IO.Directory]::CreateDirectory($sub)
-    if((Find-OrbitGame $sub '') -ne $tmp -or (Find-OrbitGame $tmp '') -ne $tmp){throw 'Detection failed'}
-    [IO.File]::WriteAllText((Join-Path $sub 'game_scarlett_master.exe'),'')
-    if((Find-OrbitGame $sub $tmp) -ne $tmp){throw 'Saved path changed'}
+    $rejected=$false
+    try{Resolve-OrbitGame $sub}catch{$rejected=$true}
+    if(!$rejected){throw 'Unexpected search outside selected folder'}
     'Path checks passed'
 }finally{[IO.Directory]::Delete($tmp,$true)}

@@ -169,9 +169,6 @@ function Load-Settings {
     $s = [ordered]@{}; foreach ($k in $Defaults.Keys) { $s[$k] = $Defaults[$k] }
     if (Test-Path -LiteralPath $Ini) { Get-Content -LiteralPath $Ini | Where-Object { $_ -match '^(\w+)=(.*)$' } | ForEach-Object { if ($s.Contains($Matches[1])) { $s[$Matches[1]] = $Matches[2] } } }
     if ($s.Contains('Language')) { $s['Language'] = ([string]$s['Language'] -replace '\s*\([^)]+\)$', '') }
-    if (-not $s.GameDir) {
-        foreach ($d in @((Split-Path $Root), $Root)) { if (Read-TitleInfo $d) { $s.GameDir = $d; break } }
-    }
     [void](Set-Title $s.GameDir)
     # Smooth is the default (with Complete, pipelines the game meets the first time stop the frame until made, which
     # players read as lag): every install moves to Smooth once; picking Complete again stays.
