@@ -88,3 +88,37 @@ Use the [comparison procedure](AURORA.md) for each candidate and record the
 exact driver and build. Compare with generation off first. The release target
 requires at least equal smoothness and a visual improvement against each
 reference. No hardware comparison has passed yet.
+
+## RDNA 3 translation width test • 0.7
+
+Orbit queries the driver's minimum and maximum wave sizes in
+[host.rs](crates/jaxe-gpu/src/host.rs). Auto selects the reported maximum.
+The translator can still select special handling per shader. The log reports
+the translation target, not the hardware occupancy of each instruction.
+The cache key includes the wave setting. A first launch after changing width
+is a warmup, so keep Auto for regular play until a repeatable win is measured.
+Leave descriptor heap limits untouched during this test.
+
+1. Use a dedicated writable copy of 0.7 and exit normally. Save a copy of
+   jaxe.ini. With the game closed, set WaveWidth=Auto on its own line in
+   jaxe.ini. Replace any existing WaveWidth line. Keep frame generation off.
+2. After warmup, capture a repeatable 90-second route using PresentMon.
+   Export one process and swap chain with ProcessID, SwapChainAddress and
+   positive MsBetweenPresents values. Pair the CSV with logs/run-*.log.err
+   and keep the matching settings-*.txt beside that log.
+3. Repeat with WaveWidth=32 after warming the new translations. Hold all
+   other settings fixed, including experimental options. Avoid F10 changes.
+   Restore WaveWidth=Auto after testing. Repeat pairs in reverse order.
+4. Download [Compare-Waves.ps1](tools/Compare-Waves.ps1). Example in PowerShell
+   from a folder containing the script, logs, settings and captures.
+
+```powershell
+.\Compare-Waves.ps1 -LogA .\run-20261213-120000.log.err -CsvA .\auto.csv -LogB .\run-20261213-123000.log.err -CsvB .\wave32.csv | Format-Table
+```
+
+The script checks the recorded translation widths, hardware line, saved game
+settings, upscaler and capture durations. It cannot verify the CSV/log pairing,
+driver version, experimental switches, cache warmth or route. EarlyReleases
+counts the entire logged session. All timing statistics refer to the CSV only.
+Check image stability on moving foliage and reflections. Discard a faster mode
+if it introduces broken lighting, missing details or worse frame-time tails.
