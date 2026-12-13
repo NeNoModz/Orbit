@@ -1,4 +1,4 @@
-# Aurora 0.17 • Standalone Windows 11 experiment
+# Aurora 0.18 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -265,3 +265,9 @@ neutral whites and HUD readability. Revert to Original if the image looks
 dimmer or frame pacing regresses. Keep the shader cache. Pipeline keys
 include the active bytecode, so a new variant may need a first compilation.
 No change to frame generation, synchronization or render resolution.
+
+## 0.18 • 4K Performance
+
+Choose **Quick Settings → Output mode → 4K Performance**. This selects the engine's 0.5 scale with FSR or XeSS. At 4K output, the input is roughly 1080p after alignment. This cuts the internal pixel count by about 43% versus 4K Quality. Full-resolution effects, upscaling and CPU work still cost time. The preset leaves frame generation, the cap, texture detail and reflections alone. Quality remains the default.
+
+For a comparison, warm the shader cache and drive the same route twice per mode with the same upscaler, weather, camera and graphics settings. Disable frame generation and use the same 60 FPS limit on both runs so the usual 30 FPS cap does not hide gains. Compare game FPS, 1% lows and frame-time spikes. Check moving foliage, fences and distant signs. If detail suffers, try Balanced. Restore your usual cap and frame generation after testing.

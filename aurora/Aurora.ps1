@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.17" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.18" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -282,7 +282,7 @@ function ActionRow($title,$description,$action){
 }
 Heading $quick 'QUICK SETTINGS'
 $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
-$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality')
+$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality','4K Performance')
 $up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
@@ -313,9 +313,9 @@ function Update-Picture {
     if($i -lt 0){return}
     $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
     $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools')[$i]
-    $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.')[$mode.SelectedIndex]
+    $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.','About 1080p to 4K. Reduces GPU load but may soften fine detail.')[$mode.SelectedIndex]
     $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
-    $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160')[$mode.SelectedIndex]
+    $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160','~1080p   @arrow@   3840 x 2160')[$mode.SelectedIndex]
     $render=$render.Replace('@arrow@',[string][char]0x2192)
     $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','Benchmark performance and compare captures.')[$i]
 }
@@ -428,8 +428,8 @@ function Save-Profile {
         GameDir=$folder.Text; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
         Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
         Profile='High end'; Compile='Smooth'; Console=$consoleBox.SelectedItem; Ultrawide='Off'
-        Resolution=@('4K','1440p','4K','4K')[$mode.SelectedIndex]
-        UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality')[$mode.SelectedIndex]
+        Resolution=@('4K','1440p','4K','4K','4K')[$mode.SelectedIndex]
+        UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality','Performance')[$mode.SelectedIndex]
         D_lod_scale=$distance.SelectedItem; D_reflection_quality=$(if($reflection.SelectedIndex){'high'}else{'Profile'})
         D_upscaler_sharpening=$(if($up.SelectedItem -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
         Upscaler=$up.SelectedItem; FrameGen=$fg.SelectedItem; FrameRate=$rate.SelectedItem
@@ -518,6 +518,15 @@ if($Smoke){
     $up.SelectedIndex=1
     Save-Profile
     if($clarity.IsEnabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
+    $mode.SelectedItem='4K Performance'
+    foreach($engine in 'XeSS','FSR'){
+        $up.SelectedItem=$engine
+        Save-Profile
+        $written=Get-Content -LiteralPath $ini
+        foreach($expected in 'Resolution=4K','UpscaleQuality=Performance',"Upscaler=$engine",'FrameRate=Uncapped','FrameGen=Off','D_lod_scale=1.5','D_reflection_quality=high'){
+            if($written -notcontains $expected){throw "Performance preset missing $expected"}
+        }
+    }
     $af.SelectedIndex=0
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
