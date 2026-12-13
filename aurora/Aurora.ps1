@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.13" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.13.1" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">

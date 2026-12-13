@@ -46,3 +46,42 @@ New-Item -Type File -Path 'Fixture Game/game_scarlett_master.exe' | Out-Null
 if(!(Test-Path jaxe.ini.bak)){throw 'Profile backup missing'}
 powershell.exe -NoProfile -File .\jaxe.ps1 -NoGui -AuroraCheck
 if($LASTEXITCODE){throw 'First-run check failed'}
+
+# Exercise the actual -NoGui Play route twice. Only a disposable copy gets
+# the stand-in engine, which records its arguments without loading a game.
+$playTest=New-Item -ItemType Directory -Path 'Play verification'
+$testBin=New-Item -ItemType Directory -Path (Join-Path $playTest.FullName 'bin')
+Copy-Item jaxe.ini,jaxe.ps1,GamePath.ps1 -Destination $playTest.FullName
+Copy-Item bin/D3D12 -Recurse -Destination $testBin.FullName
+Add-Type -TypeDefinition @'
+using System.IO;
+public static class EngineProbe {
+    public static void Main(string[] args) {
+        File.WriteAllLines("handoff.txt", args);
+    }
+}
+'@ -OutputAssembly (Join-Path $testBin.FullName 'jaxe.exe') -OutputType ConsoleApplication
+Push-Location -LiteralPath $playTest.FullName
+try {
+    $settings='data/00000001/settings.ini'
+    $previous='data/00000001/launcher-wrote.ini'
+    foreach($pass in 1,2){
+        if($pass -eq 2){
+            if((Get-Content $previous) -notcontains 'upscaler_sharpening=0.3'){throw 'Missing first launch state'}
+            $edited=(Get-Content -Raw $settings).Replace('upscaler_sharpening = 0.3','upscaler_sharpening = 0.4')
+            Set-Content $settings ($edited.TrimEnd()+"`r`nother_setting = keep")
+            if((Get-Content $settings) -notcontains 'upscaler_sharpening = 0.4'){throw 'No changed value to test'}
+        }
+        $proc=Start-Process "$PSHOME/powershell.exe" -ArgumentList '-NoProfile -File .\jaxe.ps1 -NoGui' -WorkingDirectory $playTest.FullName -PassThru
+        if(!$proc.WaitForExit(60000)){$proc.Kill();throw "Play $pass timed out"}
+        if($proc.ExitCode -ne 0){throw "Play $pass failed"}
+        for($retry=0; $retry -lt 100 -and !(Test-Path handoff.txt); $retry++){Start-Sleep -Milliseconds 50}
+        if(!(Test-Path handoff.txt)){throw "No engine handoff on Play $pass"}
+        $arguments=Get-Content handoff.txt
+        if($arguments[0] -ne 'run' -or $arguments[1] -ne (Join-Path $fixture.FullName 'game_scarlett_master.exe') -or $arguments[2] -ne '--execute'){throw 'Wrong engine command'}
+        Move-Item handoff.txt "handoff-$pass.txt"
+        if((Get-Content $settings) -notcontains 'upscaler_sharpening = 0.3'){throw "Wrong profile on Play $pass"}
+        if($pass -eq 2 -and (Get-Content $settings) -notcontains 'other_setting = keep'){throw 'Lost unrelated setting'}
+        Write-Output "Play $pass reached the engine probe with expected settings"
+    }
+} finally { Pop-Location }

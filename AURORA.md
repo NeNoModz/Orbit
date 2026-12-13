@@ -1,4 +1,4 @@
-# Aurora 0.13 • Standalone Windows 11 experiment
+# Aurora 0.13.1 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -184,3 +184,10 @@ The launcher saves options to aurora-settings.json on exit. Only Play or
 the benchmark applies a profile to jaxe.ini. Tools can reset the options
 without removing the game folder. The original illustration is bundled
 locally. The launcher exits after handing off to the engine.
+
+## 0.13.1 • Repeat launch fix
+
+The headless backend now skips the legacy window's F10 import when applying
+an Aurora profile. Play applies the selected profile and preserves unrelated
+settings. Windows packaging tests launch a disposable command recorder twice,
+including a second run after editing an existing graphics value.

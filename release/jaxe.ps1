@@ -735,6 +735,9 @@ function Set-GameSettings($game) {
     $text = if (Test-Path -LiteralPath $file) { [IO.File]::ReadAllText($file) } else { "[untested]`r`n" }
     $wrote = @{}
     if (Test-Path -LiteralPath $wroteFile) { foreach ($l in [IO.File]::ReadAllLines($wroteFile)) { if ($l -match '^(\w+)=(.*)$') { $wrote[$Matches[1]] = $Matches[2] } } }
+    # Aurora and benchmarks use -NoGui. Their profile is authoritative:
+    # the old Detail window and its list of allowed F10 values do not exist.
+    $syncDetail = -not $NoGui -and $null -ne $choices -and $null -ne $s
     $taken = $false
     foreach ($k in @($game.Keys)) { $game[$k] = Remove-Star $game[$k] }
     foreach ($k in @($game.Keys)) {
@@ -742,7 +745,7 @@ function Set-GameSettings($game) {
         $m = [regex]::Match($text, $pattern)
         $inFile = if ($m.Success) { $m.Groups[1].Value } else { $null }
         $d = "D_$k"
-        if ($null -ne $inFile -and $wrote.ContainsKey($k) -and $inFile -ne $wrote[$k] -and $game[$k] -eq $wrote[$k] -and $s.Contains($d) -and $choices.ContainsKey($d) -and @($choices[$d] | Where-Object { (Remove-Star $_) -eq $inFile }).Count -gt 0) {
+        if ($syncDetail -and $null -ne $inFile -and $wrote.ContainsKey($k) -and $inFile -ne $wrote[$k] -and $game[$k] -eq $wrote[$k] -and $s.Contains($d) -and $choices.ContainsKey($d) -and @($choices[$d] | Where-Object { (Remove-Star $_) -eq $inFile }).Count -gt 0) {
             $s[$d] = @($choices[$d] | Where-Object { (Remove-Star $_) -eq $inFile })[0]; $game[$k] = $inFile; $taken = $true
             if ($boxes -and $boxes.Contains($d)) { Set-Val $d }
             continue
