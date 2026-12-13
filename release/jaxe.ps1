@@ -366,6 +366,7 @@ function Get-Profile($hw, $s) {
 # get them too. Static so it also works with -NoGui, where the theme block never runs.
 function Get-ThemeHex($name) {
     $tbl = @{
+        Aurora = @('#59E8C1', '#171A1F')
         Purple = @('#FFA846', '#3A1A5C'); Red = @('#ED1C24', '#161619'); Midnight = @('#38BDF8', '#131A24')
         Santos = @('#34D399', '#161B19'); Gold = @('#EAB308', '#121216'); Synth = @('#EC4899', '#180E26'); Slate = @('#CBD5E1', '#1C1D21')
     }
@@ -575,11 +576,11 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if ($s.Mods -eq 'Off') { $e.JAXE_NO_MODS = '1' }
     # Dark skins (Red, Santos, Gold) give the game's F9/F10 overlays the dark 'red' look instead of the bright purple
     # one; every skin also passes its accent and background colours (#RRGGBB).
-    $thx = Get-ThemeHex $s.Theme
-    if ($s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
+    $thx = if ($NoGui) { Get-ThemeHex 'Aurora' } else { Get-ThemeHex $s.Theme }
+    if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = "$(Get-Content -LiteralPath (Join-Path $Root 'version.txt') -Raw -ErrorAction SilentlyContinue)".Trim()
+    $e.JAXE_RELEASE = '0.14'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -1949,6 +1950,7 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.14') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"

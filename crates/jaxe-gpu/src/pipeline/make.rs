@@ -1222,6 +1222,12 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
     const HINT: &str = "You can continue once the pipelines are compiled.";
     let count = format!("{made} / {of}");
     let count_w = jaxe_core::i18n::display_width(&count) as u16;
+    let branded = format!("Aurora  /  {title}");
+    let title = if jaxe_core::i18n::display_width(&branded) + usize::from(count_w) < usize::from(COLUMNS) {
+        branded.as_str()
+    } else {
+        title
+    };
     let filled = if of == 0 { u16::MAX } else { (made * u64::from(u16::MAX) / of) as u16 };
     Panel {
         columns: COLUMNS,
@@ -1229,11 +1235,11 @@ fn progress_panel(made: u64, of: u64) -> crate::overlay::Panel {
             Row {
                 band: Band::Plain,
                 spans: vec![
-                    Span { column: 0, text: title.into(), tone: Tone::Text },
+                    Span { column: 0, text: title.into(), tone: Tone::Heading },
                     Span { column: COLUMNS.saturating_sub(count_w), text: count, tone: Tone::Value },
                 ],
             },
-            Row { band: Band::Meter { parts: vec![(filled, [120, 170, 255])], mark: None, thick: 4 }, spans: Vec::new() },
+            Row { band: Band::Meter { parts: vec![(filled, crate::overlay::accent())], mark: None, thick: 4 }, spans: Vec::new() },
             Row { band: Band::Plain, spans: vec![Span { column: 0, text: HINT.into(), tone: Tone::Dim }] },
         ],
     }
@@ -1632,4 +1638,15 @@ mod tests {
 
 pub(super) fn save_aurora_history() {
     aurora_preload::save(super::blobs::dir().map(|d| d.as_path()));
+}
+
+#[test]
+fn aurora_progress_meter() {
+    let panel = progress_panel(5233, 22873);
+    let header = &panel.rows[0].spans;
+    assert!(header[0].text.starts_with("Aurora"));
+    assert!(jaxe_core::i18n::display_width(&header[0].text) < usize::from(header[1].column));
+    assert_eq!(header[1].text, "5233 / 22873");
+    let crate::overlay::Band::Meter { parts, .. } = &panel.rows[1].band else { panic!("missing progress bar") };
+    assert_eq!(parts[0].1, [89, 232, 193]);
 }

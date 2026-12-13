@@ -1,4 +1,4 @@
-# Aurora 0.13.1 • Standalone Windows 11 experiment
+# Aurora 0.14 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -191,3 +191,10 @@ The headless backend now skips the legacy window's F10 import when applying
 an Aurora profile. Play applies the selected profile and preserves unrelated
 settings. Windows packaging tests launch a disposable command recorder twice,
 including a second run after editing an existing graphics value.
+
+## 0.14 • In-game overlay
+
+F10 uses Aurora Settings with the launcher palette and a mint focus stripe.
+The F9 display uses Aurora worker labels and version, and the pipeline
+banner uses the same accent. Only displayed names change. Keep bin/jaxe.exe,
+jaxe.ps1, jaxe.ini and the existing data and shader-cache paths in place.

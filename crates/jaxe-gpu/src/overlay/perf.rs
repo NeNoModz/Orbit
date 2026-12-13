@@ -178,7 +178,7 @@ fn pad_line(v: u32) -> Option<(String, super::Tone)> {
     let tone = match (percent, power) {
         (0..=15, 1) => Tone::Rgb([235, 96, 96]),
         (16..=30, 1) => Tone::Later,
-        (_, 2 | 3 | 4) => Tone::Rgb([132, 204, 148]),
+        (_, 2 | 3 | 4) => Tone::Rgb([143, 224, 170]),
         _ => Tone::Value,
     };
     Some((text, tone))
@@ -413,14 +413,14 @@ mod sampler {
     /// ground.
     fn colour(pool: Pool) -> [u8; 3] {
         match pool {
-            Pool::Streamed => [86, 156, 255],
-            Pool::Textures => [255, 146, 72],
+            Pool::Streamed => [125, 194, 244],
+            Pool::Textures => [89, 232, 193],
             Pool::Copies => [96, 206, 124],
-            Pool::FedHeap => [236, 206, 76],
-            Pool::Geometry => [184, 124, 255],
+            Pool::FedHeap => [248, 199, 106],
+            Pool::Geometry => [166, 182, 250],
             Pool::RayTracing => [255, 98, 124],
             Pool::Bind => [80, 214, 214],
-            Pool::FrameGen => [244, 124, 206],
+            Pool::FrameGen => [112, 220, 198],
             Pool::Sharpen => [140, 232, 176],
             Pool::Upload => [168, 196, 92],
             Pool::ReadBack => [204, 164, 126],
@@ -429,11 +429,8 @@ mod sampler {
         }
     }
 
-    /// The jaxe F9 panel's colours: names cyan, values orange, the FPS label pink, figures white.
-    const CYAN: [u8; 3] = [120, 220, 230];
-    const ORANGE: [u8; 3] = [245, 140, 50];
-    const PINK: [u8; 3] = [240, 90, 160];
-    const WHITE: [u8; 3] = [236, 236, 238];
+    // Reserve coral for warnings, saturation and frame-time spikes.
+    const ALERT: [u8; 3] = [255, 138, 132];
 
     /// The "FPS" mark in the launcher's skin's accent (`super::super::accent`), as the F10 menu's headings.
     fn fps_mark() -> Tone {
@@ -671,7 +668,7 @@ fn chase_ns() -> f64 {
     fn gpu_heat() -> (String, Tone) {
         match gpu_sensors() {
             Some((t, rpm)) => {
-                let tone = if t >= 85.0 { Tone::Rgb(PINK) } else { Tone::Value };
+                let tone = if t >= 85.0 { Tone::Rgb(ALERT) } else { Tone::Value };
                 let text = if rpm > 0 { format!("{t:.0} °C  {rpm} RPM") } else { format!("{t:.0} °C") };
                 (text, tone)
             }
@@ -683,7 +680,7 @@ fn chase_ns() -> f64 {
     /// is an error.
     fn errors_row() -> Row {
         let (errors, warnings) = jaxe_core::logging::counts();
-        let tone = if errors > 0 { Tone::Rgb(PINK) } else { Tone::Value };
+        let tone = if errors > 0 { Tone::Rgb(ALERT) } else { Tone::Value };
         line("ERRORS", format!("{errors}  WARN {warnings}"), tone)
     }
 
@@ -695,7 +692,7 @@ fn chase_ns() -> f64 {
     /// The ray-tracing build count at the panel's last refresh ([`crate::rt::activity`]).
     static RT_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     /// The rate frame generation presents at, in the head.
-    const GENERATED: [u8; 3] = [132, 204, 148];
+    const GENERATED: [u8; 3] = [143, 224, 170];
 
     /// The free space of the layer's heaps, what is under [`ROW_LEAST`]
     /// together, and the card's memory no pool names.
@@ -766,7 +763,7 @@ fn chase_ns() -> f64 {
             return;
         };
         rows.push(line("CPU", format!("{:.0}% of all cores", f.process), Tone::Value));
-        let tone = |percent: f32| if percent >= 90.0 { Tone::Rgb(PINK) } else { Tone::Value };
+        let tone = |percent: f32| if percent >= 90.0 { Tone::Rgb(ALERT) } else { Tone::Value };
         let mut row = |b: &threads::Busy| {
             rows.push(Row {
                 band: Band::Plain,
@@ -808,7 +805,7 @@ fn chase_ns() -> f64 {
         fn stutter_row(&self) -> Row {
             match self.stutters() {
                 Some((count, share)) => {
-                    let tone = if share >= 1.0 { Tone::Rgb(PINK) } else { Tone::Value };
+                    let tone = if share >= 1.0 { Tone::Rgb(ALERT) } else { Tone::Value };
                     line("STUTTER", format!("{share:.1} %  ({count})"), tone)
                 }
                 None => line("STUTTER", "-", Tone::Dim),
@@ -824,7 +821,7 @@ fn chase_ns() -> f64 {
             if n > 0 {
                 let rate = format!("{:.0}", n as f32 * 1000.0 / sum);
                 let mut after = rate.chars().count() as u16 * 2 + 1;
-                head.push(span(0, rate, Tone::Rgb(WHITE)));
+                head.push(span(0, rate, Tone::Text));
                 if let Some(shown) = shown {
                     let shown = format!("({shown:.0})");
                     let width = shown.chars().count() as u16;
@@ -832,7 +829,7 @@ fn chase_ns() -> f64 {
                     after += width + 1;
                 }
                 head.push(span(after, "FPS", fps_mark()));
-                head.push(right(format!("{mean_ms:.1} MS"), Tone::Rgb(WHITE)));
+                head.push(right(format!("{mean_ms:.1} MS"), Tone::Text));
             } else {
                 head.push(span(0, "-", Tone::Dim));
                 head.push(span(3, "FPS", fps_mark()));
@@ -850,7 +847,7 @@ fn chase_ns() -> f64 {
                 .times
                 .iter()
                 .map(|&ms| {
-                    let tone = if ms > 1.5 * median { Tone::Rgb(PINK) } else { Tone::Rgb(WHITE) };
+                    let tone = if ms > 1.5 * median { Tone::Rgb(ALERT) } else { Tone::Text };
                     ((ms / top * 255.0).clamp(0.0, 255.0) as u8, tone)
                 })
                 .collect();
@@ -977,34 +974,34 @@ fn chase_ns() -> f64 {
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             let (used, total) = system_ram();
             let mean_ms = if n > 0 { sum / n as f32 } else { 0.0 };
-            let fig = |label: &str, value: String| vec![span(0, label, Tone::Dim), right(value, Tone::Rgb(ORANGE))];
+            let fig = |label: &str, value: String| vec![span(0, label, Tone::Dim), right(value, Tone::Text)];
             if on(SYSTEM) {
             rows.push(Row { band: Band::Plain, spans: {
-                let mut v = vec![span(0, cut(cpu_name(), 18), Tone::Rgb(CYAN))];
-                v.push(right(format!("{:.1} GB  {mean_ms:.1} MS", gb(crate::host::private_resident())), Tone::Rgb(ORANGE)));
+                let mut v = vec![span(0, cut(cpu_name(), 18), Tone::Heading)];
+                v.push(right(format!("{:.1} GB  {mean_ms:.1} MS", gb(crate::host::private_resident())), Tone::Text));
                 v
             }});
             rows.push(Row { band: Band::Plain, spans: {
-                let mut v = vec![span(0, format!("{:.0} GB RAM", gb(total)), Tone::Rgb(CYAN))];
-                v.push(right(format!("{:.0} %  {:.1} GB", used as f64 * 100.0 / total.max(1) as f64, gb(used)), Tone::Rgb(ORANGE)));
+                let mut v = vec![span(0, format!("{:.0} GB RAM", gb(total)), Tone::Heading)];
+                v.push(right(format!("{:.0} %  {:.1} GB", used as f64 * 100.0 / total.max(1) as f64, gb(used)), Tone::Text));
                 v
             }});
             rows.push(Row { band: Band::Plain, spans: {
                 let (sticks, latency) = memory_kind();
-                let mut v = vec![span(0, sticks.to_owned(), Tone::Rgb(CYAN))];
+                let mut v = vec![span(0, sticks.to_owned(), Tone::Heading)];
                 if let Some(ns) = latency {
-                    v.push(right(format!("{ns:.0} ns"), Tone::Rgb(ORANGE)));
+                    v.push(right(format!("{ns:.0} ns"), Tone::Text));
                 }
                 v
             }});
             rows.push(Row { band: Band::Plain, spans: {
-                let mut v = vec![span(0, cut(&gpu_name.replace("AMD ", "").replace("NVIDIA ", ""), 18), Tone::Rgb(CYAN))];
+                let mut v = vec![span(0, cut(&gpu_name.replace("AMD ", "").replace("NVIDIA ", ""), 18), Tone::Heading)];
                 let vram = groups.map_or(String::new(), |g| format!("  {:.1} GB", gb(g[0][1])));
                 let busy = if busy.is_nan() { String::new() } else { format!("{busy:.0} %") };
-                v.push(right(format!("{busy}{vram}"), Tone::Rgb(ORANGE)));
+                v.push(right(format!("{busy}{vram}"), Tone::Text));
                 v
             }});
-            rows.push(Row { band: Band::Plain, spans: vec![span(0, "SESSION", Tone::Rgb(CYAN)), right(session(), Tone::Rgb(ORANGE))] });
+            rows.push(Row { band: Band::Plain, spans: vec![span(0, "SESSION", Tone::Heading), right(session(), Tone::Text)] });
             }
             let _ = fig;
             // FPS: the big pink-and-white line.
@@ -1012,7 +1009,7 @@ fn chase_ns() -> f64 {
             if n > 0 {
                 let rate = format!("{:.0}", n as f32 * 1000.0 / sum);
                 let mut after = rate.chars().count() as u16 * 2 + 1;
-                head.push(span(0, rate, Tone::Rgb(WHITE)));
+                head.push(span(0, rate, Tone::Text));
                 if let Some(shown) = shown {
                     let shown = format!("({shown:.0})");
                     let width = shown.chars().count() as u16;
@@ -1020,7 +1017,7 @@ fn chase_ns() -> f64 {
                     after += width + 1;
                 }
                 head.push(span(after, "FPS", fps_mark()));
-                head.push(right(format!("{:.1} MS", mean_ms), Tone::Rgb(WHITE)));
+                head.push(right(format!("{:.1} MS", mean_ms), Tone::Text));
             } else {
                 head.push(span(0, "-", Tone::Dim));
                 head.push(span(3, "FPS", fps_mark()));
@@ -1040,7 +1037,7 @@ fn chase_ns() -> f64 {
                 .times
                 .iter()
                 .map(|&ms| {
-                    let tone = if ms > 1.5 * median { Tone::Rgb(PINK) } else { Tone::Rgb(WHITE) };
+                    let tone = if ms > 1.5 * median { Tone::Rgb(ALERT) } else { Tone::Text };
                     ((ms / top * 255.0).clamp(0.0, 255.0) as u8, tone)
                 })
                 .collect();
@@ -1216,9 +1213,9 @@ fn chase_ns() -> f64 {
                     Tone::Fixed,
                 ));
             }
-            // The release (the launcher passes version.txt): testers asked which build a screenshot shows.
+            // The release (passed by the launcher): testers asked which build a screenshot shows.
             if let Some(v) = std::env::var("JAXE_RELEASE").ok().filter(|v| on(VERSION) && !v.trim().is_empty()) {
-                rows.push(Row { band: Band::Plain, spans: vec![span(0, format!("jaxe {}", v.trim()), Tone::Dim)] });
+                rows.push(Row { band: Band::Plain, spans: vec![span(0, format!("Aurora {}", v.trim()), Tone::Dim)] });
             }
             // No line left at the bottom when nothing the HUD tab keeps comes after it.
             while rows.last().is_some_and(|r| r.band == Band::Rule) {

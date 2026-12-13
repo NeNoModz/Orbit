@@ -127,10 +127,30 @@ impl Sampler {
 /// How the panel names a thread.
 fn label(id: u32, submitter: u32) -> String {
     if id == submitter {
-        return "jaxe submit".to_owned();
+        return "Aurora submit".to_owned();
     }
-    let name = name_of(id);
-    if name.trim().is_empty() { format!("thread {id}") } else { name }
+    display_name(id, name_of(id))
+}
+
+// Change only the HUD labels. Debuggers still see the original OS thread names.
+fn display_name(id: u32, name: String) -> String {
+    if name.trim().is_empty() {
+        format!("thread {id}")
+    } else if let Some(rest) = name.strip_prefix("jaxe-pipelines-") {
+        format!("Aurora pipeline {rest}")
+    } else if let Some(rest) = name.strip_prefix("jaxe ").or_else(|| name.strip_prefix("jaxe-")) {
+        format!("Aurora {rest}")
+    } else {
+        name
+    }
+}
+
+#[test]
+fn aurora_worker_labels() {
+    assert_eq!(label(12, 12), "Aurora submit");
+    assert_eq!(display_name(3, "jaxe-pipelines-11".into()), "Aurora pipeline 11");
+    assert_eq!(display_name(3, "render".into()), "render");
+    assert_eq!(display_name(3, String::new()), "thread 3");
 }
 
 /// The process's threads and each one's CPU time (kernel and user, 100 ns

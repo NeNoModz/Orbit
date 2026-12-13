@@ -21,7 +21,7 @@ jobs:
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Orbit-Aurora-0.13.1-Windows-x64
+          name: Orbit-Aurora-0.14-Windows-x64
           path: target/Aurora/
           if-no-files-found: error
           retention-days: 30
@@ -39,8 +39,29 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: Orbit-Aurora-0.13.1-Windows-x64
+          name: Orbit-Aurora-0.14-Windows-x64
           path: ${{ runner.temp }}/Fresh Orbit
       - name: Check extracted archive without a previous installation
         shell: powershell
         run: ./Test-Package.ps1 -Folder "$env:RUNNER_TEMP\Fresh Orbit"
+  draft:
+    needs: verify
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Stage verified Windows archive for owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          file=Orbit-Aurora-0.14-Windows-x64.zip
+          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
+          id=$(jq -er '.artifacts[] | select(.name=="Orbit-Aurora-0.14-Windows-x64") | .id' artifacts.json)
+          hash=$(jq -er '.artifacts[] | select(.name=="Orbit-Aurora-0.14-Windows-x64") | .digest' artifacts.json)
+          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
+          echo "${hash#sha256:}  $file" | sha256sum -c -
+          unzip -tq "$file"
+          gh release create "aurora-0.14-$GITHUB_RUN_ID" "$file" --draft --target "$GITHUB_SHA" --title "Aurora 0.14 for Windows x64" --notes "Complete Windows build with matching F10, F9 and compilation panels. Close the game and extract over Aurora 0.13.1. Keep your data and shader-cache folders."

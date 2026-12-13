@@ -1120,7 +1120,7 @@ fn show(s: &State) {
     let mut rows = Vec::new();
     rows.push(title_row(page));
     let about_page = match page {
-        TAB_PICTURE => "Read in the title's code.",
+        TAB_PICTURE => jaxe_core::i18n::text("menu.page_about.picture"),
         _ => "Read by the title; their effect on this host is not known.",
     };
     rows.push(row(

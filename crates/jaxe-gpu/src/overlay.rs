@@ -229,9 +229,7 @@ impl Look {
     }
 }
 
-// jaxe's look, shared by the F10 menu and the F9 panel, as the launcher's: its Theme pick (JAXE_THEME): purple
-// (purple panels, magenta rim, sunset headings) or red (near-black panels, a red rim and headings).
-// Cyan values, orange figures fixed elsewhere, green "at once" in both. The other skins follow [`palette`].
+// Shared by F10, F9 and the pipeline progress banner.
 #[derive(Clone, Copy)]
 struct Palette {
     background: [u8; 3],
@@ -243,6 +241,17 @@ struct Palette {
     text: [u8; 3],
     dim: [u8; 3],
 }
+
+const AURORA: Palette = Palette {
+    background: [23, 26, 31], // #171A1F, the launcher's settings surface
+    border: [58, 96, 90],
+    title_band: [16, 18, 22],
+    selected_band: [21, 51, 47],
+    rule: [58, 69, 78],
+    heading: [89, 232, 193], // #59E8C1
+    text: [241, 245, 246],
+    dim: [173, 188, 200],
+};
 
 const PURPLE: Palette = Palette {
     background: [38, 16, 64],
@@ -300,7 +309,7 @@ fn derived(accent: [u8; 3], background: [u8; 3]) -> Palette {
 
 /// The launcher's skin as it passes it (`JAXE_THEME_ACCENT` and `JAXE_THEME_BG`, each "#RRGGBB"): Purple and Red
 /// keep their drawn palettes, every other skin (Midnight, Santos, Gold, Synth, Slate) its own from its colours.
-/// Without them, `JAXE_THEME` (red or purple) as before.
+/// The standalone engine also defaults to Aurora.
 fn palette() -> &'static Palette {
     static PICK: std::sync::OnceLock<Palette> = std::sync::OnceLock::new();
     PICK.get_or_init(|| {
@@ -310,11 +319,12 @@ fn palette() -> &'static Palette {
             std::env::var("JAXE_THEME").ok().is_some_and(|t| t.trim().eq_ignore_ascii_case("red"))
         };
         match (skin, ground) {
+            (Some([89, 232, 193]), Some([23, 26, 31])) => AURORA,
             (Some([0xFF, 0xA8, 0x46]), Some([0x3A, 0x1A, 0x5C])) => PURPLE,
             (Some([0xED, 0x1C, 0x24]), Some([0x16, 0x16, 0x19])) => RED,
             (Some(accent), Some(background)) => derived(accent, background),
             _ if red() => RED,
-            _ => PURPLE,
+            _ => AURORA,
         }
     })
 }
@@ -331,10 +341,10 @@ fn tone(tone: Tone) -> [u8; 3] {
         Tone::Heading => palette().heading,
         Tone::Text => palette().text,
         Tone::Dim => palette().dim,
-        Tone::Value => [120, 220, 230],
-        Tone::Fixed => [245, 140, 50],
-        Tone::Now => [88, 200, 124],
-        Tone::Later => [242, 184, 64],
+        Tone::Value => [142, 226, 219],
+        Tone::Fixed => [248, 199, 106],
+        Tone::Now => [143, 224, 170],
+        Tone::Later => [248, 199, 106],
         Tone::Rgb(colour) => colour,
     }
 }
@@ -415,7 +425,11 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
             Band::Title => fill(one, y0, width - one, y1, palette().title_band),
-            Band::Selected => fill(px(look.margin / 2), y0, width - px(look.margin / 2), y1, palette().selected_band),
+            Band::Selected => {
+                let inset = px(look.margin / 2);
+                fill(inset, y0, width - inset, y1, palette().selected_band);
+                fill(inset, y0, inset + 3 * one, y1, palette().heading);
+            }
             Band::Rule => {
                 let line = px(y + rh / 2);
                 fill(px(look.margin), line, width - px(look.margin), line + one, palette().rule);
@@ -892,5 +906,32 @@ mod copy {
             unsafe { list.CopyTextureRegion(&to, x + x0, y + row, 0, &from, Some(&src)) };
         }
         Some(buffer.clone())
+    }
+}
+
+#[test]
+fn aurora_menu_raster() {
+    let heading = jaxe_core::i18n::text("menu.title");
+    assert!(heading.starts_with("Aurora "));
+    let panel = Panel {
+        columns: 76,
+        rows: vec![
+            Row {
+                band: Band::Title,
+                spans: vec![Span { column: 1, text: heading.into(), tone: Tone::Heading }],
+            },
+            Row { band: Band::Selected, spans: vec![] },
+            Row { band: Band::Rule, spans: vec![] },
+        ],
+    };
+    for scale in [1, 2] {
+        let p = raster(&panel, Look::menu(scale));
+        let at = |x: u32, y: u32| p.pixels[((y * p.width + x) * scale) as usize];
+        assert_eq!(at(0, 0), AURORA.border);
+        assert_eq!(at(2, 2), AURORA.title_band);
+        assert_eq!(at(11, 40), [89, 232, 193]);
+        assert_eq!(at(20, 40), AURORA.selected_band);
+        assert_eq!(at(2, 40), [23, 26, 31]);
+        assert_eq!(at(30, 67), AURORA.rule);
     }
 }
