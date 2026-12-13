@@ -254,6 +254,7 @@ function Row($panel,$title,$description,$widget){
     $sub=[Windows.Controls.TextBlock]::new()
     $sub.Margin='0,4,0,0'
     $sub.Text=$description
+    $widget.Tag=$sub
     $sub.FontSize=13
     $sub.Foreground=$f.Resources['Dim']
     $sub.TextWrapping='Wrap'
@@ -281,7 +282,7 @@ function ActionRow($title,$description,$action){
 }
 Heading $quick 'QUICK SETTINGS'
 $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
-$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra')
+$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality')
 $up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
@@ -311,8 +312,10 @@ function Update-Picture {
     if($i -lt 0){return}
     $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
     $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools')[$i]
-    $render=@('2560 x 1440   &#x2192;   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   &#x2192;   3840 x 2160','2960 x 1664   &#x2192;   3840 x 2160')[$mode.SelectedIndex]
-    $render=$render.Replace('&#x2192;',[string][char]0x2192)
+    $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.')[$mode.SelectedIndex]
+    $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
+    $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160')[$mode.SelectedIndex]
+    $render=$render.Replace('@arrow@',[string][char]0x2192)
     $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','Benchmark performance and compare captures.')[$i]
 }
 foreach($tab in $tabs){
@@ -368,7 +371,7 @@ function Update-Location {
 $folder.Add_TextChanged({
     $placeholder.Visibility=if($folder.Text){'Collapsed'}else{'Visible'}
     $light.Fill='#F8C76A'
-    $status.Text=if($folder.Text){'Check on Play'}else{'Select game folder'}
+    $status.Text=if($folder.Text){'Enter to verify'}else{'Select game folder'}
 })
 $folder.Add_LostKeyboardFocus({Update-Location})
 $folder.Add_KeyDown({if($_.Key -eq 'Return'){Update-Location}})
@@ -451,6 +454,10 @@ function Run-Jaxe($benchmark){
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
         if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
         if(!(Test-Path -LiteralPath $scriptPath)){throw 'Extract the full archive first.'}
+        if(!$folder.Text){
+            $pick.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+            if(!$folder.Text){return}
+        }
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         if($benchmark){$arguments+=' -Benchmark'}
@@ -523,9 +530,20 @@ if($Smoke){
     $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
     Update-Location
     if($status.Text -ne 'Ready to play'){throw 'Fixture not detected'}
+    $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
+    $mode.SelectedIndex=3
+    if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}
+    $mode.SelectedIndex=0
+    # The preview substitutes example display strings after validating the fixture.
     $folder.Text='E:\Games\Grand Theft Auto VI'
+    $status.Text='Ready to play'
+    $light.Fill=$f.Resources['Mint']
     $adapter.Text='AMD Radeon RX 7800 XT'
     $monitor.Text='3840 x 2160   /   188 Hz'
+    $f.Width=1060
+    $f.Height=704
+    $surface.LayoutTransform=[Windows.Media.Transform]::Identity
     $f.Show()
     foreach($tab in $tabs){
         $tab.IsChecked=$true
@@ -540,6 +558,9 @@ if($Smoke){
             try{$png.Save($file)}finally{$file.Dispose()}
         }
     }
+    $f.Height=568
+    $f.UpdateLayout()
+    if($play.ActualHeight -lt 40 -or $scroll.ViewportHeight -lt 200){throw 'Compact layout clipped'}
     $f.Close()
     return
 }

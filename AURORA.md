@@ -175,3 +175,12 @@ independently. Sorted buffer spans with disjoint bounds skip individual
 lookups. The 0.11 decision logic remains in tests for randomized comparisons
 in both directions. Queue fences, presentation, shader sources and image
 settings are unchanged. Measure with frame generation off as in START.txt.
+
+## 0.13 • Windows launcher
+
+Play, Graphics, Experiments and Tools share a game folder field and a Play
+button. Paste a folder and press Enter to validate it, or use Browse.
+The launcher saves options to aurora-settings.json on exit. Only Play or
+the benchmark applies a profile to jaxe.ini. Tools can reset the options
+without removing the game folder. The original illustration is bundled
+locally. The launcher exits after handing off to the engine.

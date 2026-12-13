@@ -41,4 +41,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $assets = @(Get-ChildItem prior/preview-*.png | ForEach-Object FullName)
-          gh release create "aurora-0.13-$env:GITHUB_RUN_ID" Aurora-0.13-Launcher-Update.zip @assets --draft --target $env:GITHUB_SHA --title "Aurora 0.13 launcher preview" --notes "Extract Aurora-0.13-Launcher-Update.zip over Aurora 0.12.x, then open Aurora.cmd. Images show the launcher with example hardware and folder."
+          gh release create "aurora-0.13-$env:GITHUB_RUN_ID" Aurora-0.13-Launcher-Update.zip @assets --draft --target $env:GITHUB_SHA --title "Aurora 0.13 for Windows x64" --notes "Extract Aurora-0.13-Launcher-Update.zip over Aurora 0.12.x, then open Aurora.cmd. Images show the launcher with example hardware and folder."
