@@ -1,4 +1,4 @@
-# Aurora 0.14 • Standalone Windows 11 experiment
+# Aurora 0.15 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -208,3 +208,23 @@ custom bindings.ini. Keep jaxe.ini, data and shader-cache in place.
 ![Aurora settings, performance overlay and pipeline progress](docs/Aurora-0.14-Preview.png)
 
 Preview rendered with sample data. Actual placement and scale depend on the display.
+
+## 0.15 • Long-session testing
+
+Buffer placement skips heaps that cannot improve the existing first-fit
+choice. Over-budget cleanup rechecks the single empty spare per pool
+under the pool lock. Release timing and graphics defaults are unchanged.
+
+For an upgrade, close the game and launcher and back up the entire folder.
+Extract over the existing installation, skipping bindings.ini if customized.
+Keep the game profile and shader cache. To roll back, restore the backup.
+For comparisons use the same route, settings, display and warmed shaders.
+
+If performance drops, note the session timer and keep logs/run-*.log.err.
+The existing five-second FPS line now includes the sampled local VRAM use
+and Windows budget at the smallest headroom, samples above budget, peak
+shared usage, tracked pool sizes and cumulative buffer heap counters.
+The samples reuse existing roughly one-second readings. Brief spikes may
+be missed. Pool counters exclude allocations made outside Aurora.
+The GPU milliseconds in this line include waits and are not GPU timestamp
+measurements. This build does not establish what caused a prior slowdown.

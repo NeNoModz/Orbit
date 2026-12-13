@@ -49,6 +49,7 @@
 //! installed under the lock afterwards, its number looked for again there
 //! ([`take`]). A heap is released after the lock is let go ([`put_back`]).
 
+mod aurora_fit;
 mod aurora_pressure;
 
 use std::collections::BTreeMap;
@@ -148,17 +149,11 @@ fn take(device: &ID3D12Device, kind: Kind, len: u64) -> Option<(ID3D12Heap, usiz
     {
         let mut pools = pools();
         let pool = &mut pools[kind as usize];
-        let fullest = pool
-            .heaps
-            .iter()
-            .enumerate()
-            .filter_map(|(i, h)| {
-                let h = h.as_ref()?;
-                let (&at, &n) = h.free.iter().find(|&(_, &n)| n >= len)?;
-                Some((h.free_bytes, i, at, n))
-            })
-            .min_by_key(|&(free, ..)| free);
-        if let Some((_, i, at, n)) = fullest
+        let candidates = pool.heaps.iter().enumerate().filter_map(|(i, slot)| {
+            let h = slot.as_ref()?;
+            Some((i, h.free_bytes, &h.free))
+        });
+        if let Some((i, at, n)) = aurora_fit::choose(candidates, len)
             && let Some(h) = pool.heaps[i].as_mut()
         {
             h.free.remove(&at);
@@ -280,25 +275,27 @@ fn put_back(kind: usize, heap: usize, mut at: u64, mut len: u64) {
 /// spare per kind (`JAXE_OVERBUDGET_RECLAIM`, the card over its budget).
 /// Ported from a fork of this layer, GPL-3.0-or-later.
 pub(crate) fn trim_empty() -> (usize, u64) {
-    let mut released = Vec::new();
-    {
+    // put_back retains at most one empty heap per pool. Use the recorded
+    // slot and recheck it under the same lock as take. No allocation or
+    // scan of live heaps during a budget crossing.
+    let released: [Option<Heap>; 4] = {
         let mut pools = pools();
-        for (kind, pool) in pools.iter_mut().enumerate() {
-            for (i, slot) in pool.heaps.iter_mut().enumerate() {
-                if slot.as_ref().is_some_and(Heap::empty)
-                    && let Some(h) = slot.take()
-                {
-                    if pool.spare.is_some_and(|(s, _)| s == i) {
-                        pool.spare = None;
-                    }
-                    released.push((kind, h));
-                }
+        std::array::from_fn(|kind| {
+            let pool = &mut pools[kind];
+            let (index, _) = pool.spare?;
+            if !pool.heaps.get(index)?.as_ref()?.empty() {
+                return None;
             }
+            pool.spare = None;
+            pool.heaps[index].take()
+        })
+    };
+    let mut count = 0;
+    for (kind, heap) in released.into_iter().enumerate() {
+        if let Some(heap) = heap {
+            release(kind, heap);
+            count += 1;
         }
-    }
-    let count = released.len();
-    for (kind, h) in released {
-        release(kind, h);
     }
     (count, count as u64 * HEAP)
 }

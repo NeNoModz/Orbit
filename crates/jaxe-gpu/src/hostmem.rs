@@ -412,7 +412,7 @@ static OVER: AtomicBool = AtomicBool::new(false);
 
 /// Once a second (the frame line's): writes the account's line when it is
 /// [`due`].
-pub(crate) fn second() {
+pub(crate) fn second(window: &mut crate::aurora_memory::Window) {
     let debug = tracing::enabled!(tracing::Level::DEBUG);
     if !debug && !tracing::enabled!(tracing::Level::INFO) {
         return;
@@ -420,6 +420,7 @@ pub(crate) fn second() {
     let start = *START.get_or_init(Instant::now);
     let now = start.elapsed().as_millis() as u64;
     let groups = crate::host::host().and_then(|h| h.video_memory_groups());
+    window.record(groups);
     let over = groups.is_some_and(|[own, _]| own[1] > own[0]);
     let was_over = OVER.swap(over, Ordering::Relaxed);
     let passed = over && !was_over;
@@ -538,4 +539,13 @@ mod tests {
         assert_eq!(due(true, false, false, 1_000 + every - 1, Some(1_000)), Due::No);
         assert_eq!(due(true, true, true, 1, None), Due::Debug);
     }
+}
+
+// These counters already exist. Avoid taking allocator locks or calling
+// the driver for the five-second frame log. They exclude untracked memory.
+pub(crate) fn pool_sample_mib() -> [u64; 4] {
+    let card = Place::Card as usize;
+    let pool = |p: Pool| BYTES[p as usize][card].load(Ordering::Relaxed) >> 20;
+    let free = HEAPS[card].load(Ordering::Relaxed).saturating_sub(IN_HEAPS[card].load(Ordering::Relaxed));
+    [pool(Pool::Textures), pool(Pool::RayTracing), pool(Pool::FrameGen), free >> 20]
 }

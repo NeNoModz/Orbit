@@ -13691,6 +13691,7 @@ impl Plots {
 /// The frame rate, shown in the window's caption every second and logged
 /// every few seconds.
 struct Meter {
+    memory: crate::aurora_memory::Window,
     since: std::time::Instant,
     frames: u32,
     #[cfg(feature = "diagnostics")]
@@ -13711,6 +13712,7 @@ impl Meter {
     fn new() -> Self {
         let now = std::time::Instant::now();
         Meter {
+            memory: Default::default(),
             since: now,
             frames: 0,
             #[cfg(feature = "diagnostics")]
@@ -13888,7 +13890,7 @@ impl Meter {
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
         crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
-        crate::hostmem::second();
+        crate::hostmem::second(&mut self.memory);
         crate::heapfeed::line(frames);
         copy_line(frames);
         presents_ahead_line();
@@ -14065,10 +14067,15 @@ impl Meter {
                 du2 = crate::resource::DEPTH_UNORDERED[2].load(Ordering::Relaxed),
                 du3 = crate::resource::DEPTH_UNORDERED[3].load(Ordering::Relaxed),
             );
+            let memory = std::mem::take(&mut self.memory);
+            let [textures, rt, fg, free] = crate::hostmem::pool_sample_mib();
             tracing::info!(
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
-                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions",
+                 {dropped:.0} without a host pipeline ({making} being made), {indirect:.0} indirect executions; \
+                 {memory}; tracked MiB textures {textures} RT {rt} FG {fg} buffer slack {free}; \
+                 cumulative heap idle releases {} recreations {}",
+                crate::heaps::idle_releases(), crate::heaps::recreated(),
                 making = crate::pipeline::making(),
             );
             {
