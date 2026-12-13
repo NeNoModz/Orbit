@@ -1,0 +1,22 @@
+name: Stage verified 0.12.2 launcher patch
+on: workflow_dispatch
+permissions:
+  actions: read
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify tested archive and prepare owner download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          file=Aurora-0.12.2-Launcher-Update.zip
+          gh api "repos/$GH_REPO/actions/artifacts/16677776777/zip" > artifact.zip
+          echo "4d6a636e02475b44853121c6fe188e0d0920df5dbb5efcbd535378d854b79469  artifact.zip" | sha256sum -c -
+          unzip artifact.zip "$file"
+          unzip -tq "$file"
+          sha256sum "$file"
+          gh release create aurora-0.12.2 "$file" --draft --target fd6aba6724a343660e4a6070787af684085f7b9e --title "Aurora 0.12.2 launcher repair" --notes "Extract over 0.12 or 0.12.1 and replace the launcher files including Aurora.cmd. Open Aurora.cmd. After checking the paths, type YES if you trust the download. No change to system policy."
