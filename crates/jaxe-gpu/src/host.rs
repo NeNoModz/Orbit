@@ -5481,6 +5481,56 @@ enum Planned {
     Wait(usize, usize, usize),
 }
 
+/// The plan is final after recheck_plan. Capture just the CPU fill waits
+/// once, retaining plan iteration order within each run. No plan borrow
+/// survives into relay_wait or the deferred steps.
+#[derive(Default)]
+struct FillWaits {
+    entries: Vec<(usize, usize, usize)>,
+    next: usize,
+}
+
+impl FillWaits {
+    fn prepare<'a>(&mut self, plan: impl Iterator<Item = &'a Planned>) {
+        self.entries.clear();
+        self.next = 0;
+        self.entries.extend(plan.filter_map(|v| match v {
+            &Planned::Wait(run, a, b) => Some((run, a, b)),
+            _ => None,
+        }));
+        self.entries.sort_by_key(|&(run, _, _)| run);
+    }
+
+    /// Called exactly once for each run in submission order.
+    fn for_run(&mut self, run: usize) -> &[(usize, usize, usize)] {
+        let start = self.next;
+        while self.entries.get(self.next).is_some_and(|e| e.0 == run) {
+            self.next += 1;
+        }
+        &self.entries[start..self.next]
+    }
+}
+
+#[test]
+fn aurora_submission_fill_waits_match_plan_scans() {
+    let mut waits = FillWaits::default();
+    for count in [0, 1, 4, 65, 512, 0, 3] {
+        let plan: Vec<_> = (0..count).flat_map(|i| [
+            Planned::Wait((i * 17) % 29, i, i + 11),
+            Planned::Refresh(Vec::new()),
+            Planned::Wait(0, 1, 9),
+        ]).collect();
+        waits.prepare(plan.iter());
+        for i in 0..32 {
+            let expected: Vec<_> = plan.iter().filter_map(|v| match v {
+                &Planned::Wait(run, a, b) if run == i => Some((run, a, b)),
+                _ => None,
+            }).collect();
+            assert_eq!(waits.for_run(i), expected.as_slice());
+        }
+    }
+}
+
 thread_local! {
     /// The card copies of the submission the thread prepares, sent in a
     /// list of their own right behind the send-up of host copies' changes
@@ -10418,25 +10468,15 @@ impl Host {
         let mut noted = PreludeNotes::default();
         // Where groups of `lists` end ([`Host::send_groups`]).
         let mut ends = SubmissionIndex::<usize>::new();
-        let mut waits = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+        PLANNED.with_borrow(|plan| batch.fill_waits.prepare(plan.values()));
         for (i, list) in runs.iter().enumerate() {
             crate::submitzones::to(crate::submitzones::Place::Steps);
             // Fills of this list to be done on the CPU once the flights
             // that write their bytes have landed ([`fill_late`]): waited
             // for here, with no list's steps under way.
-            waits.clear();
-            PLANNED.with(|p| {
-                let p = p.borrow();
-                if p.is_empty() {
-                    return;
-                }
-                waits.extend(p.values().filter_map(|v| match v {
-                    &Planned::Wait(l, a, b) if l == i => Some((a, b)),
-                    _ => None,
-                }));
-            });
+            let waits = batch.fill_waits.for_run(i);
             if !waits.is_empty() {
-                let met = |line: &Line| waits.iter().any(|&(a, b)| touches(&line.written, a, b));
+                let met = |line: &Line| waits.iter().any(|&(_, a, b)| touches(&line.written, a, b));
                 if met(&line()) {
                     let waiting = std::time::Instant::now();
                     {
@@ -12922,6 +12962,8 @@ static WIDE_REFRESH: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::ato
 /// once, it is checked again only after a step that writes title memory.
 #[derive(Default)]
 struct Batch {
+    /// Scratch indexed once per submission, unaffected by refresh flushes.
+    fill_waits: FillWaits,
     refreshes: Vec<Gathered>,
     /// Where each copy (by address) is in `refreshes`: the list that makes
     /// the heap's buffers ready adds some 4,100 copies, and searching them
