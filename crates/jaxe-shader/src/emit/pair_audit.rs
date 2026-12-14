@@ -71,6 +71,66 @@ mod tests {
     use crate::native::ComputeIo;
 
     #[test]
+    fn aurora_pair_audit_accepts_synthetic_native_input_without_changing_baseline() {
+        // Load a root-table UAV, form the 64-lane index with mbcnt,
+        // and store it. Keeping the cross-lane operation live matters:
+        // an unused read can disappear before wave-size admission.
+        let words = [
+            0xbe81_0380u32,
+            (0x3d << 26) | (0x02 << 18) | (4 << 6),
+            125 << 25,
+            0xd765_0001,
+            193 | (128 << 9),
+            0xd766_0001,
+            193 | (257 << 9),
+            (0x38 << 26) | (0x1c << 18),
+            0x8001_0100,
+            0xbf81_0000,
+        ];
+        use crate::native::{ResourceType, RootParam, RootType, UsedResource};
+        let native = NativeProgram {
+            stage: HwStage::Cs,
+            wave64: true,
+            vgprs: 2,
+            layout: vec![RootParam {
+                root: RootType::Table,
+                table_offset_dwords: 0,
+                sgprs: 1,
+                base_register: 0,
+                user_data: 0,
+                slot: 0,
+            }],
+            used: vec![UsedResource {
+                kind: ResourceType::Uav,
+                root: RootType::Table,
+                table_offset_dwords: 0,
+                lower_bound: 0,
+                stride: 1,
+                dwords: 4,
+                user_data: 0,
+                slot: 0,
+            }],
+            io: StageIo::Cs(ComputeIo {
+                rsrc2: 1 << 1,
+                threads: [64, 1, 1],
+            }),
+            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        };
+        let bytes = super::super::container::build(&[]);
+        let c = Container::parse(&bytes).unwrap();
+        let p = crate::spill::build(&native).unwrap();
+        let baseline = || {
+            lower::with_forced_wave32(|| super::super::translate_built(&c, &native, &p)).unwrap()
+        };
+        let before = baseline();
+        let paired = candidate(&c, &native, &p).unwrap();
+        assert_eq!(paired.threads, 64);
+        assert!(!paired.named_fallback);
+        assert_eq!(paired.shader.stage, HwStage::Cs);
+        assert_eq!(baseline(), before);
+    }
+
+    #[test]
     fn aurora_pair_audit_rejects_partial_waves_shared_memory_and_invalid_sizes() {
         let check = |threads, rsrc2, wave64| {
             eligible(
