@@ -1281,16 +1281,28 @@ extern "system" fn barrier(this: This, count: u32, barriers: *const Barrier) -> 
         crate::cardzones::title(list, crate::cardzones::TITLE_BARRIERS);
         // SAFETY: the title passes `count` barriers.
         let barriers = unsafe { std::slice::from_raw_parts(barriers, count as usize) };
-        let mut host: Vec<Barrier> = barriers
-            .iter()
-            .filter_map(|b| host_barrier(list, b))
-            .collect();
+        let mut host = smallvec::SmallVec::<[Barrier; 8]>::new();
+        let mut previous = None;
+        let mut append = |translated: Option<Barrier>| {
+            let key = translated.map(|t| (t.kind, t.flags, t.first));
+            if crate::aurora_sync::duplicate_uav(&mut previous, key) {
+                crate::cardzones::duplicate_uav();
+            } else if let Some(t) = translated {
+                host.push(t);
+            }
+        };
+        for b in barriers {
+            // Always translate first: a transition can emit commands itself.
+            append(host_barrier(list, b));
+        }
         // Buffers have host copies, not resources the barrier can name:
         // a barrier on one waits for every shader write before it.
         if barriers.iter().any(|b| {
             b.kind != 1 && !b.first.is_null() && crate::resource::buffer_bytes(b.first).is_some()
         }) {
-            host.push(UAV_BARRIER);
+            // Preserve the global buffer dependency, including after a
+            // resource-specific UAV, an alias, or a separately handled entry.
+            append(Some(UAV_BARRIER));
             #[cfg(feature = "diagnostics")]
             crate::copystat::add(crate::copystat::C::WaitsForBuffers, 1);
         }

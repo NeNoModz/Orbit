@@ -9626,12 +9626,10 @@ impl Host {
     fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
-        // SAFETY: a plain query.
-        let done = unsafe { self.fences[of].GetCompletedValue() };
-        let floor = floor.max(done);
-        if latest <= floor {
-            return None;
-        }
+        let floor = crate::aurora_sync::pending_floor(latest, floor, || {
+            // SAFETY: query this host queue's live fence.
+            unsafe { self.fences[of].GetCompletedValue() }
+        })?;
         let line = line();
         let flights: Vec<(u64, Option<&Touch>)> = line
             .line
@@ -9855,10 +9853,17 @@ impl Host {
         else {
             return;
         };
-        self.order(GRAPHICS, shared, crate::queues::WHY_SHARED);
-        if let Some((latest, found)) = untold {
-            let waited = self.order(GRAPHICS, latest, crate::queues::WHY_UNTOLD);
-            crate::queues::untold_textures(GRAPHICS, found, waited);
+        // Both dependencies protect the same upcoming graphics submission.
+        // No command, signal or CPU wait separates them. Compute fence values
+        // increase under the submission lock (Host::signal).
+        if shared != 0 && untold.is_some() {
+            crate::cardzones::merged_request();
+        }
+        let (value, indirect) = crate::aurora_sync::graphics_dependency(shared, untold.map(|(v, _)| v));
+        let why = if indirect { crate::queues::WHY_UNTOLD } else { crate::queues::WHY_SHARED };
+        let waited = self.order(GRAPHICS, value, why);
+        if let Some((_, found)) = untold {
+            crate::queues::untold_textures(GRAPHICS, found, waited && indirect);
         }
     }
 
@@ -14094,6 +14099,7 @@ impl Meter {
             self.intervals_line();
             if let Some(line) = self.presentation.take() {
                 tracing::info!("{line}");
+                crate::cardzones::sync_line();
             }
             crate::reflex::line();
             #[cfg(feature = "diagnostics")]

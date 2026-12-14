@@ -337,3 +337,28 @@ including allocation requests made during vector growth. In an isolated
 Linux run with Rust 1.98.1 and eight distinct one-part lists, requests fell
 from 12 to 2. This excludes actual D3D12 work and ownership of host lists.
 Measure CPU preparation and frame pacing on hardware separately.
+
+## R6 • Queue dependencies and legacy barriers
+
+Graphics submissions can have shared and indirect dependencies on one
+compute fence. Host::signal advances that fence under the submission lock.
+R5 requested each dependency in sequence with no intervening work from the
+submission. R6 requests the larger value once. Host::order still checks the
+queue's previous wait and hardware completion under the existing lock.
+The independent title, setup, relay, CPU event and copy waits are unchanged.
+Flight lookup skips its driver poll if the latest published signal is
+already covered by the title's ordering floor.
+
+For legacy barriers, translate every input in order. Coalesce only adjacent
+unflagged UAV entries referring to the identical host resource, including
+two global entries. An alias, flag, transition or omitted translation
+resets the comparison. The buffer fallback passes through the same test.
+The temporary array stores eight entries inline and spills for larger
+calls. No comparison crosses a command or a barrier call boundary.
+
+The aurora_sync tests compare the dependency seen after both R5 requests
+with R6 under advancing completion, compare pending floors including the
+device removal sentinel, and check triples of translated barrier types.
+Trace GPU reports recording counts, including requests that might never
+have blocked. Compare hardware frame times in Play with identical R5
+settings and check for missing writes in motion before promoting R6.

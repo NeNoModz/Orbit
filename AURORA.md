@@ -393,3 +393,17 @@ automatically. Keep the same R4 settings, including the paired output
 switch, when comparing builds. Use normal Play on the same warmed route
 and compare frame times and lows. This change has no measured gameplay
 FPS result yet.
+
+## R6 • Queue synchronization
+
+R6 automatically combines two graphics dependencies when both refer to
+the same compute fence. It also skips consecutive duplicate UAV barriers
+within a single call. Keep all settings identical to R5 when comparing
+the two builds. Use normal Play for comparisons and check camera motion,
+reflections, water and HUD edges. If you see corruption or hangs, switch
+back to R5 and save the R6 logs.
+
+For coverage, use Tools → Trace GPU and look for `Aurora sync` in the
+latest `logs/run-*.log.err`. The counts show combined requests and
+removed barriers. A request may already have been satisfied by the GPU.
+Profiling can affect frame times.

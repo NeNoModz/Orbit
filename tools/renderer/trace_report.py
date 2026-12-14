@@ -24,6 +24,7 @@ CARD = re.compile(
 )
 ZONE = re.compile(r"(.+) (\d+\.\d+) \(\d+\.\d+, \d+\.\d+\)")
 FG = re.compile(r"XeSS frame generation: status .*?presents=(\d+) .*?with_generated=(\d+)\b")
+SYNC = re.compile(r"Aurora sync: merged requests (\d+) duplicate UAVs (\d+)\b")
 PACING = re.compile(
     r"times between presents over (\d+) frames: shortest \d+\.\d+ ms, median (\d+\.\d+), "
     r"95th percentile \d+\.\d+, 99th (\d+\.\d+), longest (\d+\.\d+); "
@@ -98,6 +99,7 @@ def report(lines, skip=0, duration=math.inf, top=6):
     fg = []
     present = defaultdict(list)
     scenes = []
+    sync = []
     queue = defaultdict(list)
     zones = defaultdict(list)
     card_reports = incomplete = 0
@@ -121,6 +123,8 @@ def report(lines, skip=0, duration=math.inf, top=6):
                 stream_missing += 1
             else:
                 streamed.append((int(m[1][5:-1]), int(m[2])))
+        elif m := SYNC.search(line):
+            sync.append(tuple(map(int, m.groups())))
         elif m := PRESENT.search(line):
             frames = int(m[1])
             if frames:
@@ -146,7 +150,7 @@ def report(lines, skip=0, duration=math.inf, top=6):
                 if match and not match[1].startswith("between lists"):
                     zones[match[1]].append((frames, float(match[2])))
 
-    if not host and not card_reports and not present and not pacing:
+    if not host and not card_reports and not present and not pacing and not sync:
         raise ValueError("No matching Aurora timing intervals. Check the .log.err file and time window.")
     out = []
     if host:
@@ -177,6 +181,9 @@ def report(lines, skip=0, duration=math.inf, top=6):
     if scenes:
         frames, paired, copied = map(sum, zip(*scenes))
         out.append(f"SDR scene draws   Paired {paired}   Copied {copied}   Traced presents {frames}")
+    if sync:
+        merged, duplicates = map(sum, zip(*sync))
+        out.append(f"Sync reports {len(sync)}   Merged requests {merged}   Duplicate UAV barriers removed {duplicates}")
     if active_seen:
         out.append("XeSS clarity activation recorded in this window")
     if not card_reports:

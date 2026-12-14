@@ -109,6 +109,29 @@ pub(crate) fn times() -> bool {
     *ON.get_or_init(|| std::env::var("JAXE_CARD_TIMES").is_ok_and(|value| !value.is_empty() && value != "0"))
 }
 
+/// CPU-side recording decisions, counted only during Trace GPU. A merged
+/// request need not have become a hardware wait, even in the original path.
+static MERGED_REQUESTS: AtomicU64 = AtomicU64::new(0);
+static DUPLICATE_UAVS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn merged_request() {
+    if times() {
+        MERGED_REQUESTS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn duplicate_uav() {
+    if times() {
+        DUPLICATE_UAVS.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn sync_line() {
+    let merged = MERGED_REQUESTS.swap(0, Ordering::Relaxed);
+    let duplicates = DUPLICATE_UAVS.swap(0, Ordering::Relaxed);
+    tracing::info!("Aurora sync: merged requests {merged} duplicate UAVs {duplicates}");
+}
+
 /// Whether lists take timestamps at all in this run.
 #[inline(always)]
 fn on() -> bool {

@@ -124,6 +124,18 @@ class AuroraTraceTests(TestCase):
         ])
         self.assertIn("Paired 11   Copied 6   Traced presents 22", text)
 
+    def test_sync_reports_distinguish_zero_from_missing(self):
+        lines = [
+            logged(0, host(30, 33.3)),
+            logged(5, "Aurora sync: merged requests 0 duplicate UAVs 0"),
+            logged(10, "Aurora sync: merged requests 1 duplicate UAVs 7"),
+            logged(15, "Aurora sync: merged requests 2 duplicate UAVs 3"),
+        ]
+        self.assertNotIn("Sync reports", report(lines, duration=5))
+        self.assertIn("Sync reports 1   Merged requests 0", report(lines, skip=5, duration=5))
+        self.assertIn("Sync reports 2   Merged requests 3   Duplicate UAV barriers removed 10",
+                      report(lines, skip=10))
+
     def test_missing_window(self):
         with self.assertRaises(ValueError):
             report([logged(0, host(30, 33.3))], skip=60)
