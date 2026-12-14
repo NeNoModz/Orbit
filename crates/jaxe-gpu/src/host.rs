@@ -12958,6 +12958,28 @@ impl HostList {
 /// title's threads.
 const WIDE_FROM: usize = 4;
 
+/// Only intermediate batches need a byte count. In particular, scanning
+/// all exact ranges cannot affect the decision for a large heap refresh.
+#[inline]
+fn wide_refresh(count: usize, bytes: impl FnOnce() -> usize) -> bool {
+    count >= WIDE_FROM && (count >= 16 || bytes() >= (256 << 10))
+}
+
+#[test]
+fn aurora_submission_wide_refresh_thresholds() {
+    for count in (0..=32).chain([4100]) {
+        for bytes in [0, (256 << 10) - 1, 256 << 10, (256 << 10) + 1, usize::MAX] {
+            let mut scanned = false;
+            let wide = wide_refresh(count, || {
+                scanned = true;
+                bytes
+            });
+            assert_eq!(wide, count >= WIDE_FROM && (bytes >= (256 << 10) || count >= 16));
+            assert_eq!(scanned, (WIDE_FROM..16).contains(&count));
+        }
+    }
+}
+
 /// Since the last frame-rate line: flushes spread
 /// over threads, their wall time (us), their jobs (a copy each), the jobs'
 /// summed time, the longest job of each flush summed, and the time the
@@ -12976,6 +12998,8 @@ static WIDE_REFRESH: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::ato
 struct Batch {
     /// Scratch indexed once per submission, unaffected by refresh flushes.
     fill_waits: FillWaits,
+    /// Byte ranges borrowed synchronously by watch::ask_ahead.
+    ahead_ranges: Vec<(usize, usize)>,
     refreshes: Vec<Gathered>,
     /// Where each copy (by address) is in `refreshes`: the list that makes
     /// the heap's buffers ready adds some 4,100 copies, and searching them
@@ -13129,24 +13153,20 @@ impl Batch {
         let ahead = self.refreshes.len() > 1;
         if ahead {
             let started = std::time::Instant::now();
-            let ranges: Vec<(usize, usize)> = self
-                .refreshes
+            self.ahead_ranges.extend(self.refreshes
                 .iter()
                 .filter(|r| r.from <= r.to && !r.shadow.unwatched())
-                .map(|r| (r.from, r.to))
-                .collect();
-            crate::watch::ask_ahead(&ranges);
+                .map(|r| (r.from, r.to)));
+            crate::watch::ask_ahead(&self.ahead_ranges);
+            self.ahead_ranges.reuse();
             PREPARING[0].fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         }
-        let total_bytes: usize = self
-            .refreshes
-            .iter()
-            .map(|r| {
+        if wide_refresh(self.refreshes.len(), || {
+            self.refreshes.iter().map(|r| {
                 r.to.saturating_sub(r.from)
                     + r.exact.iter().map(|&(a, b)| b.saturating_sub(a)).sum::<usize>()
-            })
-            .sum();
-        if self.refreshes.len() >= WIDE_FROM && (total_bytes >= (256 << 10) || self.refreshes.len() >= 16) {
+            }).sum()
+        }) {
             // Each copy on its own, several at a time: a copy's refresh
             // writes that copy and reads title memory, nothing of another's.
             // The time counted is the time it took, not the threads' sum.
