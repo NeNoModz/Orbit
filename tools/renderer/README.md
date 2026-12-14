@@ -111,3 +111,9 @@ other. Tests include partial thread groups and full 4K images. Output is
 kept in `target/clarity-test`. The debug layer is checked when available.
 It uses float RGBA textures and measures correctness only. Use the hardware
 comparison procedure for production formats, real motion, FPS and smoothness.
+
+The Edge detail reference in this test uses the current continuous
+correction with direct texture reads. Candidate 2's earlier sign decision
+has been corrected after the full-image GPU/CPU comparison exposed a
+rounding-sensitive discontinuity. Compare image quality with that build
+separately when measuring the shared-sample optimization.

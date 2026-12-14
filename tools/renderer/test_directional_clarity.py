@@ -27,8 +27,8 @@ def clarify(rgb, nearby, strength=0.65, hdr=False, directional=False):
         gx, gy = abs(left-right), abs(up-down)
         h = 0.5+0.35*(gx-gy)/(gx+gy+floor)
         edge = y - ((up+down)*0.5*(1-h)+(left+right)*0.5*h)
-        if base*edge > 0:
-            detail = edge
+        allowance = 0.7*abs(base)
+        detail = min(base+allowance, max(base-allowance, edge))
     room = max(0.0, high-y if detail > 0 else y-low)
     bound = min(room*0.45, max(y, 0)*(0.16 if hdr else 0.09))
     delta = min(bound, max(-bound, detail*(1.35 if hdr else 1)))
@@ -63,6 +63,15 @@ class DirectionalClarity(TestCase):
             self.assertEqual(clarify((y,)*3, (0, 1, y, y), directional=True), (y,)*3)
         self.assertEqual(clarify((0.9,)*3, (0.2,)*4, directional=True), (0.9,)*3)
         self.assertEqual(clarify((0.003,)*3, (0.003, 0.0031, 0.003, 0.003), directional=True), (0.003,)*3)
+
+    def test_cancelling_detail_is_continuous_across_zero(self):
+        # Horizontal and vertical curvature cancel in the base filter.
+        # Rounding the center either way must not select a full edge correction.
+        neighbors = (0.1, 0.9, 0.3, 0.5)
+        for offset in (-1e-7, 0, 1e-7):
+            center = 0.45+offset
+            out = clarify((center,)*3, neighbors, directional=True)
+            self.assertLess(abs(out[0]-center), 2e-7)
 
     def test_random_bounds_and_hue(self):
         rng = random.Random(0x7800)

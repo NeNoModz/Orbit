@@ -243,17 +243,24 @@ barrier. That barrier and shared-memory traffic may offset the saved loads
 on a particular GPU. Hardware timing is required before claiming a gain.
 Natural, Subtle and Crisp retain the direct-sampling implementation.
 
-The optimized Edge detail uses the same directional arithmetic and output
-store as candidate 2. Padding lanes in partial groups load clamped pixels
+The optimized and direct-sampling test variants use the same corrected
+arithmetic and output store. The compiled 4K comparison exposed a
+candidate-2 discontinuity where a nearly zero isotropic detail could select
+a full directional correction depending on rounding. The correction is
+now clamped to a continuous band from 0.3 to 1.7 times the isotropic detail.
+This preserves its direction and makes the change vanish as the base detail
+approaches zero. A cancelling-edge regression case exercises both signs
+of a tiny center change. This numerical fix can change Edge detail pixels
+relative to candidate 2, so visual comparisons must include that change. Padding lanes in partial groups load clamped pixels
 and reach the barrier before skipping their stores. No group reads an
 uninitialized border or corner. No motion history or persistent surface is
 added. The shader remains before the interface composite and uses the
 existing descriptor leases, upscaler inputs and synchronization.
 
-The Windows workflow compiles Natural, the original Edge detail and the
+The Windows workflow compiles Natural, the direct-sampling Edge detail and the
 shared-sample variant independently, executes them on WARP and reads back
 their full outputs. It compares both reference shaders against a CPU model
-and the optimized output against the original Edge detail. Cases cover
+and the optimized output against the direct-sampling Edge detail. Cases cover
 single pixels, one-pixel rows/columns, exact and partial groups, 67×31,
 65×33 and 3840×2160 images, with SDR, HDR, signed scene values, noise,
 flat areas, soft steps and checkerboards. Alpha must be preserved exactly.

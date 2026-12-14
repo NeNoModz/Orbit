@@ -357,7 +357,8 @@ image, FPS, frame-time and compatibility comparisons in RENDERER.md.
 
 
 The experimental Edge detail implementation also shares its neighboring
-samples within each compute group. The correction and its strength stay
-the same. The shader reads fewer source texels and uses a small amount of
+samples within each compute group. Its strength stays the same. A correction around nearly cancelling
+horizontal/vertical detail is now continuous to avoid amplifying rounding
+changes. The shader reads fewer source texels and uses a small amount of
 shared GPU memory plus a group barrier. Actual GPU cost remains hardware
 dependent. Natural retains the previous direct-sampling path for comparisons.

@@ -44,8 +44,11 @@ float3 clarify(float3 rgb, float4 nearby, float strength, bool hdr) {
                            0.5 * (nearby.x + nearby.y), horizontal);
     float baseDetail = y - dot(nearby, float4(0.25, 0.25, 0.25, 0.25));
     float edgeDetail = y - localMean;
-    // At ambiguous corners do not reverse the original correction.
-    float detail = (baseDetail * edgeDetail > 0.0) ? edgeDetail : baseDetail;
+    // Keep the directional correction continuous as the isotropic detail
+    // crosses zero. A sign branch here can amplify rounding differences
+    // into a visible correction at cancelling horizontal/vertical edges.
+    float allowance = 0.7 * abs(baseDetail);
+    float detail = clamp(edgeDetail, baseDetail - allowance, baseDetail + allowance);
 #else
     float detail = y - dot(nearby, float4(0.25, 0.25, 0.25, 0.25));
 #endif

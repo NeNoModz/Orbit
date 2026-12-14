@@ -51,7 +51,8 @@ static Pixel reference(const Pixel& rgb, const std::array<float, 4>& n, float am
         float gx = std::abs(n[0]-n[1]), gy = std::abs(n[2]-n[3]);
         float h = .5f+.35f*(gx-gy)/(gx+gy+floor);
         float edge = y-((n[2]+n[3])*.5f*(1.f-h)+(n[0]+n[1])*.5f*h);
-        if (base*edge > 0.f) detail = edge;
+        float allowance=.7f*std::abs(base);
+        detail=std::clamp(edge,base-allowance,base+allowance);
     }
     float room = std::max(0.f, detail > 0.f ? hi-y : y-lo);
     float bound = std::min(room*.45f, std::max(y,0.f)*(hdr?.16f:.09f));
@@ -228,7 +229,7 @@ int main(int argc,char** argv) {
             UINT w=size[0],h=size[1];
             // Large images cover all group boundaries with one random scene.
             // Small cases additionally cover extrema, soft edges and flat areas.
-            int patterns=w>1000?1:6;
+            int patterns=w>1000?1:7;
             for (int pattern=0;pattern<patterns;++pattern) {
                 std::vector<Pixel> input(size_t(w)*h);
                 for (UINT y=0;y<h;++y) for (UINT x=0;x<w;++x) {
@@ -240,6 +241,12 @@ int main(int argc,char** argv) {
                         if (pattern==3) p[c]=y<h/2?.32f:.63f;
                         if (pattern==4) p[c]=(x+y)%2?1.f:0.f;
                         if (pattern==5) p[c]=hdr?(random()-.25f)*.1f:random()*.003f;
+                        if (pattern==6) {
+                            p[c]=.45f;
+                            if (x%3==1 && y%3==1) p[c]+=(x+y)%2?1e-7f:-1e-7f;
+                            else if (y%3==1) p[c]=x%3==0?.1f:.9f;
+                            else if (x%3==1) p[c]=y%3==0?.3f:.5f;
+                        }
                     }
                     p[3]=random();
                 }
