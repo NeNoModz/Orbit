@@ -33,7 +33,7 @@ int main() {
             if (next()%2==0) {
                 const bool valid=first<=len && n<=len-first;
                 require(orbit_cpp_slots_take(words.data(),words.size(),len,first,n)==static_cast<uint32_t>(valid));
-                if (valid) std::fill(state.begin()+first,state.begin()+first+n,1);
+                if (valid) std::fill(state.begin()+first,state.begin()+first+n,uint8_t{1});
             } else {
                 const uint32_t end=static_cast<uint32_t>(std::min(static_cast<uint64_t>(first)+n,static_cast<uint64_t>(len)));
                 std::vector<uint32_t> expected;

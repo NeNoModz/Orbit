@@ -54,7 +54,7 @@ metadata = {
     'baseline_commit': '4df7d345e57f5bbac066f5ee9134b61dac40ee15',
     'git_commit': subprocess.check_output(['git','rev-parse','HEAD'], cwd=root, text=True).strip(),
     'rust_flags': ['--edition=2024','-Copt-level=3','-Ccodegen-units=1'],
-    'cpp_flags': ['/std:c++20','/O2','/EHsc','/MD','/W4'] if windows else ['-std=c++20','-O3','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-Werror'],
+    'cpp_flags': ['/std:c++20','/O2','/EHsc','/MD','/W4','/WX'] if windows else ['-std=c++20','-O3','-fno-exceptions','-fno-rtti','-Wall','-Wextra','-Werror'],
 }
 print(json.dumps(metadata,indent=2),flush=True)
 if windows:
