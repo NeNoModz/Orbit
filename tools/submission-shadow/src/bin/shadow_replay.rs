@@ -33,6 +33,12 @@ fn parse(text: &str) -> Result<Frame, String> {
         }
         let mut parts = line.split_whitespace();
         match parts.next() {
+            // Frame marker from the aurora_shadow hook: grouping only.
+            Some("END") => {
+                if parts.next().is_none() {
+                    return Err(format!("line {}: END needs a marker", line_number + 1));
+                }
+            }
             Some("SUB") => {
                 let queue = match parts.next() {
                     Some("gfx") => Queue::Graphics,
@@ -51,6 +57,26 @@ fn parse(text: &str) -> Result<Frame, String> {
                     let Some(spec) = token.strip_prefix("w=") else {
                         return Err(format!("line {}: unknown token {token:?}", line_number + 1));
                     };
+                    if let Some(external) = spec.strip_suffix("@ext") {
+                        // Wait on a fence outside the observed submissions
+                        // (e.g. the relay fetch): an edge with no producer.
+                        let wait_queue = match external {
+                            "gfx" => Queue::Graphics,
+                            "cmp" => Queue::Compute,
+                            other => {
+                                return Err(format!(
+                                    "line {}: bad external queue {other:?}",
+                                    line_number + 1
+                                ));
+                            }
+                        };
+                        submission.waits.push(Wait {
+                            queue: wait_queue,
+                            producer: None,
+                            debug_only: false,
+                        });
+                        continue;
+                    }
                     for edge in spec.split(',') {
                         let (queue_name, index) = edge.split_once(':').ok_or_else(|| {
                             format!("line {}: bad wait {edge:?}", line_number + 1)
@@ -176,5 +202,29 @@ BUF draw r=tex0 w=swap
         // gfx:0 has no wait but is consumed? no: cmp waits nothing, gfx:1
         // waits on cmp. gfx:0 -> gfx:1 merge is blocked by gfx:1's wait.
         assert!(report.plan.merges.is_empty());
+    }
+
+    #[test]
+    fn parses_the_aurora_shadow_hook_format() {
+        // Record lines as the aurora_shadow hook formats them, after the
+        // documented `cut` drops the `AURORA_SHADOW ` prefix.
+        let record = "\
+SUB gfx 2
+SUB cmp 1
+#covered gfx
+SUB gfx 1 w=cmp:0
+END gfx 300
+SUB cmp 2 w=gfx@ext
+";
+        let frame = parse(record).unwrap();
+        assert_eq!(frame.submissions(Queue::Graphics).len(), 2);
+        assert_eq!(frame.submissions(Queue::Compute).len(), 2);
+        // cmp:1 has a relay wait on the graphics queue with no producer.
+        let cmp = &frame.submissions(Queue::Compute)[1];
+        assert_eq!(cmp.waits.len(), 1);
+        assert_eq!(cmp.waits[0].queue, Queue::Graphics);
+        assert_eq!(cmp.waits[0].producer, None);
+        let report = ShadowReport::analyze(&frame);
+        assert!(report.violations.is_empty());
     }
 }
