@@ -120,7 +120,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.24 R8" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.24 R9" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -280,7 +280,7 @@ $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges fo
 $pairedScene=SwitchRow 'XeSS paired output' 'Draw both SDR scene textures together. Requires XeSS 2x. Restart to apply.'
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
-$preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
+$preload=SwitchRow 'Pipeline learning' 'Prepare graphics pipelines that caused stalls on earlier runs. Restart to apply.'
 $streamLimit=SwitchRow 'Streaming headroom' 'Series X only. Limit streaming to 5,632 MB on restart. May cause texture pop-in.'
 $rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tracing batches. Restart to apply.'
 $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'

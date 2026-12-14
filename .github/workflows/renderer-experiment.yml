@@ -60,7 +60,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: Aurora-renderer-experiment-${{ github.sha }}-Windows-x64
-          path: ${{ runner.temp }}/Downloaded R7
+          path: ${{ runner.temp }}/Downloaded Aurora
       - name: Verify the downloaded archive and shipped executable
         shell: powershell
-        run: ./Test-Package.ps1 -Folder "$env:RUNNER_TEMP/Downloaded R7" -ArchiveOnly
+        run: ./Test-Package.ps1 -Folder "$env:RUNNER_TEMP/Downloaded Aurora" -ArchiveOnly

@@ -457,3 +457,18 @@ The translator source revision changes its cache key. Expect shader warmup
 on the first launch; do not delete caches manually. Compare warmed runs with
 the same settings. Real game shader-corpus coverage, hardware driver behavior,
 motion quality and a performance advantage over Jaxe remain unverified.
+
+## R9 • Pipeline preloading and stall learning
+
+**Experiments → Pipeline learning** now remembers long blocking graphics
+pipeline waits as well as budget misses. After a normal exit, up to 64
+pipelines are selected using measured wait cost and repeat occurrences.
+On the next launch, learned jobs run ahead of background warming; actual
+draw/dispatch requests still come first. The option remains off by default.
+
+Keep your existing FSR/XeSS, generation and pacing settings. This update
+changes preparation of pipeline objects, not presentation timing or wait
+budgets. Ready draws do not acquire an extra timer or lock. Existing shader
+caches remain valid. See [the focused review](docs/R9-Pipeline-Preload.md)
+for limits, tests and the comparison procedure. Hardware frame-time gains
+and the largest gameplay stall source are not established yet.

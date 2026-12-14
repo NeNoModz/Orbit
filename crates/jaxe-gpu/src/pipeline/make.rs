@@ -67,6 +67,9 @@ pub(crate) struct Pending {
     dropped_once: AtomicBool,
     /// When a budgeted wait first dropped a draw with it ([`may_drop`]'s window starts there).
     dropped_since: OnceLock<Instant>,
+    /// Longest observed graphics-pipeline wait, only with pipeline learning on.
+    /// Shutdown ranks these waits without recording anything on ready draws.
+    late_wait_us: AtomicU64,
     /// The quad mask variant of this one's pipeline ([`Pending::quad_of`]),
     /// made with its graphics state.
     base: Option<Arc<Pending>>,
@@ -94,6 +97,7 @@ impl Pending {
             dropped: Mutex::new(None),
             dropped_once: AtomicBool::new(false),
             dropped_since: OnceLock::new(),
+            late_wait_us: AtomicU64::new(0),
             base: None,
         }
     }
@@ -115,6 +119,7 @@ impl Pending {
             dropped: Mutex::new(None),
             dropped_once: AtomicBool::new(false),
             dropped_since: OnceLock::new(),
+            late_wait_us: AtomicU64::new(0),
             base: Some(base.clone()),
         }
     }
@@ -162,8 +167,8 @@ impl Pending {
         // and released again, 102,687 in 43 to 47 s of the menu's hold
         // (two runs: 17 GB of blobs read). A draw asking for it
         // since makes it now; one asking later finds it released.
-        // Predicted graphics PSOs use the same workers and queue order,
-        // but materialize cached state and retain it through first use.
+        // Predicted graphics PSOs use the same workers with a priority
+        // lane below actual requests. Keep their cached state for first use.
         let predicted = !self.computes() && self.asked.load(Ordering::Relaxed) == u64::MAX
             && aurora_preload::predicted(&self.key) && !self.lasting();
         let warming = !predicted && (!self.computes() || self.lazy.load(Ordering::Relaxed))
@@ -357,6 +362,8 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
         }
     }
     if p.made.get().is_none() {
+        let learning = aurora_preload::tracking() && !p.lasting();
+        let began = learning.then(Instant::now);
         start(p, REQUESTED);
         if !p.lasting()
             && may_drop(p)
@@ -379,6 +386,9 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
             if p.made.get().is_none() && p.lasting() && p.asked.load(Ordering::Relaxed) == frame {
                 wait_lasting(p, frame);
             }
+        }
+        if let Some(began) = began {
+            aurora_preload::note_wait(p, began.elapsed());
         }
     }
     p.made.get()?.as_ref()
@@ -762,7 +772,7 @@ fn bump(p: &Arc<Pending>) {
 fn claim(p: &Pending) -> bool {
     let _queue = QUEUE.lock().unwrap_or_else(|e| e.into_inner());
     let state = p.queue_state.load(Ordering::Relaxed);
-    if state != QUEUED && state != REQUESTED {
+    if state != QUEUED && state != PREDICTED && state != REQUESTED {
         return false;
     }
     p.queue_state.store(MAKING, Ordering::Relaxed);
@@ -926,7 +936,8 @@ fn queue(p: &Arc<Pending>) {
     {
         p.lazy.store(true, Ordering::Relaxed);
     }
-    start(p, QUEUED);
+    let priority = if !p.lasting() && aurora_preload::predicted(&p.key) { PREDICTED } else { QUEUED };
+    start(p, priority);
 }
 
 /// At the title's creation of a pipeline: the one with its key, queued for
@@ -973,10 +984,12 @@ fn preload() -> bool {
 }
 
 fn listed() {
+    // A bounded history read once, before either the title or list thread
+    // queues work. Loading only on the list thread raced early creations.
+    aurora_preload::load(super::blobs::dir().map(|d| d.as_path()));
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("jaxe-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();
-        aurora_preload::load(super::blobs::dir().map(|d| d.as_path()));
         let list = super::created::list();
         let bytes = super::created::container_bytes();
         let mut stored = super::created::ListedShaders::new(&bytes);
@@ -1322,12 +1335,15 @@ fn wait_budgeted(p: &Pending, frame: u64, budget: Duration) {
 const NOT_QUEUED: u8 = 0;
 /// Listed, or created by the title, and asked for by nothing yet.
 const QUEUED: u8 = 1;
+/// Learned slow graphics pipeline, ahead of unrequested background work.
+const PREDICTED: u8 = 2;
 /// A draw or dispatch asks for it now ([`ready`]): ahead of the queued.
-const REQUESTED: u8 = 2;
-const MAKING: u8 = 3;
+const REQUESTED: u8 = 3;
+const MAKING: u8 = 4;
 
 struct Queue {
     queued: VecDeque<Arc<Pending>>,
+    predicted: VecDeque<Arc<Pending>>,
     requested: VecDeque<Arc<Pending>>,
 }
 
@@ -1335,6 +1351,7 @@ impl Queue {
     const fn new() -> Self {
         Self {
             queued: VecDeque::new(),
+            predicted: VecDeque::new(),
             requested: VecDeque::new(),
         }
     }
@@ -1349,6 +1366,8 @@ impl Queue {
         p.queue_state.store(priority, Ordering::Relaxed);
         if priority == REQUESTED {
             self.requested.push_back(p.clone());
+        } else if priority == PREDICTED {
+            self.predicted.push_back(p.clone());
         } else {
             self.queued.push_back(p.clone());
         }
@@ -1359,8 +1378,12 @@ impl Queue {
         // A requested entry can have been claimed by a title thread ([`claim`]).
         let requested = std::iter::from_fn(|| self.requested.pop_front())
             .find(|p| p.queue_state.load(Ordering::Relaxed) == REQUESTED);
-        // A queued entry can have been asked for since, and claimed.
+        // Learned entries may have been requested or claimed since.
         let p = requested.or_else(|| {
+            std::iter::from_fn(|| self.predicted.pop_front())
+                .find(|p| p.queue_state.load(Ordering::Relaxed) == PREDICTED)
+        }).or_else(|| {
+            // Background entries can have been promoted or claimed.
             std::iter::from_fn(|| self.queued.pop_front()).find(|p| p.queue_state.load(Ordering::Relaxed) == QUEUED)
         })?;
         p.queue_state.store(MAKING, Ordering::Relaxed);
@@ -1638,6 +1661,97 @@ mod tests {
 
 pub(super) fn save_aurora_history() {
     aurora_preload::save(super::blobs::dir().map(|d| d.as_path()));
+}
+
+#[cfg(test)]
+mod aurora_scheduling_tests {
+    use super::*;
+
+    fn pending(id: usize) -> Arc<Pending> {
+        let mut p = Pending::new(Vec::new(), None);
+        p.key = format!("{id:032x}");
+        Arc::new(p)
+    }
+
+    #[test]
+    fn actual_requests_precede_predictions_and_background() {
+        let mut queue = Queue::new();
+        let background = pending(1);
+        let predicted = pending(2);
+        let requested = pending(3);
+        assert_eq!(queue.push(&background, QUEUED), Some(true));
+        assert_eq!(queue.push(&predicted, PREDICTED), Some(true));
+        assert_eq!(queue.push(&requested, REQUESTED), Some(true));
+        for p in [requested, predicted, background] {
+            assert!(Arc::ptr_eq(&queue.pop().unwrap(), &p));
+            assert_eq!(p.queue_state.load(Ordering::Relaxed), MAKING);
+        }
+        assert!(queue.pop().is_none());
+    }
+
+    #[test]
+    fn promotion_is_one_job_and_cannot_demote_or_restart_claimed_work() {
+        let mut queue = Queue::new();
+        let p = pending(1);
+        assert_eq!(queue.push(&p, QUEUED), Some(true));
+        assert_eq!(queue.push(&p, PREDICTED), Some(false));
+        assert_eq!(queue.push(&p, QUEUED), None);
+        assert_eq!(queue.push(&p, REQUESTED), Some(false));
+        assert_eq!(queue.push(&p, PREDICTED), None);
+        assert!(Arc::ptr_eq(&queue.pop().unwrap(), &p));
+        assert_eq!(queue.push(&p, REQUESTED), None);
+        assert!(queue.pop().is_none());
+    }
+
+    #[test]
+    fn title_thread_can_claim_predictions_and_workers_skip_all_stale_entries() {
+        let mut queue = Queue::new();
+        let p = pending(1);
+        queue.push(&p, QUEUED);
+        queue.push(&p, PREDICTED);
+        // claim() checks under the global queue's lock, not this local queue;
+        // the state transfer is still the production path being tested.
+        assert!(claim(&p));
+        assert!(!claim(&p));
+        assert!(queue.pop().is_none());
+    }
+
+    #[test]
+    fn concurrent_promotions_do_not_duplicate_or_lose_jobs() {
+        let queue = Arc::new(Mutex::new(Queue::new()));
+        let pipelines: Arc<Vec<_>> = Arc::new((0..256).map(pending).collect());
+        std::thread::scope(|scope| {
+            for worker in 0..8 {
+                let (queue, pipelines) = (queue.clone(), pipelines.clone());
+                scope.spawn(move || {
+                    for i in 0..pipelines.len() {
+                        let p = &pipelines[(i * 17 + worker * 31) % pipelines.len()];
+                        let mut q = queue.lock().unwrap();
+                        q.push(p, QUEUED);
+                        if i % 2 == 0 { q.push(p, PREDICTED); }
+                        if i % 3 == 0 { q.push(p, REQUESTED); }
+                    }
+                });
+            }
+        });
+        let mut q = queue.lock().unwrap();
+        let mut seen = HashSet::new();
+        while let Some(p) = q.pop() { assert!(seen.insert(p.key.clone())); }
+        assert_eq!(seen.len(), pipelines.len());
+        assert!(pipelines.iter().all(|p| p.queue_state.load(Ordering::Relaxed) == MAKING));
+    }
+
+    #[test]
+    fn learning_records_long_waits_without_changing_drop_or_queue_state() {
+        let p = pending(1);
+        aurora_preload::note_wait(&p, Duration::from_micros(1_999));
+        assert_eq!(p.late_wait_us.load(Ordering::Relaxed), 0);
+        aurora_preload::note_wait(&p, Duration::from_millis(500));
+        aurora_preload::note_wait(&p, Duration::from_millis(20));
+        assert_eq!(p.late_wait_us.load(Ordering::Relaxed), 500_000);
+        assert!(!p.dropped_once.load(Ordering::Relaxed));
+        assert_eq!(p.queue_state.load(Ordering::Relaxed), NOT_QUEUED);
+    }
 }
 
 #[test]

@@ -52,10 +52,14 @@ pipeline finishes, which can cause pop-in. This is not a cap on all driver
 work. Keep the full wait for persistent one-time work. The opening list
 already learns successful compute loads that waited at least 50 ms.
 
-Next, count non-lasting draws that miss their deadline alongside total wait
-time and driver creation time. Compare cold and warm passes separately.
-Prioritize repeated late pipelines during preload before shortening waits.
-Reject a timing gain if geometry or lighting disappears.
+R9's optional Pipeline learning now records blocking graphics waits as well
+as budget misses and prioritizes up to 64 observed slow pipelines on the
+next launch. Actual requests precede learned work; learned work precedes
+background warming. See [the R9 review](docs/R9-Pipeline-Preload.md).
+Elapsed request waits include queueing and translation, not only driver
+creation. Compare cold and warm passes separately and use hardware captures
+to identify remaining stalls. Wait budgets and draw-drop policies are kept
+in place. Reject a timing gain if geometry or lighting disappears.
 
 ## Comparison sources
 
