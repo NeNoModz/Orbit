@@ -34,6 +34,7 @@ clean blocks and can skip 64 clean positions at once.
 A first FIFO worklist candidate improved small cases but regressed the
 1024-block cyclic fixture. That candidate was discarded. The retained
 implementation preserves the round ordering to coalesce back-edge updates.
+Straight-line shaders use a one-block solution without scheduling metadata.
 Its data-flow equations, register representation and final SSA construction
 stay the same. Differential tests compare every live-in and live-out bit
 against a frozen full-scan reference over 2048 seeded graphs, including
@@ -127,9 +128,17 @@ GPU and driver execution. Shared cloud scheduling can affect the numbers.
 
 | Liveness fixture | Full scan, µs | Dirty-block rounds, µs |
 |---|---:|---:|
-| 16 blocks | 0.856–0.860 | 0.682–0.695 |
-| 128 blocks | 15.859–16.996 | 11.948–13.426 |
-| 1024 blocks | 230.606–243.537 | 208.753–223.699 |
+| 1 blocks | 0.082–0.244 | 0.063–0.064 |
+| 4 blocks | 0.199–0.202 | 0.173–0.174 |
+| 16 blocks | 0.782–0.788 | 0.618–0.621 |
+| 128 blocks | 15.741–18.568 | 10.903–12.458 |
+| 1024 blocks | 250.166–275.565 | 223.707–256.191 |
+
+The small fixtures improve in these runs. The 1024-block ranges overlap,
+and one pair slightly favors the full scan. Treat its performance as
+inconclusive under the observed cloud scheduling variability. The single-
+block reference also has a large timing outlier. These are measurements
+of the analysis stage, not end-to-end shader translation or gameplay.
 
 | Descriptor search fixture | Boolean scan, µs | Bitset scan, µs |
 |---|---:|---:|

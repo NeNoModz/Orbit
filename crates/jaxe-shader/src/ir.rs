@@ -1620,6 +1620,13 @@ fn liveness(blocks: &[Block], order: &[usize]) -> (Vec<RegSet>, Vec<RegSet>) {
     }
     let mut live_in = vec![empty; blocks.len()];
     let mut live_out = vec![empty; blocks.len()];
+    // Straight-line shaders need no scheduling metadata. For a one-block
+    // self-loop the least fixed point is also uses, with uses live out.
+    if let &[b] = order {
+        live_in[b] = uses[b];
+        if !blocks[b].exit.successors().is_empty() { live_out[b] = uses[b]; }
+        return (live_in, live_out);
+    }
     // Track dirty blocks in reverse-postorder rounds. Revisit only the
     // predecessors of changed live-in sets, while preserving the original
     // sweep order so back edges coalesce instead of repeatedly circulating
@@ -2231,7 +2238,7 @@ mod aurora_liveness_tests {
     #[ignore = "release microbenchmark"]
     fn aurora_benchmark_liveness_worklist() {
         use std::{hint::black_box, time::Instant};
-        for count in [16, 128, 1024] {
+        for count in [1, 4, 16, 128, 1024] {
             let blocks = graph(count, 42, false);
             let order = reverse_postorder(&blocks);
             assert_eq!(liveness(&blocks, &order), reference(&blocks, &order));
