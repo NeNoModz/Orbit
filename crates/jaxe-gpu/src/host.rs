@@ -2936,20 +2936,23 @@ fn record_plane_pass(
 /// range's count may be `u32::MAX` (all that remain), so its end is
 /// clamped to the shape, not added past it, as in `HostTexture::stated`;
 /// an index or range outside the shape names none.
-fn twin_copy_indices(sub: [u32; 6], mips: u32, slices: u32) -> Vec<u32> {
-    let Some(count) = mips.checked_mul(slices) else {
-        return Vec::new();
+fn twin_copy_indices(sub: [u32; 6], mips: u32, slices: u32) -> impl Iterator<Item = u32> {
+    // Stream the same subresource indices directly into CopyTextureRegion.
+    // A single-index or partial-plane copy needs no temporary allocation.
+    let count = mips.checked_mul(slices);
+    let linear = match (count, sub[1], sub[0]) {
+        (Some(count), 0, u32::MAX) => 0..count,
+        (Some(count), 0, index) if index < count => index..index + 1,
+        _ => 0..0,
     };
-    if sub[1] == 0 {
-        return match sub[0] {
-            u32::MAX => (0..count).collect(),
-            index if index < count => vec![index],
-            _ => Vec::new(),
-        };
-    }
     let mip_end = sub[0].saturating_add(sub[1]).min(mips);
     let slice_end = sub[2].saturating_add(sub[3]).min(slices);
-    (sub[2]..slice_end).flat_map(|slice| (sub[0]..mip_end).map(move |mip| mip + slice * mips)).collect()
+    let slice_range = if count.is_some() && sub[1] != 0 && sub[0] < mip_end {
+        sub[2]..slice_end
+    } else {
+        0..0
+    };
+    linear.chain(slice_range.flat_map(move |slice| (sub[0]..mip_end).map(move |mip| mip + slice * mips)))
 }
 
 /// Records into `list` the copy of the subresources `sub` (a barrier's
@@ -3046,8 +3049,50 @@ fn record_twin_copy(
 }
 
 #[cfg(test)]
-mod twin_copy_indices_tests {
-    use super::twin_copy_indices;
+mod aurora_twin_copy_indices_tests {
+    use super::twin_copy_indices as iter;
+
+    fn twin_copy_indices(sub: [u32; 6], mips: u32, slices: u32) -> Vec<u32> {
+        iter(sub, mips, slices).collect()
+    }
+
+    // Frozen allocating reference from Aurora 0.24.
+    fn reference(sub: [u32; 6], mips: u32, slices: u32) -> Vec<u32> {
+        let Some(count) = mips.checked_mul(slices) else { return Vec::new() };
+        if sub[1] == 0 {
+            return match sub[0] {
+                u32::MAX => (0..count).collect(),
+                index if index < count => vec![index],
+                _ => Vec::new(),
+            };
+        }
+        let mip_end = sub[0].saturating_add(sub[1]).min(mips);
+        let slice_end = sub[2].saturating_add(sub[3]).min(slices);
+        (sub[2]..slice_end).flat_map(|slice| (sub[0]..mip_end).map(move |mip| mip + slice * mips)).collect()
+    }
+
+    #[test]
+    fn aurora_streamed_indices_match_allocating_reference() {
+        let values = [0, 1, 2, 3, 4, 8, u32::MAX];
+        for mips in 0..=4 {
+            for slices in 0..=4 {
+                for a in values {
+                    for b in values {
+                        for c in values {
+                            for d in values {
+                                let sub = [a, b, c, d, 0, 1];
+                                assert_eq!(twin_copy_indices(sub, mips, slices), reference(sub, mips, slices));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Taking a small prefix of a huge valid range must not allocate
+        // the full range or overflow the terminal index.
+        assert_eq!(iter([u32::MAX, 0, 0, 0, 0, 0], u32::MAX, 1).take(3).collect::<Vec<_>>(), [0, 1, 2]);
+        assert_eq!(iter([u32::MAX - 1, 0, 0, 0, 0, 0], u32::MAX, 1).next(), Some(u32::MAX - 1));
+    }
 
     /// What the copy named before the range was clamped, for a range whose
     /// sums do not overflow.
@@ -4390,6 +4435,60 @@ fn flagged_pieces(flags: &[(usize, u32, bool)]) -> std::collections::HashSet<(us
 /// memory and scratch chunks are held until then, and a frame's lists held
 /// all at once ran the slots out before.
 const LATE_MOST: usize = 256;
+
+// Temporary host command lists and their per-title-list boundary indices.
+// Stored only until the synchronous API calls return. Spill on large batches,
+// with no new cap on title lists or group boundaries.
+type SubmissionList<T> = smallvec::SmallVec<[T; 16]>;
+type SubmissionIndex<T> = smallvec::SmallVec<[T; 8]>;
+
+#[cfg(test)]
+mod aurora_submission_storage_tests {
+    use super::{SubmissionIndex, SubmissionList};
+
+    #[test]
+    fn aurora_submission_inline_and_spill_preserve_group_order() {
+        for runs in [0, 1, 4, 8, 9, 32, 256] {
+            let mut lists = SubmissionList::with_capacity(2 * runs);
+            let mut firsts = SubmissionIndex::with_capacity(runs);
+            let mut groups_of = SubmissionIndex::with_capacity(runs);
+            let mut ends = SubmissionIndex::new();
+            let mut control = Vec::new();
+            let mut control_ends = Vec::new();
+            for i in 0..runs {
+                firsts.push(lists.len());
+                groups_of.push(ends.len());
+                for id in 0..(i % 3 + 1) {
+                    lists.push((i, id));
+                    control.push((i, id));
+                }
+                if i % 2 == 0 {
+                    ends.push(lists.len());
+                    control_ends.push(control.len());
+                }
+            }
+            // As in send_groups, the final group is signalled by send_lists.
+            ends.retain(|end| *end < lists.len());
+            control_ends.retain(|&end| end < control.len());
+            assert_eq!(&lists[..], control.as_slice());
+            assert_eq!(&ends[..], control_ends.as_slice());
+            for (i, &first) in firsts.iter().enumerate() {
+                assert_eq!(lists[first].0, i);
+                assert_eq!(groups_of[i], (0..i).filter(|n| n % 2 == 0).count());
+            }
+            if runs <= 8 {
+                assert!(!lists.spilled());
+                assert!(!firsts.spilled());
+                assert!(!groups_of.spilled());
+                assert!(!ends.spilled());
+            } else {
+                assert!(lists.spilled());
+                assert!(firsts.spilled());
+                assert!(groups_of.spilled());
+            }
+        }
+    }
+}
 
 /// Per host copy, the ranges a submission's shaders may write, as declared
 /// (address, end).
@@ -9504,8 +9603,8 @@ impl Host {
         queue: usize,
         lists: &[Option<ID3D12CommandList>],
         ends: &[usize],
-    ) -> windows::core::Result<(Vec<u64>, u64)> {
-        let mut marks = Vec::with_capacity(ends.len());
+    ) -> windows::core::Result<(SubmissionIndex<u64>, u64)> {
+        let mut marks = SubmissionIndex::<u64>::with_capacity(ends.len());
         let mut start = 0;
         for &end in ends {
             crate::cardzones::sending(self, queue);
@@ -10146,9 +10245,11 @@ impl Host {
         let (lock, before) = ((locked - called).as_micros() as u64, (started - locked).as_micros() as u64);
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::Submissions, 1);
-        let mut lists: Vec<Option<ID3D12CommandList>> = Vec::with_capacity(2 * runs.len());
+        // Inline common submission batches; larger submissions spill
+        // automatically. Keep the exact list ordering and COM ownership.
+        let mut lists = SubmissionList::<Option<ID3D12CommandList>>::with_capacity(2 * runs.len());
         // Where each run's lists start in `lists`.
-        let mut firsts = Vec::with_capacity(runs.len());
+        let mut firsts = SubmissionIndex::<usize>::with_capacity(runs.len());
         thread_local! {
             static BATCH_SCRATCH: std::cell::RefCell<Batch> = std::cell::RefCell::new(Batch::default());
         }
@@ -10245,9 +10346,9 @@ impl Host {
         let mut noted = PreludeNotes::default();
         // Where groups of `lists` end ([`Host::send_groups`]), and per run
         // the group its list is in.
-        let mut ends: Vec<usize> = Vec::new();
-        let mut groups_of: Vec<usize> = Vec::with_capacity(runs.len());
-        let mut waits: Vec<(usize, usize)> = Vec::new();
+        let mut ends = SubmissionIndex::<usize>::new();
+        let mut groups_of = SubmissionIndex::<usize>::with_capacity(runs.len());
+        let mut waits = smallvec::SmallVec::<[(usize, usize); 4]>::new();
         for (i, list) in runs.iter().enumerate() {
             crate::submitzones::to(crate::submitzones::Place::Steps);
             // Fills of this list to be done on the CPU once the flights
@@ -10475,7 +10576,7 @@ impl Host {
                 });
                 // A group that would end with the submission's last list
                 // is the submission itself.
-                ends.retain(|&end| end < lists.len());
+                ends.retain(|end| *end < lists.len());
                 // Behind every copy the copy queue was sent so far, whichever
                 // thread queued it: the lists may read what any of them
                 // copies.

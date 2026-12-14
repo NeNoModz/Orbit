@@ -143,3 +143,47 @@ through synchronous creation. Both mesh and regular graphics paths keep
 the empty pixel-stage key component when the pixel shader is absent.
 Geometry bytecode remains a separate key component. Validate with the
 Aurora cache identity tests and the packaged shader tests in Build-Aurora.ps1.
+
+## Experimental renderer branch • first candidate
+
+Baseline: Aurora 0.24 plus the timing-report changes on main at
+`3b8246e0a7802058d1c55eb7fe40aa0275ee71fe`. The experiment is isolated
+from main and the stable release. It targets the RX 7800 XT at the same
+game settings, input resolution and output resolution as the baseline.
+
+The first candidate reduces CPU allocations while preparing D3D12
+submissions and recording depth-twin copies. Command-list storage, their
+group indices and fence marks use inline storage for small batches and
+can grow for larger batches. The depth-twin copy path streams subresource
+indices in their original order. The full-copy fast path is unchanged.
+Neither optimization changes fence values, queue dependencies, texture
+layouts, resource ownership, image filters or shader contents.
+
+### Acceptance criteria
+
+- Preserve the existing FSR and XeSS upscalers, frame generation, HDR,
+  resolution profiles, shader cache, texture streaming, memory headroom,
+  ray tracing and input/presentation behavior, where supported by the
+  baseline. Check native resolution and each supported reconstruction /
+  generation path separately.
+- Compare the baseline and candidate at identical settings on warmed caches.
+  Repeat at least three matched 90-second runs with reversed order on the
+  same route and driver. Record average native FPS, 1% low FPS, p95/p99
+  frame times, stalls, GPU zones and memory headroom. Test XeSS 2x and
+  FSR frame generation separately from native FPS.
+- Require higher repeatable native FPS without worsening frame-time tails
+  beyond run-to-run variance. Reject visible pop-in, ghosting, flicker,
+  incorrect lighting, missing HUD elements, crashes or memory regressions.
+- For the overall custom-renderer goal, also require a repeatable visual
+  improvement at matched resolution and performance settings. Compare
+  motion, fine detail, reflections, foliage and UI, including camera cuts.
+  This first allocation experiment is intended to preserve pixel output;
+  it does not yet deliver the visual improvement. Develop quality changes
+  separately so their performance and visual effect can be measured.
+- Keep experimental builds off main and out of stable releases until
+  Windows build/tests and real-hardware comparisons pass.
+
+The Windows experiment workflow runs the existing Aurora build and package
+tests, including the new index-order and inline/spill tests. It also checks
+the GPU crate with diagnostics enabled. The artifact uses a separate
+experiment name and the workflow does not create a release.
