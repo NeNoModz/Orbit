@@ -1,0 +1,276 @@
+// Execute the actual DXIL on D3D12 WARP and compare complete output images.
+// Build with the Windows SDK from Test-Clarity.ps1. No game or vendor SDK.
+#define NOMINMAX
+#include <windows.h>
+#include <d3d12.h>
+#include <d3d12sdklayers.h>
+#include <dxgi1_4.h>
+#include <wrl/client.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <string>
+#include <vector>
+using Microsoft::WRL::ComPtr;
+using Pixel = std::array<float, 4>;
+
+static void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+static void check(HRESULT hr, const char* operation) {
+    if (FAILED(hr)) {
+        char message[256];
+        std::snprintf(message, sizeof(message), "%s failed (0x%08lx)", operation, static_cast<unsigned long>(hr));
+        throw std::runtime_error(message);
+    }
+}
+static std::vector<char> bytes(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    require(file.good(), "DXIL file unavailable");
+    return std::vector<char>(std::istreambuf_iterator<char>(file), {});
+}
+static float luma(const Pixel& p) { return p[0]*0.2126f + p[1]*0.7152f + p[2]*0.0722f; }
+static float smooth(float lo, float hi, float v) {
+    float t = std::clamp((v-lo)/(hi-lo), 0.f, 1.f);
+    return t*t*(3.f-2.f*t);
+}
+static Pixel reference(const Pixel& rgb, const std::array<float, 4>& n, float amount, bool hdr, bool directional) {
+    float y = luma(rgb), lo = *std::min_element(n.begin(), n.end()), hi = *std::max_element(n.begin(), n.end());
+    float floor = hdr ? .004f : .035f;
+    float denominator = directional ? std::abs(hi)+std::abs(lo)+floor : hi+lo+floor;
+    float contrast = (hi-lo)/denominator;
+    float weight = smooth(.018f,.085f,contrast)*(1.f-.75f*smooth(.48f,.95f,contrast));
+    float base = y-(n[0]+n[1]+n[2]+n[3])*.25f, detail = base;
+    if (directional) {
+        float gx = std::abs(n[0]-n[1]), gy = std::abs(n[2]-n[3]);
+        float h = .5f+.35f*(gx-gy)/(gx+gy+floor);
+        float edge = y-((n[2]+n[3])*.5f*(1.f-h)+(n[0]+n[1])*.5f*h);
+        if (base*edge > 0.f) detail = edge;
+    }
+    float room = std::max(0.f, detail > 0.f ? hi-y : y-lo);
+    float bound = std::min(room*.45f, std::max(y,0.f)*(hdr?.16f:.09f));
+    float delta = std::clamp(detail*(hdr?1.35f:1.f), -bound, bound);
+    float gain = 1.f+amount*weight*delta/std::max(y,floor);
+    if (!hdr) gain = std::min(gain, 1.f/std::max({rgb[0],rgb[1],rgb[2],.001f}));
+    return {rgb[0]*gain, rgb[1]*gain, rgb[2]*gain, rgb[3]};
+}
+
+struct Gpu {
+    ComPtr<ID3D12Device> device;
+    ComPtr<ID3D12CommandQueue> queue;
+    ComPtr<ID3D12RootSignature> root;
+    ComPtr<ID3D12InfoQueue> info;
+    ComPtr<ID3D12Fence> fence;
+    HANDLE event = nullptr;
+    UINT64 serial = 0;
+    std::array<ComPtr<ID3D12PipelineState>, 3> pipelines;
+
+    Gpu(char** paths) {
+        ComPtr<ID3D12Debug> debug;
+        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)))) debug->EnableDebugLayer();
+        ComPtr<IDXGIFactory4> factory;
+        check(CreateDXGIFactory2(0,IID_PPV_ARGS(&factory)), "DXGI factory");
+        ComPtr<IDXGIAdapter> adapter;
+        check(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)), "WARP adapter");
+        check(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_12_0,IID_PPV_ARGS(&device)), "WARP device");
+        device.As(&info);
+        D3D12_COMMAND_QUEUE_DESC q{};
+        q.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        check(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue)), "queue");
+        check(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)), "fence");
+        D3D12_DESCRIPTOR_RANGE ranges[2]{};
+        ranges[0] = {D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,0,0,0};
+        ranges[1] = {D3D12_DESCRIPTOR_RANGE_TYPE_UAV,1,0,0,1};
+        D3D12_ROOT_PARAMETER params[2]{};
+        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+        params[0].Constants = {0,0,4};
+        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        params[1].DescriptorTable = {2,ranges};
+        D3D12_ROOT_SIGNATURE_DESC desc{};
+        desc.NumParameters = 2;
+        desc.pParameters = params;
+        ComPtr<ID3DBlob> blob, errors;
+        check(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&errors), "root serialization");
+        check(device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root)), "root signature");
+        for (int i=0;i<3;++i) {
+            auto code = bytes(paths[i]);
+            D3D12_COMPUTE_PIPELINE_STATE_DESC pso{};
+            pso.pRootSignature = root.Get();
+            pso.CS = {code.data(),code.size()};
+            check(device->CreateComputePipelineState(&pso,IID_PPV_ARGS(&pipelines[i])), "compute pipeline");
+        }
+        event = CreateEventW(nullptr,FALSE,FALSE,nullptr);
+        require(event != nullptr, "event creation failed");
+    }
+    ~Gpu() { if (event) CloseHandle(event); }
+    ComPtr<ID3D12Resource> resource(const D3D12_RESOURCE_DESC& desc, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = type;
+        ComPtr<ID3D12Resource> result;
+        check(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,state,nullptr,IID_PPV_ARGS(&result)), "resource");
+        return result;
+    }
+    ComPtr<ID3D12Resource> buffer(UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state) {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width=size; desc.Height=1; desc.DepthOrArraySize=1; desc.MipLevels=1;
+        desc.SampleDesc.Count=1; desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        return resource(desc,type,state);
+    }
+    void validate() {
+        if (!info) return;
+        for (UINT64 i=0;i<info->GetNumStoredMessagesAllowedByRetrievalFilter();++i) {
+            SIZE_T size=0;
+            check(info->GetMessage(i,nullptr,&size), "debug message size");
+            std::vector<char> data(size);
+            auto* message=reinterpret_cast<D3D12_MESSAGE*>(data.data());
+            check(info->GetMessage(i,message,&size), "debug message");
+            if (message->Severity<=D3D12_MESSAGE_SEVERITY_ERROR) throw std::runtime_error(message->pDescription);
+        }
+        info->ClearStoredMessages();
+    }
+    std::vector<Pixel> run(UINT w, UINT h, const std::vector<Pixel>& pixels, int variant, bool hdr, float amount) {
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width=w; desc.Height=h; desc.DepthOrArraySize=1; desc.MipLevels=1;
+        desc.Format=DXGI_FORMAT_R32G32B32A32_FLOAT;
+        desc.SampleDesc.Count=1;
+        auto input=resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_COPY_DEST);
+        desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        auto output=resource(desc,D3D12_HEAP_TYPE_DEFAULT,D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
+        UINT64 size=0;
+        device->GetCopyableFootprints(&desc,0,1,0,&footprint,nullptr,nullptr,&size);
+        auto upload=buffer(size,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ);
+        auto readback=buffer(size,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST);
+        void* mapped=nullptr;
+        D3D12_RANGE empty{0,0};
+        check(upload->Map(0,&empty,&mapped), "upload map");
+        for (UINT y=0;y<h;++y) std::memcpy(static_cast<char*>(mapped)+footprint.Offset+y*footprint.Footprint.RowPitch,pixels.data()+y*w,w*sizeof(Pixel));
+        upload->Unmap(0,nullptr);
+        D3D12_DESCRIPTOR_HEAP_DESC hd{};
+        hd.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        hd.NumDescriptors=2; hd.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+        ComPtr<ID3D12DescriptorHeap> views;
+        check(device->CreateDescriptorHeap(&hd,IID_PPV_ARGS(&views)), "views");
+        auto cpu=views->GetCPUDescriptorHandleForHeapStart();
+        device->CreateShaderResourceView(input.Get(),nullptr,cpu);
+        cpu.ptr+=device->GetDescriptorHandleIncrementSize(hd.Type);
+        device->CreateUnorderedAccessView(output.Get(),nullptr,nullptr,cpu);
+        ComPtr<ID3D12CommandAllocator> allocator;
+        ComPtr<ID3D12GraphicsCommandList> list;
+        check(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)), "allocator");
+        check(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list)), "command list");
+        D3D12_TEXTURE_COPY_LOCATION from{}, to{};
+        from.pResource=upload.Get(); from.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; from.PlacedFootprint=footprint;
+        to.pResource=input.Get(); to.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
+        auto transition=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after) {
+            D3D12_RESOURCE_BARRIER b{};
+            b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            b.Transition={r,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,before,after};
+            list->ResourceBarrier(1,&b);
+        };
+        transition(input.Get(),D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        ID3D12DescriptorHeap* heaps[]={views.Get()};
+        list->SetDescriptorHeaps(1,heaps);
+        list->SetComputeRootSignature(root.Get());
+        list->SetPipelineState(pipelines[variant].Get());
+        struct { UINT w,h; float amount; UINT hdr; } settings{w,h,amount,UINT(hdr)};
+        list->SetComputeRoot32BitConstants(0,4,&settings,0);
+        list->SetComputeRootDescriptorTable(1,views->GetGPUDescriptorHandleForHeapStart());
+        list->Dispatch((w+7)/8,(h+7)/8,1);
+        transition(output.Get(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,D3D12_RESOURCE_STATE_COPY_SOURCE);
+        from.pResource=output.Get(); from.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX; from.SubresourceIndex=0;
+        to.pResource=readback.Get(); to.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT; to.PlacedFootprint=footprint;
+        list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
+        check(list->Close(), "close");
+        ID3D12CommandList* lists[]={list.Get()};
+        queue->ExecuteCommandLists(1,lists);
+        check(queue->Signal(fence.Get(),++serial), "signal");
+        check(fence->SetEventOnCompletion(serial,event), "fence event");
+        require(WaitForSingleObject(event,60000)==WAIT_OBJECT_0,"WARP dispatch timed out");
+        check(device->GetDeviceRemovedReason(), "device status");
+        D3D12_RANGE read{0,static_cast<SIZE_T>(size)};
+        check(readback->Map(0,&read,&mapped), "readback map");
+        std::vector<Pixel> result(pixels.size());
+        for (UINT y=0;y<h;++y) std::memcpy(result.data()+y*w,static_cast<char*>(mapped)+footprint.Offset+y*footprint.Footprint.RowPitch,w*sizeof(Pixel));
+        readback->Unmap(0,&empty);
+        validate();
+        return result;
+    }
+};
+
+static void compare(float actual,float expected, float tolerance,const char* message) {
+    require(std::isfinite(actual) && std::isfinite(expected), "non-finite shader output");
+    if (std::abs(actual-expected)>tolerance*std::max(1.f,std::abs(expected))) {
+        std::fprintf(stderr,"%s: actual %.9g expected %.9g\n",message,actual,expected);
+        throw std::runtime_error(message);
+    }
+}
+
+int main(int argc,char** argv) {
+    try {
+        require(argc==4,"usage: test-clarity natural.dxil directional-reference.dxil directional-shared.dxil");
+        Gpu gpu(argv+1);
+        UINT seed=0x7800;
+        auto random=[&]() { seed^=seed<<13;seed^=seed>>17;seed^=seed<<5;return (seed&0xffffff)/float(0xffffff); };
+        const std::array<std::array<UINT,2>,9> sizes{{{1,1},{1,9},{9,1},{7,7},{8,8},{9,9},{67,31},{65,33},{3840,2160}}};
+        size_t checked=0;
+        float maxDifference=0.f;
+        for (auto size:sizes) for (bool hdr:{false,true}) {
+            UINT w=size[0],h=size[1];
+            // Large images cover all group boundaries with one random scene.
+            // Small cases additionally cover extrema, soft edges and flat areas.
+            int patterns=w>1000?1:6;
+            for (int pattern=0;pattern<patterns;++pattern) {
+                std::vector<Pixel> input(size_t(w)*h);
+                for (UINT y=0;y<h;++y) for (UINT x=0;x<w;++x) {
+                    auto& p=input[size_t(y)*w+x];
+                    for (int c=0;c<3;++c) {
+                        if (pattern==0) p[c]=random()*(hdr?8.f:1.f);
+                        if (pattern==1) p[c]=.45f;
+                        if (pattern==2) p[c]=x<w/2?.32f:.63f;
+                        if (pattern==3) p[c]=y<h/2?.32f:.63f;
+                        if (pattern==4) p[c]=(x+y)%2?1.f:0.f;
+                        if (pattern==5) p[c]=hdr?(random()-.25f)*.1f:random()*.003f;
+                    }
+                    p[3]=random();
+                }
+                // Exercise every production strength, including bypass.
+                float amount=w>1000?.65f:std::array<float,4>{0.f,.35f,.65f,1.f}[(pattern+w+h)%4];
+                auto natural=gpu.run(w,h,input,0,hdr,amount);
+                auto referenceGpu=gpu.run(w,h,input,1,hdr,amount);
+                auto shared=gpu.run(w,h,input,2,hdr,amount);
+                for (UINT y=0;y<h;++y) for (UINT x=0;x<w;++x) {
+                    size_t i=size_t(y)*w+x;
+                    auto at=[&](UINT px,UINT py) {return luma(input[size_t(py)*w+px]);};
+                    std::array<float,4> n{at(x?x-1:0,y),at(std::min(x+1,w-1),y),at(x,y?y-1:0),at(x,std::min(y+1,h-1))};
+                    auto expected=reference(input[i],n,amount,hdr,false);
+                    auto edge=reference(input[i],n,amount,hdr,true);
+                    for (int c=0;c<4;++c) {
+                        compare(natural[i][c],expected[c],2e-5f,"natural CPU/GPU mismatch");
+                        compare(referenceGpu[i][c],edge[c],2e-5f,"directional CPU/GPU mismatch");
+                        compare(shared[i][c],referenceGpu[i][c],2e-6f,"shared/reference shader mismatch");
+                        maxDifference=std::max(maxDifference,std::abs(shared[i][c]-referenceGpu[i][c]));
+                    }
+                    require(shared[i][3]==input[i][3],"alpha changed");
+                    checked++;
+                }
+                std::printf("PASS %ux%u %s pattern %d\n",w,h,hdr?"HDR":"SDR",pattern);
+            }
+        }
+        std::printf("PASS %zu pixels, three compiled DXIL variants, max shared/reference difference %.9g\n",checked,maxDifference);
+        std::puts("WARP correctness tests only. Hardware FPS and motion quality remain unmeasured.");
+        return 0;
+    } catch(const std::exception& e) {
+        std::fprintf(stderr,"FAIL %s\n",e.what());
+        return 1;
+    }
+}

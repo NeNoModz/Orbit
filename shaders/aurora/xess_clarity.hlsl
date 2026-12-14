@@ -62,9 +62,45 @@ float3 clarify(float3 rgb, float4 nearby, float strength, bool hdr) {
     return rgb * gain;
 }
 
+#ifdef AURORA_SHARED_SAMPLES
+// A group needs its 8x8 centers plus four eight-sample borders. Corners
+// are unused by the cross filter. Each center still keeps full RGBA in
+// registers, while the group shares only luminance (400 bytes total).
+groupshared float tile[10][10];
+#endif
+
 [numthreads(8, 8, 1)]
-void main(uint3 id : SV_DispatchThreadID) {
+void main(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID) {
     uint2 p = id.xy;
+#ifdef AURORA_SHARED_SAMPLES
+    // Every lane, including padding at the image edges, must reach the
+    // barrier. Clamp loads first and skip only the out-of-bounds stores.
+    uint2 sampleAt = min(p, extent - 1u);
+    float4 center = scene.Load(int3(sampleAt, 0));
+    uint2 t = local.xy + 1u;
+    tile[t.y][t.x] = luma(center.rgb);
+    if (local.x == 0u) {
+        uint x = max(p.x, 1u) - 1u;
+        tile[t.y][0] = luma(scene.Load(int3(x, sampleAt.y, 0)).rgb);
+    }
+    if (local.x == 7u) {
+        uint x = min(p.x + 1u, extent.x - 1u);
+        tile[t.y][9] = luma(scene.Load(int3(x, sampleAt.y, 0)).rgb);
+    }
+    if (local.y == 0u) {
+        uint y = max(p.y, 1u) - 1u;
+        tile[0][t.x] = luma(scene.Load(int3(sampleAt.x, y, 0)).rgb);
+    }
+    if (local.y == 7u) {
+        uint y = min(p.y + 1u, extent.y - 1u);
+        tile[9][t.x] = luma(scene.Load(int3(sampleAt.x, y, 0)).rgb);
+    }
+    GroupMemoryBarrierWithGroupSync();
+    if (any(p >= extent)) return;
+    float4 neighbors = float4(
+        tile[t.y][t.x - 1u], tile[t.y][t.x + 1u],
+        tile[t.y - 1u][t.x], tile[t.y + 1u][t.x]);
+#else
     if (any(p >= extent)) return;
     uint2 prev = max(p, 1u) - 1u;
     uint2 next = min(p + 1u, extent - 1u);
@@ -74,5 +110,6 @@ void main(uint3 id : SV_DispatchThreadID) {
         luma(scene.Load(int3(next.x, p.y, 0)).rgb),
         luma(scene.Load(int3(p.x, prev.y, 0)).rgb),
         luma(scene.Load(int3(p.x, next.y, 0)).rgb));
+#endif
     destination[p] = float4(clarify(center.rgb, neighbors, amount, linearHDR != 0), center.a);
 }

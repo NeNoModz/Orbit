@@ -94,3 +94,20 @@ mode when comparing. An activation line may precede a selected window.
   include barriers or adjacent unmarked work. Separate GPU queues can overlap.
   The generation counter comes from the XeSS SDK and cannot confirm delivery
   to the monitor.
+
+
+## Compiled XeSS clarity correctness test
+
+From an x64 Visual Studio developer shell with the Windows SDK installed,
+run the following from the repository root.
+
+```powershell
+powershell.exe -NoProfile -File tools/renderer/Test-Clarity.ps1
+```
+
+This compiles three shaders with production optimization flags, runs them
+on D3D12 WARP and checks the complete images against a CPU model and each
+other. Tests include partial thread groups and full 4K images. Output is
+kept in `target/clarity-test`. The debug layer is checked when available.
+It uses float RGBA textures and measures correctness only. Use the hardware
+comparison procedure for production formats, real motion, FPS and smoothness.

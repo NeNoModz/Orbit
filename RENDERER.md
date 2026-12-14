@@ -230,3 +230,38 @@ categories on matched gameplay captures:
 Do not publish or merge this candidate until the above criteria are met
 and the user approves the release. Record regressions and disable or
 revise their underlying change before testing another candidate.
+
+### Candidate 3 shares XeSS clarity neighborhood reads
+
+Edge detail now shares the four neighbor luminances within each 8×8
+compute group. A complete group loads 64 RGBA centers and 32 border
+samples instead of 320 texture samples. This reduces explicit source
+loads by 70% for a complete group. It does not measure physical memory
+traffic, because GPU texture caches can already reuse the reference loads.
+The group shares 400 bytes of luminance and adds one synchronization
+barrier. That barrier and shared-memory traffic may offset the saved loads
+on a particular GPU. Hardware timing is required before claiming a gain.
+Natural, Subtle and Crisp retain the direct-sampling implementation.
+
+The optimized Edge detail uses the same directional arithmetic and output
+store as candidate 2. Padding lanes in partial groups load clamped pixels
+and reach the barrier before skipping their stores. No group reads an
+uninitialized border or corner. No motion history or persistent surface is
+added. The shader remains before the interface composite and uses the
+existing descriptor leases, upscaler inputs and synchronization.
+
+The Windows workflow compiles Natural, the original Edge detail and the
+shared-sample variant independently, executes them on WARP and reads back
+their full outputs. It compares both reference shaders against a CPU model
+and the optimized output against the original Edge detail. Cases cover
+single pixels, one-pixel rows/columns, exact and partial groups, 67×31,
+65×33 and 3840×2160 images, with SDR, HDR, signed scene values, noise,
+flat areas, soft steps and checkerboards. Alpha must be preserved exactly.
+The float texture fixture does not exercise every production texture format
+or prove correctness of the whole game/upscaler integration.
+
+Compare candidate 2 at `c96f6469a56f7b1403ff048c767df5a33528e936`
+against this build using Edge detail, identical warmed settings, and the
+same native/gameplay measurements. Compare against Aurora 0.24 as well
+for the overall release decision. A shader-only reduction in work is
+insufficient evidence of higher game FPS or equal smoothness.

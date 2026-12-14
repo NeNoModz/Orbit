@@ -17,6 +17,12 @@ jobs:
       - name: Numerical renderer tests
         shell: powershell
         run: python -m unittest discover -s tools/renderer -p "test_*.py"
+      - name: Compare compiled clarity shaders on WARP
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          powershell.exe -NoProfile -File .\tools\renderer\Test-Clarity.ps1
       - name: Test and build x64
         shell: cmd
         run: |

@@ -354,3 +354,10 @@ Use Trace GPU to compare the **Aurora XeSS edge detail** zone against
 **Aurora XeSS clarity** at the same settings. Disable external sharpeners.
 Do not use the candidate for public release until it passes the matched
 image, FPS, frame-time and compatibility comparisons in RENDERER.md.
+
+
+The experimental Edge detail implementation also shares its neighboring
+samples within each compute group. The correction and its strength stay
+the same. The shader reads fewer source texels and uses a small amount of
+shared GPU memory plus a group barrier. Actual GPU cost remains hardware
+dependent. Natural retains the previous direct-sampling path for comparisons.
