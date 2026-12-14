@@ -26,7 +26,43 @@ def host(fps, frame, memory="DXGI unavailable"):
     )
 
 
+def pacing(typical, p99, longest, frames=150):
+    return (
+        f"times between presents over {frames} frames: shortest 16.0 ms, median {typical:.1f}, "
+        f"95th percentile {typical:.1f}, 99th {p99:.1f}, longest {longest:.1f}; "
+        "change from one to the next: median 0.3 ms, 95th percentile 2.2, largest 123.0"
+    )
+
+
 class AuroraTraceTests(TestCase):
+    def test_pacing_separates_single_hitch_from_slow_windows(self):
+        slow = pacing(100, 114, 140, 50)
+        text = report([
+            logged(0, pacing(24, 42, 2600)),   # very long single interval
+            logged(10, slow),                  # writes can arrive out of order
+            logged(5, pacing(50, 60, 90, 100)),
+            logged(20, slow),                  # missing report at 15 seconds
+            logged(25, pacing(25, 30, 34)),    # recovery
+            logged(30, slow),
+        ])
+        self.assertIn("6 reports   550 intervals", text)
+        self.assertIn("Frame 75.0   P99 87.0   Frame-to-frame change P95 2.2", text)
+        self.assertIn("2600.0 ms in report ending +0.0s", text)
+        self.assertIn("median >= 50 ms   4/6", text)
+        self.assertIn("2 consecutive reports ending from +5.0s to +10.0s", text)
+
+    def test_pacing_respects_window_and_ignores_incomplete_reports(self):
+        text = report([
+            logged(0, pacing(100, 126, 150)),
+            logged(5, pacing(30, 43, 160)),
+            logged(7, pacing(121, 124, 160, 0)),
+            logged(8, pacing(110, 111, 135)[:-12]),
+            logged(10, pacing(100, 126, 160)),
+        ], skip=5, duration=5)
+        self.assertIn("median >= 50 ms   0/1", text)
+        self.assertNotIn("slow sequence", text)
+        self.assertNotIn("Game pacing", report([logged(0, host(30, 33.3))]))
+
     def test_coverage_and_weighting(self):
         text = report([
             logged(0, "Aurora XeSS clarity active"),

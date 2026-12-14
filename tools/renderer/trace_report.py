@@ -6,6 +6,7 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from statistics import median
+from typing import NamedTuple
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)\s")
@@ -23,6 +24,49 @@ CARD = re.compile(
 )
 ZONE = re.compile(r"(.+) (\d+\.\d+) \(\d+\.\d+, \d+\.\d+\)")
 FG = re.compile(r"XeSS frame generation: status .*?presents=(\d+) .*?with_generated=(\d+)\b")
+PACING = re.compile(
+    r"times between presents over (\d+) frames: shortest \d+\.\d+ ms, median (\d+\.\d+), "
+    r"95th percentile \d+\.\d+, 99th (\d+\.\d+), longest (\d+\.\d+); "
+    r"change from one to the next: median \d+\.\d+ ms, 95th percentile (\d+\.\d+), largest \d+\.\d+"
+)
+
+
+class Pacing(NamedTuple):
+    end: float
+    frames: int
+    typical: float
+    p99: float
+    longest: float
+    change95: float
+
+
+def pacing_summary(windows):
+    # Each line summarizes about five seconds of game presents. The raw
+    # distribution is unavailable, so never pool or average percentiles.
+    ordered = sorted(windows, key=lambda w: w.end)
+    worst = max(ordered, key=lambda w: w.longest)
+    slow = streak = best = 0
+    for index, w in enumerate(ordered):
+        # Avoid joining separate slowdowns across a missing report.
+        if index and not 0 < w.end - ordered[index - 1].end <= 7.5:
+            streak = 0
+        if w.typical < 50:
+            streak = 0
+            continue
+        slow += 1
+        streak += 1
+        if streak > best:
+            best, first, last = streak, ordered[index + 1 - streak].end, w.end
+    lines = [
+        f"Game pacing   {len(ordered)} reports   {sum(w.frames for w in ordered)} intervals",
+        f"Medians across reports (ms)   Frame {median(w.typical for w in ordered):.1f}   "
+        f"P99 {median(w.p99 for w in ordered):.1f}   Frame-to-frame change P95 {median(w.change95 for w in ordered):.1f}",
+        f"Longest single interval {worst.longest:.1f} ms in report ending +{worst.end:.1f}s",
+        f"Reports with median >= 50 ms   {slow}/{len(ordered)}",
+    ]
+    if best >= 2:
+        lines.append(f"Longest slow sequence   {best} consecutive reports ending from +{first:.1f}s to +{last:.1f}s")
+    return lines
 
 
 def samples(lines, skip, duration):
@@ -47,6 +91,7 @@ def weighted(entries):
 
 def report(lines, skip=0, duration=math.inf, top=6):
     host = []
+    pacing = []
     memory = []
     streamed = []
     stream_missing = 0
@@ -66,6 +111,9 @@ def report(lines, skip=0, duration=math.inf, top=6):
                 used, budget, over, total = map(int, m.groups())
                 if budget and total:
                     memory.append((seconds, budget - used, over, total))
+        elif m := PACING.search(line):
+            if int(m[1]) >= 2:
+                pacing.append(Pacing(seconds, int(m[1]), *map(float, m.groups()[1:])))
         elif m := FG.search(line):
             fg.append(tuple(map(int, m.groups())))
         elif m := STREAM.search(line):
@@ -98,7 +146,7 @@ def report(lines, skip=0, duration=math.inf, top=6):
                 if match and not match[1].startswith("between lists"):
                     zones[match[1]].append((frames, float(match[2])))
 
-    if not host and not card_reports and not present:
+    if not host and not card_reports and not present and not pacing:
         raise ValueError("No matching Aurora timing intervals. Check the .log.err file and time window.")
     out = []
     if host:
@@ -115,6 +163,8 @@ def report(lines, skip=0, duration=math.inf, top=6):
             out.append(f"Minimum DXGI headroom {room:+d} MiB at +{when:.1f}s   Over budget {over}/{total} samples")
         else:
             out.append("DXGI headroom unavailable")
+    if pacing:
+        out.extend(pacing_summary(pacing))
     if streamed:
         used, limit = min(streamed, key=lambda s: s[1] - s[0])
         out.append(f"Tightest streaming allocator sample {used}/{limit} MiB")

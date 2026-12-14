@@ -82,6 +82,21 @@ mode when comparing. An activation line may precede a selected window.
 * Host FPS and frame duration are medians of interval averages. They exclude
   generated frames. Submission wait measures host waiting. It cannot replace
   GPU timestamps. Interval averages hide brief hitches.
+* **Game pacing** reads normal Play logs, including runs with frame generation.
+  It uses the game's own presents before generated frames. Each report covers
+  about five seconds. The three numbers are medians of the reports' median
+  frame time, p99 frame time and p95 absolute change between adjacent frame
+  times. Session-wide percentiles require a raw frame capture. Check the
+  longest single interval for isolated stalls. The slow sequence counts
+  consecutive reports whose median reached 50 ms (about 20 game FPS) or
+  worse. Gaps longer than 7.5 seconds break the sequence. The timestamps
+  mark report ends. Loading screens and pauses can also trigger these
+  indicators, so use the same warmed gameplay window in both runs.
+* To test **XeSS paired output**, keep XeSS 2x generation enabled in both
+  runs. Use Play to compare pacing. With Trace GPU, the SDR line counts
+  paired draws and draws followed by a copy. Direct copies and other modes
+  count toward traced presents only. No paired draws means this capture
+  cannot show the effect of the new path.
 * DXGI headroom uses the tightest sampled budget and usage pair in each
   interval. A positive value cannot rule out a temporary overrun. The
   streaming allocator has a different limit. Missing samples remain unknown.
