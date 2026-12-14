@@ -9,28 +9,10 @@ function Update-Ini($lines,$values){
     $result
     foreach($key in $values.Keys){"$key=$($values[$key])"}
 }
-function Measure-Capture($rows){
-    $times = @(foreach($r in $rows){
-        $v=[double]::Parse($r.MsBetweenPresents,[cultureinfo]::InvariantCulture)
-        if($v -gt 0 -and $v -lt [double]::PositiveInfinity){$v}
-    })
-    if($times.Count -lt 100){throw 'Need 100 or more valid MsBetweenPresents values.'}
-    $sorted=@($times | Sort-Object)
-    $p99=$sorted[[int][math]::Ceiling(.99*$times.Count)-1]
-    $p999=$sorted[[int][math]::Ceiling(.999*$times.Count)-1]
-    $duration=($times|Measure-Object -Sum).Sum
-    $slow=@($times|Where-Object {$_ -gt 50}).Count
-    $severe=@($times|Where-Object {$_ -gt 100}).Count
-    "{0:N1} FPS   |   p99 {1:N2} ms   |   {2} frames over 50 ms`np99.9 {3:N2} ms   |   worst {4:N2} ms   |   {5} over 100 ms   |   {6:N2} over 50 ms/min`n" -f (1000*$times.Count/$duration),$p99,$slow,$p999,$sorted[-1],$severe,($slow*60000/$duration)
-}
 if($Test){
     $a=Update-Ini @('X=1','Other=a=b','X=2') @{X='3'}
     if(($a -join ',') -ne 'Other=a=b,X=3'){throw 'INI'}
-    $m=Measure-Capture (@([pscustomobject]@{MsBetweenPresents='20'})*98+@([pscustomobject]@{MsBetweenPresents='60'})*2)
-    if($m -notmatch 'p99 60.+2 frames'){throw $m}
-    $hitch=Measure-Capture (@([pscustomobject]@{MsBetweenPresents='33.33'})*999+@([pscustomobject]@{MsBetweenPresents='160'}) )
-    if($hitch -notmatch 'worst 160.+1 over 100'){throw $hitch}
-    return $m
+    return 'INI update verified'
 }
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase,System.Windows.Forms
 # The XAML stays in the hash-checked script. No external theme code is loaded.
@@ -138,7 +120,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.24 R6" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.24 R7" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -304,10 +286,7 @@ $rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tr
 $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
-Heading $tools 'PERFORMANCE'
-$traceButton=ActionRow 'Trace a slowdown' 'Log GPU timings for one run. Profiling can lower FPS.' 'Trace GPU'
-$bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
-$compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
+Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
@@ -327,7 +306,7 @@ function Update-Picture {
     $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
     $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160','~1080p   @arrow@   3840 x 2160')[$mode.SelectedIndex]
     $render=$render.Replace('@arrow@',[string][char]0x2192)
-    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','Benchmark performance and compare captures.')[$i]
+    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.')[$i]
 }
 foreach($tab in $tabs){
     $tab.Add_Checked({
@@ -397,21 +376,6 @@ if(!$Smoke){
 }
 Update-Location
 Update-Picture
-$compare.Add_Click({
-    try{
-        $d=New-Object Windows.Forms.OpenFileDialog
-        $d.Filter='PresentMon CSV|*.csv'
-        $d.Multiselect=$true
-        if($d.ShowDialog() -ne 'OK'){return}
-        $report=foreach($path in $d.FileNames){
-            $rows=Import-Csv -LiteralPath $path
-            if(@($rows|Group-Object ProcessID,SwapChainAddress).Count -gt 1){throw 'Filter to a single process and swap chain first.'}
-            [IO.Path]::GetFileName($path)
-            Measure-Capture $rows
-        }
-        [void][Windows.Forms.MessageBox]::Show(($report -join [Environment]::NewLine),'Present intervals')
-    }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
-})
 $pick.Add_Click({
     $dialog=New-Object Windows.Forms.FolderBrowserDialog
     $dialog.ShowNewFolderButton=$false
@@ -452,11 +416,11 @@ function Save-Profile {
         [IO.File]::Replace($tmp,$ini,"$ini.bak")
     }else{[IO.File]::Move($tmp,$ini)}
 }
-function Set-Experiments($benchmark,$profileGpu=$false){
+function Set-Experiments($benchmark){
     $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp','natural')[$xeClarity.SelectedIndex]}else{'off'}
     $env:AURORA_XESS_DIRECTIONAL=if($up.SelectedItem -eq 'XeSS' -and $xeClarity.SelectedItem -eq 'Edge detail' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_XEFG_PAIRED_SCENE=if($pairedScene.IsChecked -and $fg.SelectedItem -eq 'XeSS 2x' -and !$benchmark){'1'}else{'0'}
-    $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
+    $env:AURORA_TRACE_GPU='0'
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_STREAM_LIMIT=if($streamLimit.IsChecked -and $consoleBox.SelectedItem -eq 'Series X' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_RT_REUSE=if($rtReuse.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -469,7 +433,7 @@ function Set-Experiments($benchmark,$profileGpu=$false){
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
-function Run-Jaxe($benchmark,$profileGpu=$false){
+function Run-Jaxe {
     try{
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
         if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
@@ -480,23 +444,15 @@ function Run-Jaxe($benchmark,$profileGpu=$false){
         }
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
-        if($benchmark){$arguments+=' -Benchmark'}
-        Set-Experiments $benchmark $profileGpu
+        Set-Experiments $false
         Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
         $f.Close()
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 }
-$play.Add_Click({Run-Jaxe $false})
-$traceButton.Add_Click({Run-Jaxe $false $true})
-$bench.Add_Click({Run-Jaxe $true})
+$play.Add_Click({Run-Jaxe})
 if($Smoke){
-    Set-Experiments $false $true
-    if($env:AURORA_TRACE_GPU -ne '1'){throw 'Trace GPU did not start'}
     Set-Experiments $false
-    if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling leaked into Play'}
-    Set-Experiments $true $true
-    if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling leaked into benchmark'}
-    Set-Experiments $false
+    if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling enabled in Play'}
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
     if($env:AURORA_STREAM_LIMIT -ne '0'){throw 'Streaming change must be opt-in'}
     $streamLimit.IsChecked=$true

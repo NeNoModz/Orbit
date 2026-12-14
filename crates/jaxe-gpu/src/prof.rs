@@ -9,6 +9,7 @@ static ON: AtomicBool = AtomicBool::new(false);
 
 /// Reads `JAXE_CPU_PROFILE` once (at device creation).
 pub(crate) fn init() {
+    if !cfg!(any(feature = "bench", feature = "diagnostics")) { return; }
     let on = std::env::var_os("JAXE_CPU_PROFILE").is_some_and(|v| v == "1");
     ON.store(on, Ordering::Relaxed);
     if on {
@@ -18,7 +19,7 @@ pub(crate) fn init() {
 
 #[inline(always)]
 pub(crate) fn on() -> bool {
-    ON.load(Ordering::Relaxed)
+    cfg!(any(feature = "bench", feature = "diagnostics")) && ON.load(Ordering::Relaxed)
 }
 
 /// The time stamp counter while profiling, else 0.

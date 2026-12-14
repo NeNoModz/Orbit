@@ -4,6 +4,8 @@ Set-Location -LiteralPath $PSScriptRoot
 Get-Command cargo,cl.exe | Out-Null
 Remove-Item Env:AURORA_DETAIL,Env:AURORA_PACING,Env:JAXE_UPSCALER_BIAS -ErrorAction SilentlyContinue
 $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
+New-Item -ItemType Directory -Force target | Out-Null
+& ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination target/play-launcher-check.ps1
 & .\aurora\Aurora.ps1 -Test
 cargo test --locked -p jaxe-shader --lib --features host
 if($LASTEXITCODE){throw 'Shader translator tests failed'}

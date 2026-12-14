@@ -105,8 +105,14 @@ pub(crate) const START: &str = "list start, before a draw or dispatch";
 /// Whether the card's time is summed by what ran (`JAXE_CARD_TIMES`
 /// set and not 0).
 pub(crate) fn times() -> bool {
+    if !cfg!(any(feature = "bench", feature = "diagnostics")) { return false; }
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("JAXE_CARD_TIMES").is_ok_and(|value| !value.is_empty() && value != "0"))
+}
+
+#[test]
+fn aurora_play_has_no_gpu_timing_queries() {
+    if !cfg!(any(feature = "bench", feature = "diagnostics")) { assert!(!times()); }
 }
 
 /// CPU-side recording decisions, counted only during Trace GPU. A merged

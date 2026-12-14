@@ -407,3 +407,29 @@ For coverage, use Tools → Trace GPU and look for `Aurora sync` in the
 latest `logs/run-*.log.err`. The counts show combined requests and
 removed barriers. A request may already have been satisfied by the GPU.
 Profiling can affect frame times.
+
+## R7 • Play package
+
+R7 keeps the R6 renderer, FSR/XeSS, frame generation, HDR, F9 performance
+display and F10 settings. The launcher contains Play and settings; its GPU
+trace, benchmark and capture-comparison actions are removed. The packaged
+runtime excludes the legacy launcher window and benchmark/tuning commands.
+Saved profiling switches are ignored on the Aurora Play route. Ordinary
+logs, warnings, crash diagnostics, resource lifetime checks and synchronization
+remain in place.
+
+Detailed submission-stage timing, recording CPU-profile counters and optional
+GPU zone timestamps are disabled in the ordinary release executable. Developer
+diagnostic/benchmark builds retain them. The full F9 panel reports firmware
+memory information without running the old 64 MB RAM latency benchmark.
+Hide F9 to stop its frame-history and CPU sampling. FPS-only mode skips the
+minute-long lows/stutter history and thread sampler. A system query already
+in progress when hiding can finish; the worker performs no further samples
+while hidden. The F10 HUD options remain available.
+
+Package verification runs the shipped executable's `build-info` command and
+rejects diagnostics, bench or Tracy builds. It parses the actual packaged
+launcher, checks that benchmark commands are absent, and exercises Play
+with a stand-in engine. Build and package checks do not establish a gameplay
+FPS gain or hardware smoothness result. Compare R7 with R6 using the same
+warmed route and graphics settings, with the F9 display hidden on both runs.

@@ -57,6 +57,8 @@ pub(crate) fn submitter_is(thread: u32) {
 /// The last second's figures, `None` before the first second is counted.
 /// Starts the sampling thread if it is not running (the panel shows).
 pub(crate) fn figures(shown: fn() -> bool) -> Option<Figures> {
+    // A refresh that lost visibility must not start a new sampling worker.
+    if !shown() { return None; }
     if RUNNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_ok() {
         let spawned = std::thread::Builder::new().name("jaxe-f3-threads".into()).spawn(move || run(shown));
         if spawned.is_err() {
@@ -72,6 +74,9 @@ fn run(shown: fn() -> bool) {
     loop {
         while shown() {
             let figures = sampler.sample();
+            // A query already in progress may finish after hiding. Do not
+            // publish it or perform another query for the hidden panel.
+            if !shown() { break; }
             *LAST.lock().unwrap_or_else(|e| e.into_inner()) = figures;
             std::thread::sleep(Duration::from_secs(1));
         }

@@ -14212,7 +14212,7 @@ impl Meter {
                 crate::heaps::idle_releases(), crate::heaps::recreated(), crate::heaps::card_snapshot(), crate::aurora_rt::report(),
                 making = crate::pipeline::making(),
             );
-            {
+            if cfg!(any(feature = "bench", feature = "diagnostics")) {
                 static PREV_TSC: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
                 let tsc_now = {
                     #[cfg(target_arch = "x86_64")]

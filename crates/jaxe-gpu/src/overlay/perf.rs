@@ -46,8 +46,9 @@ pub fn toggle() {
     toggles();
     // Under the sampler's lock, so that a panel being made as it is hidden
     // is not shown after.
-    let _sampler = sampler::lock();
+    let mut sampler = sampler::lock();
     if TOGGLES.fetch_add(1, Ordering::AcqRel).wrapping_add(1) % STATES == 0 {
+        *sampler = None;
         super::hide_corner();
     }
 }
@@ -64,7 +65,15 @@ fn compact() -> bool {
 
 /// The panel shows with its CPU figures (compact or full): the thread sampler runs while this holds.
 fn with_cpu() -> bool {
-    matches!(toggles() % STATES, 1 | 2) && on(CPU)
+    cpu_requested(toggles() % STATES, items())
+}
+
+fn cpu_requested(state: u32, mask: u32) -> bool {
+    matches!(state, 1 | 2) && mask & CPU != 0
+}
+
+fn history_requested(state: u32, mask: u32) -> bool {
+    matches!(state, 1 | 2) && mask & (LOWS | STUTTER) != 0
 }
 
 /// What the panel shows now: 0 hidden, 1 compact, 2 full, 3 frame rate only (the F10 menu's HUD tab).
@@ -75,7 +84,7 @@ pub fn state() -> u32 {
 /// Puts the panel in state `n` ([`state`]'s numbers), as that many presses of F9 would.
 pub fn set_state(n: u32) {
     toggles();
-    let _sampler = sampler::lock();
+    let mut sampler = sampler::lock();
     let t = TOGGLES.load(Ordering::Acquire);
     let presses = (n % STATES + STATES - t % STATES) % STATES;
     if presses == 0 {
@@ -83,6 +92,7 @@ pub fn set_state(n: u32) {
     }
     TOGGLES.fetch_add(presses, Ordering::AcqRel);
     if n % STATES == 0 {
+        *sampler = None;
         super::hide_corner();
     }
 }
@@ -299,10 +309,15 @@ mod sampler {
             if s.times.len() > GRAPH {
                 s.times.pop_front();
             }
-            s.minute.push_back(ms);
-            s.minute_ms += ms;
-            while s.minute.len() > 1 && s.minute_ms - s.minute[0] >= LOWS_OVER_MS {
-                s.minute_ms -= s.minute.pop_front().unwrap_or(0.0);
+            if super::history_requested(t % STATES, super::items()) {
+                s.minute.push_back(ms);
+                s.minute_ms += ms;
+                while s.minute.len() > 1 && s.minute_ms - s.minute[0] >= LOWS_OVER_MS {
+                    s.minute_ms -= s.minute.pop_front().unwrap_or(0.0);
+                }
+            } else {
+                s.minute.clear();
+                s.minute_ms = 0.0;
             }
         }
         s.last = now;
@@ -481,20 +496,11 @@ mod sampler {
         format!("{}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60)
     }
 
-    /// The PC's memory sticks from the firmware's SMBIOS tables ("4x DDR4 3600 MT/s"), read once, and the
-/// memory's latency once measured on a thread of its own (a pointer chase through 64 MB), None until then.
-fn memory_kind() -> (&'static str, Option<f64>) {
+    /// Firmware-reported memory information, read once. Showing the HUD
+    /// never launches a memory benchmark alongside the game.
+fn memory_kind() -> &'static str {
     static KIND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    static LATENCY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let kind = KIND.get_or_init(|| {
-        std::thread::Builder::new()
-            .name("jaxe ram latency".to_owned())
-            .spawn(|| LATENCY.store(chase_ns().to_bits(), std::sync::atomic::Ordering::Relaxed))
-            .ok();
-        smbios_sticks().unwrap_or_else(|| "RAM".to_owned())
-    });
-    let ns = f64::from_bits(LATENCY.load(std::sync::atomic::Ordering::Relaxed));
-    (kind, (ns > 0.0).then_some(ns))
+    KIND.get_or_init(|| smbios_sticks().unwrap_or_else(|| "RAM".to_owned()))
 }
 
 /// SMBIOS type 17 (memory device) records: count of populated sticks, their type and configured speed.
@@ -553,32 +559,6 @@ fn parse_sticks(table: &[u8]) -> Option<String> {
         _ => "RAM",
     };
     (count > 0).then(|| if speed > 0 { format!("{count}x {name} {speed} MT/s") } else { format!("{count}x {name}") })
-}
-
-/// Nanoseconds a load takes from main memory: one random cycle through 64 MB (past every cache), the
-/// best of three passes of a million dependent loads.
-fn chase_ns() -> f64 {
-    const N: usize = 16 << 20;
-    let mut next: Vec<u32> = (0..N as u32).collect();
-    // Sattolo's shuffle: one cycle through every slot.
-    let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-    for i in (1..N).rev() {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        next.swap(i, (seed % i as u64) as usize);
-    }
-    let mut at = 0u32;
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let t = std::time::Instant::now();
-        for _ in 0..1_000_000 {
-            at = next[at as usize];
-        }
-        best = best.min(t.elapsed().as_secs_f64() * 1e9 / 1e6);
-    }
-    std::hint::black_box(at);
-    best
 }
 
 /// The PC's physical memory: (used, total) bytes.
@@ -956,10 +936,11 @@ fn chase_ns() -> f64 {
             let mut rows = Vec::new();
             // jaxe F9 layout: names in cyan with their figures in orange, then the FPS line in pink and white.
             let host = crate::host::host();
-            let groups = host.as_ref().and_then(|h| h.video_memory_groups());
+            let groups = (on(SYSTEM) || on(VRAM) || on(VRAM_BAR) || on(POOLS))
+                .then(|| host.as_ref().and_then(|h| h.video_memory_groups())).flatten();
             let gpu_name = host.as_ref().map(|h| h.adapter_name()).unwrap_or_default();
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
-            let (used, total) = system_ram();
+            let (used, total) = if on(SYSTEM) { system_ram() } else { (0, 0) };
             let mean_ms = if n > 0 { sum / n as f32 } else { 0.0 };
             let fig = |label: &str, value: String| vec![span(0, label, Tone::Dim), right(value, Tone::Text)];
             if on(SYSTEM) {
@@ -974,12 +955,7 @@ fn chase_ns() -> f64 {
                 v
             }});
             rows.push(Row { band: Band::Plain, spans: {
-                let (sticks, latency) = memory_kind();
-                let mut v = vec![span(0, sticks.to_owned(), Tone::Heading)];
-                if let Some(ns) = latency {
-                    v.push(right(format!("{ns:.0} ns"), Tone::Text));
-                }
-                v
+                vec![span(0, memory_kind(), Tone::Heading)]
             }});
             rows.push(Row { band: Band::Plain, spans: {
                 let mut v = vec![span(0, cut(&gpu_name.replace("AMD ", "").replace("NVIDIA ", ""), 18), Tone::Heading)];
@@ -1210,6 +1186,17 @@ fn chase_ns() -> f64 {
                 rows.pop();
             }
             fit(Panel { columns: COLUMNS, rows })
+        }
+    }
+}
+
+#[test]
+fn aurora_hud_samples_only_requested_visible_figures() {
+    for state in 0..STATES {
+        for mask in [0, CPU, LOWS, STUTTER, ALL_ITEMS] {
+            let shown = state == 1 || state == 2;
+            assert_eq!(cpu_requested(state, mask), shown && mask & CPU != 0);
+            assert_eq!(history_requested(state, mask), shown && mask & (LOWS | STUTTER) != 0);
         }
     }
 }

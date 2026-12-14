@@ -601,6 +601,11 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }
     # Request just queue timestamps and presentation timing for this launch.
     if ($env:AURORA_TRACE_GPU -eq '1') { $e.JAXE_CARD_TIMES = 1 }
+    # Aurora's play-only frontend ignores saved or manually requested
+    # profiling. Crash diagnostics and the requested F9 HUD stay available.
+    if ($NoGui) {
+        foreach ($key in 'JAXE_CARD_TIMES','JAXE_PERF_LOG','JAXE_CPU_PROFILE','JAXE_STACKS') { $e.Remove($key) }
+    }
     if ($env:AURORA_XEFG_PAIRED_SCENE -eq '1' -and $fgPick -eq 'XeSS 2x' -and $e.JAXE_XESS_FG -eq '2' -and !$WithoutXess -and !$s._Bench) {
         $e.JAXE_XEFG_PAIRED_SCENE = '1'
     }
@@ -1984,11 +1989,11 @@ if ($AuroraCheck) {
         $normal=Get-Launch $hw $testProfile
         $env:AURORA_TRACE_GPU='1'
         $timed=Get-Launch $hw $testProfile
-        if ($normal.Env.JAXE_CARD_TIMES -or $timed.Env.JAXE_CARD_TIMES -ne 1 -or
+        if ($normal.Env.JAXE_CARD_TIMES -or $timed.Env.JAXE_CARD_TIMES -or
             $timed.Env.JAXE_XESS_FG -ne '2' -or $timed.Env.JAXE_UPSCALER -ne 'xess' -or
             $timed.Game.resolution -ne '3840x2160' -or $timed.Game.upscaler_mode -ne 'quality' -or
             $timed.Game.reflection_quality -ne 'high') { throw 'XeSS trace profile mismatch' }
-        if ($timed.Game.Count -ne $normal.Game.Count -or $timed.Env.Count -ne ($normal.Env.Count+1)) {
+        if ($timed.Game.Count -ne $normal.Game.Count -or $timed.Env.Count -ne $normal.Env.Count) {
             throw 'Unexpected trace overrides'
         }
         foreach ($key in $normal.Game.Keys) {
@@ -1997,7 +2002,18 @@ if ($AuroraCheck) {
         foreach ($key in $normal.Env.Keys) {
             if ($normal.Env[$key] -ne $timed.Env[$key]) { throw "Trace changed $key" }
         }
-        Write-Output 'Verified 4K Quality with XeSS 2x and unchanged game settings during GPU tracing'
+        $testProfile.DebugMode='On'
+        $testProfile.Overlay='On'
+        $testProfile.Extra='JAXE_CARD_TIMES=1;JAXE_PERF_LOG=1;JAXE_CPU_PROFILE=1;JAXE_STACKS=1'
+        $clean=Get-Launch $hw $testProfile
+        foreach ($key in 'JAXE_CARD_TIMES','JAXE_PERF_LOG','JAXE_CPU_PROFILE','JAXE_STACKS') {
+            if ($clean.Env.ContainsKey($key)) { throw "Profiling reached Play: $key" }
+        }
+        if($clean.Env.JAXE_PERF_OVERLAY -ne 1 -or $clean.Env.JAXE_D3D12_DRED -ne 1) { throw 'Lost requested HUD or crash checks' }
+        $testProfile.DebugMode='Off'
+        $testProfile.Overlay='Off'
+        $testProfile.Extra=''
+        Write-Output 'Verified Play ignores profiling requests and preserves XeSS, HUD and crash checks'
     } finally { $env:AURORA_TRACE_GPU=$savedTrace }
     $savedPair=$env:AURORA_XEFG_PAIRED_SCENE
     try {

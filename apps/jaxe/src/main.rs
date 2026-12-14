@@ -43,6 +43,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Report the capabilities compiled into this executable as JSON.
+    BuildInfo,
     /// Summarise one PE image: headers, sections, imports, TLS, build id.
     Inspect {
         file: PathBuf,
@@ -179,6 +181,11 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     jaxe_core::i18n::initialize(cli.lang.as_deref());
     match cli.command {
+        Command::BuildInfo => {
+            println!("{{\"version\":\"{}\",\"diagnostics\":{},\"bench\":{},\"tracy\":{}}}",
+                env!("CARGO_PKG_VERSION"), cfg!(feature = "diagnostics"), cfg!(feature = "bench"), jaxe_tracy::ON);
+            Ok(())
+        }
         Command::Inspect {
             file,
             imports,

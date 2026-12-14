@@ -17,9 +17,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 use jaxe_tracy::Zone;
 
-/// Always-on lock-free per-stage microsecond accumulators (read and reset
-/// once per second in `Host::frame`).
+/// Diagnostic per-stage accumulators. The play build performs no clock,
+/// thread-local or counter access for these zones.
 static PLACE_US: [AtomicU64; 26] = [const { AtomicU64::new(0) }; 26];
+
+const MEASURE: bool = cfg!(any(feature = "bench", feature = "diagnostics")) || jaxe_tracy::ON;
 
 thread_local! {
     /// Currently active profiling bucket and its start timestamp on this thread.
@@ -58,6 +60,7 @@ pub(crate) fn place_idx(place: Place) -> usize {
 }
 
 pub(crate) fn take_profile() -> [u64; 26] {
+    if !MEASURE { return [0; 26]; }
     std::array::from_fn(|i| PLACE_US[i].swap(0, Ordering::Relaxed))
 }
 
@@ -180,6 +183,7 @@ pub(crate) struct Opened {
 
 /// In `place` until the guard goes.
 pub(crate) fn enter(place: Place) -> Opened {
+    if !MEASURE { return Opened { zone: None, outer: None, prof_outer: None }; }
     let now = Instant::now();
     let prof_outer = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(place), now))));
     if let Some((outer_idx, outer_start)) = prof_outer {
@@ -195,6 +199,7 @@ pub(crate) fn enter(place: Place) -> Opened {
 
 /// `Host::submit` until the guard goes: its first stage is the lock.
 pub(crate) fn submission() -> Opened {
+    if !MEASURE { return Opened { zone: None, outer: None, prof_outer: None }; }
     let now = Instant::now();
     let prof_outer = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(Place::Lock), now))));
     if let Some((outer_idx, outer_start)) = prof_outer {
@@ -210,6 +215,7 @@ pub(crate) fn submission() -> Opened {
 
 impl Drop for Opened {
     fn drop(&mut self) {
+        if !MEASURE { return; }
         let now = Instant::now();
         let active = PROF_ACTIVE.with(|p| p.take());
         if let Some((idx, started)) = active {
@@ -232,6 +238,7 @@ impl Drop for Opened {
 
 /// The next stage of a submission (or the next part of a place).
 pub(crate) fn to(place: Place) {
+    if !MEASURE { return; }
     let now = Instant::now();
     let prev = PROF_ACTIVE.with(|p| p.replace(Some((place_idx(place), now))));
     if let Some((idx, started)) = prev {
@@ -262,4 +269,16 @@ pub(crate) fn within(kind: Kind) -> Zone {
 pub(crate) fn host<R>(f: impl FnOnce() -> R) -> R {
     let _host = within(Kind::Host);
     f()
+}
+
+#[test]
+fn aurora_play_submission_zones_are_idle() {
+    if MEASURE { return; }
+    let _outer = enter(Place::Queue);
+    let _submission = submission();
+    to(Place::Plan);
+    { let _nested = enter(Place::Wait); to(Place::Execute); }
+    assert!(PROF_ACTIVE.with(|p| p.get()).is_none());
+    assert_eq!(take_profile(), [0; 26]);
+    assert_eq!(host(|| 42), 42);
 }

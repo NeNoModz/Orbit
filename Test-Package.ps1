@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Folder)
+param([Parameter(Mandatory)][string]$Folder,[switch]$ArchiveOnly)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
@@ -19,6 +19,18 @@ foreach($line in Get-Content SHA256SUMS.txt){
 if(!(Get-ChildItem bin/shader-replace -Recurse -File)){throw 'No compiled shaders'}
 & .\bin\jaxe.exe --help
 if($LASTEXITCODE){throw 'Engine startup failed'}
+$build = & .\bin\jaxe.exe build-info | ConvertFrom-Json
+if($LASTEXITCODE -or $build.diagnostics -ne $false -or $build.bench -ne $false -or $build.tracy -ne $false){throw 'Instrumented executable in Play package'}
+$build | ConvertTo-Json -Compress | Write-Output
+$parseErrors=$null; $tokens=$null
+$runtimeAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'jaxe.ps1'),[ref]$tokens,[ref]$parseErrors)
+if($parseErrors.Count){throw 'Packaged runtime did not parse'}
+$toolFunctions=@($runtimeAst.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in 'Start-Benchmark','Invoke-Tune','Measure-RunFps'},$true))
+if($toolFunctions.Count -or @($runtimeAst.ParamBlock.Parameters | Where-Object {$_.Name.VariablePath.UserPath -in 'Benchmark','Tune'}).Count){throw 'Benchmark tools in Play package'}
+$frontend=Get-Content -Raw Aurora.ps1
+if($frontend -match 'Trace a slowdown|Run benchmark|Compare captures|Measure-Capture'){throw 'Performance tools in Play frontend'}
+Write-Output 'Verified play-only launcher and release executable capabilities'
+if($ArchiveOnly){return}
 if(Test-Path jaxe.ini){throw 'Run this only in a fresh disposable copy'}
 # Test download markings on disposable copies, never on user files.
 $case=New-Item -ItemType Directory -Path 'Launcher test & files'
@@ -94,7 +106,7 @@ try {
         if($proc.ExitCode -ne 0){throw "Play $pass failed"}
         for($retry=0; $retry -lt 100 -and !(Test-Path handoff.txt); $retry++){Start-Sleep -Milliseconds 50}
         if(!(Test-Path handoff.txt)){throw "No engine handoff on Play $pass"}
-        $expectedTiming = if($pass -eq 2){'1'}else{'off'}
+        $expectedTiming = 'off'
         if((Get-Content timing.txt -Raw) -ne $expectedTiming){throw "Timing mismatch on Play $pass"}
         $arguments=Get-Content handoff.txt
         if($arguments[0] -ne 'run' -or $arguments[1] -ne (Join-Path $fixture.FullName 'game_scarlett_master.exe') -or $arguments[2] -ne '--execute'){throw 'Wrong engine command'}

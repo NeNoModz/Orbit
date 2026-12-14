@@ -1,0 +1,41 @@
+param([Parameter(Mandatory)][string]$Source,[Parameter(Mandatory)][string]$Destination)
+$ErrorActionPreference='Stop'
+# Keep the tested profile/runtime backend, excluding the legacy window and
+# its benchmark commands. AST extents avoid matching braces inside strings.
+$text=[IO.File]::ReadAllText((Resolve-Path -LiteralPath $Source))
+function Parse-Launcher([string]$value){
+    $tokens=$null; $errors=$null
+    $tree=[System.Management.Automation.Language.Parser]::ParseInput($value,[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw "Launcher parse failed: $($errors[0].Message)"}
+    return $tree
+}
+$tree=Parse-Launcher $text
+$handoff=@($tree.FindAll({param($node) $node -is [System.Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith('if ($NoGui) { if ($Benchmark)')},$true))
+if($handoff.Count -ne 1){throw 'Expected one headless launcher handoff'}
+$outer=@($tree.EndBlock.Statements | Where-Object {$_ -is [System.Management.Automation.Language.TryStatementAst] -and $_.Extent.StartOffset -lt $handoff[0].Extent.StartOffset -and $_.Extent.EndOffset -gt $handoff[0].Extent.EndOffset})
+if($outer.Count -ne 1 -or $outer[0].Finally){throw 'Expected one launcher error boundary'}
+# Retain the enclosing error handler; all of the legacy window is inside
+# that same try block, after the terminal NoGui handoff.
+$catches=@($outer[0].CatchClauses | ForEach-Object {$_.Extent.Text}) -join "`r`n"
+$text=$text.Substring(0,$handoff[0].Extent.StartOffset)+"Start-Game `$s `$hw | Out-Null`r`nexit`r`n} $catches`r`n"
+$tree=Parse-Launcher $text
+$edits=@()
+$edits+=@{Start=$tree.ParamBlock.Extent.StartOffset;End=$tree.ParamBlock.Extent.EndOffset;Text="param([switch]`$NoGui,[switch]`$AuroraCheck)`r`n`$NoGui=`$true"}
+foreach($statement in $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.StatementAst]},$true)){
+    $remove=$false
+    if($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]){
+        $remove=$statement.Name -in 'Start-Benchmark','Invoke-Tune','Measure-RunFps'
+    }elseif($statement -is [System.Management.Automation.Language.AssignmentStatementAst]){
+        $remove=$statement.Left.Extent.Text -in '$TuneSteps','$BenchPreset'
+    }elseif($statement -is [System.Management.Automation.Language.IfStatementAst]){
+        $remove=$statement.Extent.Text.StartsWith('if ($Tune) { Invoke-Tune')
+    }
+    if($remove){$edits+=@{Start=$statement.Extent.StartOffset;End=$statement.Extent.EndOffset;Text=''}}
+}
+if($edits.Count -ne 7){throw "Unexpected Play launcher sections: $($edits.Count)"}
+foreach($edit in ($edits | Sort-Object Start -Descending)){
+    $text=$text.Remove($edit.Start,$edit.End-$edit.Start).Insert($edit.Start,$edit.Text)
+}
+$null=Parse-Launcher $text
+[IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
+Write-Output "Wrote play-only runtime $Destination ($($text.Length) characters)"
