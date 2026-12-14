@@ -1,6 +1,7 @@
 param([switch]$Build)
 $ErrorActionPreference='Stop'
-Set-Location -LiteralPath (Split-Path $PSScriptRoot -Parent)
+$repoRoot=Split-Path $PSScriptRoot -Parent
+Set-Location -LiteralPath $repoRoot
 if($Build){
     cargo build --locked -p jaxe --release --features bench
     if($LASTEXITCODE){throw 'GPU timing executable build failed'}
@@ -43,11 +44,13 @@ $sha=git rev-parse HEAD
 $wrapper=[IO.File]::ReadAllText("$out/GPU-Capture.ps1").Replace('CAPTURE_SOURCE_SHA',$sha)
 [IO.File]::WriteAllText("$out/GPU-Capture.ps1",$wrapper,[Text.UTF8Encoding]::new($true))
 Copy-Item release/GamePath.ps1 $out
+$locationBefore=(Get-Location).Path
 & "$out/GPU-Capture.ps1" -Check
 if($LASTEXITCODE){throw 'Capture package checks failed'}
+if((Get-Location).Path -ne $locationBefore){throw 'Capture check changed the caller working directory'}
 # Patch is additive: no normal executable, user settings or game files.
 Remove-Item -LiteralPath "$out/GamePath.ps1"
-Copy-Item docs/One-Click-GPU-Capture.md "$out/README.md"
+Copy-Item (Join-Path $repoRoot 'docs/One-Click-GPU-Capture.md') "$out/README.md"
 $manifest=@(Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()+'  '+$_.FullName.Substring($out.Length+1)
 })

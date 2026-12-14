@@ -1,6 +1,5 @@
 param([switch]$Check)
 $ErrorActionPreference='Stop'
-Set-Location -LiteralPath $PSScriptRoot
 $engine=Join-Path $PSScriptRoot 'bin/jaxe-gpu-capture.exe'
 foreach($file in 'bin/jaxe-gpu-capture.exe','gpu-capture-runtime.ps1','gpu-capture-launcher.ps1','GamePath.ps1'){
     if(!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $file))){throw "Missing $file. Extract the entire capture patch into your Aurora folder."}
@@ -13,6 +12,7 @@ foreach($file in 'gpu-capture-runtime.ps1','gpu-capture-launcher.ps1'){
     if($errors.Count){throw "Invalid capture script: $file"}
 }
 if($Check){Write-Output 'GPU capture scripts and executable verified';return}
+Set-Location -LiteralPath $PSScriptRoot
 if(Get-Process -Name jaxe,jaxe-gpu-capture -ErrorAction SilentlyContinue){throw 'Close the game before starting a capture.'}
 if(!(Test-Path -LiteralPath 'jaxe.ini')){throw 'Open Aurora, select your normal settings, and use Play once before capturing.'}
 Write-Host 'GPU capture: launching with your saved Aurora settings.'
