@@ -19,6 +19,19 @@ foreach($line in Get-Content SHA256SUMS.txt){
 if(!(Get-ChildItem bin/shader-replace -Recurse -File)){throw 'No compiled shaders'}
 & .\bin\jaxe.exe --help
 if($LASTEXITCODE){throw 'Engine startup failed'}
+$translateHelp=& .\bin\jaxe.exe translate --help
+if($LASTEXITCODE -or !($translateHelp -match '--paired-audit')){throw 'Offline paired-lane audit command missing'}
+$auditEmpty=Join-Path ([IO.Path]::GetTempPath()) ('aurora-pair-audit-'+[guid]::NewGuid().ToString('N'))
+try {
+    New-Item -ItemType Directory -Path $auditEmpty | Out-Null
+    $auditCsv=Join-Path $auditEmpty 'pairing.csv'
+    & .\bin\jaxe.exe translate --paired-audit $auditCsv --jobs 1 $auditEmpty
+    if($LASTEXITCODE){throw 'Empty-input paired-lane audit failed'}
+    if(!(Test-Path -LiteralPath $auditCsv) -or @(Import-Csv -LiteralPath $auditCsv).Count){throw 'Empty audit must write a header and no candidates'}
+    if((Get-Content -LiteralPath $auditCsv -First 1) -notmatch '^hash,native_instructions,.*validation,pipeline,reason$'){throw 'Audit CSV header missing'}
+} finally {
+    if(Test-Path -LiteralPath $auditEmpty){Remove-Item -LiteralPath $auditEmpty -Recurse -Force}
+}
 $build = & .\bin\jaxe.exe build-info | ConvertFrom-Json
 if($LASTEXITCODE -or $build.diagnostics -ne $false -or $build.bench -ne $false -or $build.tracy -ne $false){throw 'Instrumented executable in Play package'}
 $build | ConvertTo-Json -Compress | Write-Output

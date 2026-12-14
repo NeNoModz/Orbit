@@ -2467,10 +2467,33 @@ pub(super) fn with_quad_mask<R>(f: impl FnOnce() -> R) -> R {
 /// For the program as the console runs it (every branch on a lane mask taken by the wave,
 /// [`crate::structure::structure_wide`]); other programs are refused by the rewrite.
 pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) { LANE_PAIRS.set(self.0); }
+    }
     let was = LANE_PAIRS.replace(true);
-    let r = f();
-    LANE_PAIRS.set(was);
-    r
+    let _restore = Restore(was);
+    f()
+}
+
+#[cfg(test)]
+mod aurora_pair_scope_tests {
+    #[test]
+    fn aurora_pair_scope_restores_nested_and_unwound_state() {
+        assert!(!super::in_lane_pairs());
+        super::with_lane_pairs(|| {
+            assert!(super::in_lane_pairs());
+            super::with_lane_pairs(|| assert!(super::in_lane_pairs()));
+            assert!(super::in_lane_pairs());
+        });
+        let caught = std::panic::catch_unwind(|| super::with_lane_pairs(|| std::panic::resume_unwind(Box::new(()))));
+        assert!(caught.is_err());
+        assert!(!super::in_lane_pairs());
+        let before = super::FORCED_WAVE32.get();
+        let caught = std::panic::catch_unwind(|| super::with_forced_wave32(|| std::panic::resume_unwind(Box::new(()))));
+        assert!(caught.is_err());
+        assert_eq!(super::FORCED_WAVE32.get(), before);
+    }
 }
 
 /// Whether an instruction of this name samples with implicit derivatives, which the console
@@ -2534,10 +2557,13 @@ pub(super) fn host_runs_wave64() -> bool {
 /// lanes. What it makes declares its wave size (`WaveSize(32)`, or 64 where it still needs
 /// them), which such a host takes either way.
 pub(super) fn with_forced_wave32<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) { FORCED_WAVE32.set(self.0); }
+    }
     let was = FORCED_WAVE32.replace(true);
-    let r = f();
-    FORCED_WAVE32.set(was);
-    r
+    let _restore = Restore(was);
+    f()
 }
 
 pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {

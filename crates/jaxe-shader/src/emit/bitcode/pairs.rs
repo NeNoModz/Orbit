@@ -30,6 +30,9 @@ use std::collections::{HashMap, HashSet};
 
 use super::{Attr, Bin, Inst, Module, Op, Rmw, Term, Ty, TypeDef, V, for_each_operand, map_operands, pred, successors};
 
+#[cfg(test)]
+mod tests;
+
 type Why = &'static str;
 
 // `dx.op` codes.

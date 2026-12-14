@@ -99,6 +99,9 @@ enum Command {
         /// Print one line per program and outcome.
         #[arg(long)]
         list: bool,
+        /// Audit paired-wave64 candidates to CSV without installing them.
+        #[arg(long, value_name = "CSV")]
+        paired_audit: Option<PathBuf>,
         /// Worker threads (default: every logical core).
         #[arg(long)]
         jobs: Option<usize>,
@@ -207,6 +210,7 @@ fn main() -> Result<()> {
             validate,
             pipelines,
             list,
+            paired_audit,
             jobs,
         } => {
             // `JAXE_VIEW_LIMIT=<null slot>`: translate as on a host whose view heap is capped
@@ -214,7 +218,7 @@ fn main() -> Result<()> {
             if let Some(n) = view_limit_from_env(std::env::var("JAXE_VIEW_LIMIT").ok().as_deref()) {
                 jaxe_hle::translate_as_host(n);
             }
-            translate::run(paths, validate, pipelines, list, jobs)
+            translate::run(paths, validate, pipelines, list, paired_audit, jobs)
         }
         Command::Run {
             exe,

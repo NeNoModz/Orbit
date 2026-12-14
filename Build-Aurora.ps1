@@ -7,6 +7,8 @@ $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
 New-Item -ItemType Directory -Force target | Out-Null
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination target/play-launcher-check.ps1
 & .\aurora\Aurora.ps1 -Test
+cargo check --locked -p jaxe
+if($LASTEXITCODE){throw 'CLI and offline audit checks failed'}
 try {
     foreach($encoding in '0','1') {
         $env:AURORA_DXIL_COMPACT=$encoding

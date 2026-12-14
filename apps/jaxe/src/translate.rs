@@ -18,6 +18,8 @@ use jaxe_shader::{io, resource};
 use crate::shader::{MAX_FILE, Source, sources};
 use jaxe_hle::modules::d3d12x::shader_replace;
 
+mod pair_audit;
+
 #[derive(Default)]
 struct Tally {
     containers: usize,
@@ -87,6 +89,7 @@ struct Tally {
     /// With `--list`: one line per program and outcome.
     list: bool,
     lines: Vec<String>,
+    pair_rows: Vec<String>,
 }
 
 impl Tally {
@@ -155,6 +158,7 @@ impl Tally {
             *self.exports.entry(k).or_default() += n;
         }
         self.lines.extend(other.lines);
+        self.pair_rows.extend(other.pair_rows);
         for (reason, (n, example)) in other.failed {
             self.failed.entry(reason).or_insert((0, example)).0 += n;
         }
@@ -165,6 +169,9 @@ impl Tally {
 struct Checks {
     validator: Option<Validator>,
     host: Option<(Host, emit::HostShader)>,
+    pair_audit: bool,
+    validation_requested: bool,
+    pipelines_requested: bool,
 }
 
 pub fn run(
@@ -172,14 +179,19 @@ pub fn run(
     validate: bool,
     pipelines: bool,
     list: bool,
+    paired_audit: Option<PathBuf>,
     jobs: Option<usize>,
 ) -> Result<()> {
     let paths = crate::default_paths(paths)?;
+    let audit_pairs = paired_audit.is_some();
     // As the layer does, with our replacements (`shader_replace`).
     shader_replace::open().map_err(anyhow::Error::msg)?;
     // `JAXE_HOST_MAX_WAVE=32`: translate as for a host whose waves have
     // at most 32 lanes (as the runtime does on such a card).
-    if let Some(n) = std::env::var("JAXE_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
+    if audit_pairs {
+        jaxe_shader::emit::set_host_max_wave(32);
+        println!("paired audit 32-lane target; candidates are not installed or used for rendering");
+    } else if let Some(n) = std::env::var("JAXE_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
         jaxe_shader::emit::set_host_max_wave(n);
     }
     let dll = validate.then(Validator::default_path).flatten();
@@ -224,6 +236,9 @@ pub fn run(
                             ..Tally::default()
                         };
                         let mut checks = Checks {
+                            pair_audit: audit_pairs,
+                            validation_requested: validate,
+                            pipelines_requested: pipelines,
                             validator: validate
                                 .then(|| Validator::load(dll.as_deref()).ok())
                                 .flatten(),
@@ -240,7 +255,14 @@ pub fn run(
             });
         }
     }
-    let t = total.into_inner().unwrap_or_else(|e| e.into_inner());
+    let mut t = total.into_inner().unwrap_or_else(|e| e.into_inner());
+    if let Some(path) = paired_audit {
+        t.pair_rows.sort();
+        let mut csv = String::from(pair_audit::HEADER);
+        for row in &t.pair_rows { csv.push_str(row); csv.push('\n'); }
+        std::fs::write(&path, csv)?;
+        println!("paired audit {} wave64 compute rows written to {}", t.pair_rows.len(), path.display());
+    }
     println!(
         "containers   {} ({} duplicates skipped)",
         t.containers, t.duplicates
@@ -412,10 +434,14 @@ fn translate_program(
     let _zone = jaxe_tracy::zone!("translate program", "{:?}", p.stage);
     t.programs += 1;
     let mut emitted = false;
+    let mut pair_probe = None;
     match jaxe_shader::spill::build(p) {
         Ok(program) => {
             // Listed structure walks as host ray queries, as the layer translates them.
             let program = emit::sites::substituted(container, p, &program).unwrap_or(program);
+            if checks.pair_audit && p.stage == HwStage::Cs && p.wave64 {
+                pair_probe = Some(pair_audit::Probe::new(container, hash, p, &program, checks));
+            }
             t.translated += 1;
             t.instructions += program.blocks.iter().map(|b| b.insts.len()).sum::<usize>();
             // Per-lane descriptors are traced on the per-lane form; its
@@ -505,6 +531,7 @@ fn translate_program(
                         // the translation's; the checks below are then of it.
                         let replaced = shader_replace::stage_name(shader.stage)
                             .and_then(|stage| shader_replace::apply(hash, stage, &mut shader));
+                        if let Some(probe) = &mut pair_probe { probe.baseline(&shader, replaced.is_some()); }
                         if let Some(file) = replaced {
                             t.replaced += 1;
                             if t.list {
@@ -536,6 +563,7 @@ fn translate_program(
         });
         match replaced {
             Some((shader, file)) => {
+                if let Some(probe) = &mut pair_probe { probe.baseline(&shader, true); }
                 t.replaced += 1;
                 let label = || format!("{} {:?}", example(), p.stage);
                 if t.list {
@@ -546,6 +574,7 @@ fn translate_program(
             None => shader_replace::untranslated(hash, stage),
         }
     }
+    if let Some(probe) = pair_probe { t.pair_rows.push(probe.row()); }
     emitted
 }
 

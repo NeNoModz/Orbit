@@ -79,6 +79,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/made.rs", include_str!("emit/made.rs")),
     ("emit/mod.rs", include_str!("emit/mod.rs")),
     ("emit/own_bits.rs", include_str!("emit/own_bits.rs")),
+    ("emit/pair_audit.rs", include_str!("emit/pair_audit.rs")),
     ("emit/rect.rs", include_str!("emit/rect.rs")),
     ("emit/rayquery.rs", include_str!("emit/rayquery.rs")),
     ("emit/sampler.rs", include_str!("emit/sampler.rs")),
