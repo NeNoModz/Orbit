@@ -42,9 +42,7 @@ entries. It targets the existing translator's wave32 forms for this command
 only by default. `JAXE_HOST_MAX_WAVE=64` selects a 64-lane baseline instead;
 the only accepted explicit values for an audit are `32` and `64`. Each row's
 `baseline_target_lanes` records the target, not a measurement of executed
-hardware waves. The target is scoped to each audit worker, so concurrent
-device/PSO creation cannot override it. It does not launch the game or
-install candidates. The CSV contains
+hardware waves. It does not launch the game or install candidates. The CSV contains
 hashes, instruction counts, candidate status/refusal reasons, binding
 comparisons and DXIL sizes. It contains no shader bytecode or title binaries.
 Programs that fail before IR construction are in the normal console tally,

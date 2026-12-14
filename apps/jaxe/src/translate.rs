@@ -187,8 +187,8 @@ pub fn run(
     let audit_pairs = paired_audit.is_some();
     // As the layer does, with our replacements (`shader_replace`).
     shader_replace::open().map_err(anyhow::Error::msg)?;
-    // `JAXE_HOST_MAX_WAVE=32`: translate as for a host whose waves have
-    // at most 32 lanes (as the runtime does on such a card).
+    // Audit default: the 32-lane fallback path. An explicit 64-lane target
+    // instead compares against the native-width emitter used on AMD.
     let audit_lanes = if audit_pairs {
         match std::env::var("JAXE_HOST_MAX_WAVE").ok().as_deref().map(str::trim) {
             None | Some("32") => 32,
@@ -197,6 +197,7 @@ pub fn run(
         }
     } else { 0 };
     if audit_pairs {
+        jaxe_shader::emit::set_host_max_wave(audit_lanes);
         println!("paired audit {audit_lanes}-lane baseline target; candidates are not installed or used for rendering");
     } else if let Some(n) = std::env::var("JAXE_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
         jaxe_shader::emit::set_host_max_wave(n);
@@ -254,14 +255,9 @@ pub fn run(
                                 .then(|| Host::new().ok().map(|h| (h, host::stub_ps())))
                                 .flatten(),
                         };
-                        let mut run = || {
-                            while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                                translate(job, entry.path(), &seen, &mut t, &mut checks);
-                            }
-                        };
-                        if audit_pairs {
-                            emit::pair_audit::with_baseline_wave(audit_lanes, run);
-                        } else { run(); }
+                        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                            translate(job, entry.path(), &seen, &mut t, &mut checks);
+                        }
                         lock(&total).merge(t);
                     });
                 }
