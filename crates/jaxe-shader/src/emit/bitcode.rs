@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod opt;
+pub(super) mod orbit_gather3;
 mod pairs;
 mod encoding;
 #[cfg(test)]

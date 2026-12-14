@@ -553,6 +553,11 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
+    if super::bitcode::orbit_gather3::enabled(h) {
+        // Only Gather_Classified_3's on/off translations require separate cache entries.
+        f.u64(10);
+        any = true;
+    }
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
 }
 
