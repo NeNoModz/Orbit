@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   windows:
-    if: ${{ !contains(github.event.head_commit.message, '[capture-only]') }}
+    if: ${{ !contains(github.event.head_commit.message, '[capture-only]') && !contains(github.event.head_commit.message, '[capture-scan]') }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -61,6 +61,32 @@ jobs:
           path: target/GPU-Capture/
           if-no-files-found: error
           retention-days: 14
+  capture-scan:
+    if: ${{ contains(github.event.head_commit.message, '[capture-scan]') }}
+    runs-on: windows-2022
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aurora-GPU-Capture-a3e18086e15c7dff98f2f2ae344402b1a270b628-Windows-x64
+          run-id: 49311761280
+          github-token: ${{ github.token }}
+          path: target/capture-scan-input
+      - name: Scan exact capture files without executing them
+        shell: powershell
+        run: ./aurora/Scan-GpuCapture.ps1 -Folder target/capture-scan-input -Report target/capture-scan-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: GPU-Capture-Defender-Report
+          path: target/capture-scan-report.json
+          if-no-files-found: warn
   capture-only:
     if: ${{ contains(github.event.head_commit.message, '[capture-only]') }}
     runs-on: windows-2022
