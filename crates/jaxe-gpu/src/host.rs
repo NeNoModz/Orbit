@@ -4462,9 +4462,46 @@ const LATE_MOST: usize = 256;
 pub(crate) type SubmissionList<T> = smallvec::SmallVec<[T; 16]>;
 type SubmissionIndex<T> = smallvec::SmallVec<[T; 8]>;
 
+/// An end belongs to the group it closes. Trailing ends without more
+/// commands are folded into the final fence by send_groups' caller.
+#[inline]
+fn write_mark(marks: &[u64], last: u64, group: &mut usize, ends: bool) -> u64 {
+    let mark = marks.get(*group).copied().unwrap_or(last);
+    *group += usize::from(ends);
+    mark
+}
+
 #[cfg(test)]
 mod aurora_submission_storage_tests {
-    use super::{SubmissionIndex, SubmissionList};
+    use super::{SubmissionIndex, SubmissionList, write_mark};
+
+    #[test]
+    fn aurora_submission_marks_match_saved_group_indices() {
+        for ends in 0u32..64 {
+            for emitted in 0u32..64 {
+                for tail in 0..=1 {
+                    let mut boundaries = Vec::new();
+                    let mut saved = Vec::new();
+                    let mut commands = 0;
+                    for i in 0..6 {
+                        saved.push(boundaries.len());
+                        commands += usize::from(emitted & (1 << i) != 0);
+                        if ends & (1 << i) != 0 {
+                            boundaries.push(commands);
+                        }
+                    }
+                    boundaries.retain(|&end| end < commands + tail);
+                    let marks: Vec<_> = (0..boundaries.len() as u64).map(|i| 20 + i).collect();
+                    let last = 20 + marks.len() as u64;
+                    let mut group = 0;
+                    for (i, index) in saved.into_iter().enumerate() {
+                        let expected = marks.get(index).copied().unwrap_or(last);
+                        assert_eq!(write_mark(&marks, last, &mut group, ends & (1 << i) != 0), expected);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn aurora_submission_inline_and_spill_preserve_group_order() {
@@ -10379,10 +10416,8 @@ impl Host {
         });
         crate::vmcalls::set(crate::vmcalls::Phase::Refresh);
         let mut noted = PreludeNotes::default();
-        // Where groups of `lists` end ([`Host::send_groups`]), and per run
-        // the group its list is in.
+        // Where groups of `lists` end ([`Host::send_groups`]).
         let mut ends = SubmissionIndex::<usize>::new();
-        let mut groups_of = SubmissionIndex::<usize>::with_capacity(runs.len());
         let mut waits = smallvec::SmallVec::<[(usize, usize); 4]>::new();
         for (i, list) in runs.iter().enumerate() {
             crate::submitzones::to(crate::submitzones::Place::Steps);
@@ -10452,7 +10487,6 @@ impl Host {
             // A list that ends at a bottom-of-pipe value write a queue may
             // wait for ends a group: the fence is signalled behind it, and
             // the write counts from there, not from the end of the flight.
-            groups_of.push(ends.len());
             if late && list.ends_at_write() {
                 ends.push(lists.len());
             }
@@ -10630,19 +10664,21 @@ impl Host {
             let back = declared_writes(runs);
             let closed = closed_ranges(runs);
             let mut backs: Vec<(usize, usize)> = Vec::new();
+            let mut writes = Vec::new();
+            let mut group = 0;
+            // These closed lists cannot reset until landing. The same
+            // end flags that built ends let us recover group indices while
+            // collecting both outputs with one deferred lock per run.
             for l in runs {
-                for &(_, at, [row, rows, pitch]) in &l.deferred().backs {
+                let deferred = l.deferred();
+                for &(_, at, [row, rows, pitch]) in &deferred.backs {
                     if row > 0 && rows > 0 {
                         let span = rows.saturating_sub(1).saturating_mul(pitch).saturating_add(row);
                         backs.push((at, at.saturating_add(span)));
                     }
                 }
-            }
-            // Each write counts from the signal behind its list's group.
-            let mut writes = Vec::new();
-            for (l, &group) in runs.iter().zip(&groups_of) {
-                let mark = marks.get(group).copied().unwrap_or(fence);
-                writes.extend(l.deferred().writes.iter().map(|&(at, what, bytes)| (at, what, bytes, mark)));
+                let mark = write_mark(&marks, fence, &mut group, deferred.ends_at_write);
+                writes.extend(deferred.writes.iter().map(|&(at, what, bytes)| (at, what, bytes, mark)));
             }
             SUBMISSION_US[0].fetch_add((prepared - started).saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
             submitting(0, 0);
