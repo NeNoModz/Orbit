@@ -129,7 +129,7 @@ unsafe impl Sync for Host {}
 /// releases reach the host at once, from its own threads, while the host
 /// runs a submission: freeing there is a GPU page fault on the freed
 /// texture (a device hang).
-static RETIRED: Mutex<Vec<(u64, Retired)>> = Mutex::new(Vec::new());
+static RETIRED: Mutex<crate::backend::RetireQueue<Retired>> = Mutex::new(crate::backend::RetireQueue::new());
 /// Submissions started and finished (waited for).
 static STARTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1174,30 +1174,50 @@ pub(crate) fn retire<T: 'static>(object: T) {
     RETIRED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push((started, Retired(Box::new(object))));
+        .push(started, Retired(Box::new(object)));
 }
 
 /// Drops a whole `Vec` of objects once active submissions finish (1 lock + 1 box instead of N).
-pub(crate) fn retire_vec<T: 'static>(objects: Vec<T>) {
-    if !objects.is_empty() {
-        retire(objects);
+pub(crate) fn retire_vec<T: 'static>(mut objects: Vec<T>) {
+    match objects.len() {
+        0 => {}
+        1 => retire(objects.pop().unwrap()),
+        _ => retire(objects),
     }
 }
 
 /// Drops what waited for submissions up to `finished`.
 fn bury(finished: u64) {
-    let done: Vec<(u64, Retired)> = {
+    let done: smallvec::SmallVec<[Retired; 16]> = {
         let mut retired = RETIRED.lock().unwrap_or_else(|e| e.into_inner());
         if retired.is_empty() {
             return;
         }
-        let (done, keep) = std::mem::take(&mut *retired)
-            .into_iter()
-            .partition(|(at, _)| *at <= finished);
-        *retired = keep;
+        let done = retired.take_ready(finished).collect();
+        retired.trim_idle();
         done
     };
     drop(done);
+}
+
+#[test]
+fn aurora_retirement_inline_and_overflow_keep_objects_until_drained() {
+    struct Watch(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Drop for Watch {
+        fn drop(&mut self) { self.0.fetch_add(1, Ordering::Relaxed); }
+    }
+    for count in [0, 1, 16, 17, 64] {
+        let drops = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let mut pending = crate::backend::RetireQueue::new();
+        for _ in 0..count { pending.push(1, Retired(Box::new(Watch(drops.clone())))); }
+        assert_eq!(pending.take_ready(0).count(), 0);
+        let done: smallvec::SmallVec<[Retired; 16]> = pending.take_ready(1).collect();
+        assert_eq!(done.spilled(), count > 16);
+        assert!(pending.is_empty());
+        assert_eq!(drops.load(Ordering::Relaxed), 0);
+        drop(done);
+        assert_eq!(drops.load(Ordering::Relaxed), count);
+    }
 }
 
 /// Objects [`retire`] dropped at once (no submission was running) and

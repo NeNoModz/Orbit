@@ -1,6 +1,6 @@
-# Aurora 0.24 • Standalone Windows 11 experiment
+# Aurora R1.0 Candidate 1 • Standalone Windows 11 experiment
 
-Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
+Modified 2026-12-14 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
 GPL-3.0-or-later. Retain upstream notices and third-party terms.
 See UPSTREAM.md for the original project. No prior installation required.
@@ -472,3 +472,19 @@ budgets. Ready draws do not acquire an extra timer or lock. Existing shader
 caches remain valid. See [the focused review](docs/R9-Pipeline-Preload.md)
 for limits, tests and the comparison procedure. Hardware frame-time gains
 and the largest gameplay stall source are not established yet.
+
+## R1.0 Candidate 1 • Backend housekeeping
+
+This candidate builds on R9's pipeline learning. Aurora's backend now owns
+a separately tested completion-stamped retirement queue. Sweeps reuse the
+pending storage and remove completed objects in place; small completed
+batches use inline storage. Descriptor releases retire collected resources
+as a batch, and wraparound descriptor searches avoid rescanning more of the
+suffix than a crossing allocation could need.
+
+These changes retain completion thresholds, descriptor placement, queue
+dependencies and resource ownership rules. Frame pacing, frame-generation
+cadence, FSR/XeSS inputs and rendering settings are unchanged. Shader caches
+remain valid. See [the backend review](docs/R1.0-Backend.md) for scope and
+verification. This remains a Jaxe-derived backend and an experimental
+candidate; hardware tests and release acceptance remain outstanding.

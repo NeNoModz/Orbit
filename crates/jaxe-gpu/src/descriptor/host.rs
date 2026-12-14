@@ -1325,9 +1325,7 @@ impl HostHeap {
                 self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
             }
         }
-        for o in old {
-            crate::host::retire(o);
-        }
+        crate::host::retire_vec(old);
     }
 
     /// Why slot `index` reads nothing although made from a placed texture

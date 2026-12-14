@@ -20,10 +20,11 @@ impl Slots {
         if count == 0 || count > self.len { return None; }
         let cursor = cursor.min(self.len);
         self.in_range(cursor, self.len, count).or_else(|| {
-            // Re-scan to the physical end, since a run beginning before
-            // cursor may extend past it. Cutting this scan at cursor can
-            // incorrectly refuse a request after earlier lists retire.
-            (cursor != 0).then(|| self.in_range(0, self.len, count)).flatten()
+            // A run beginning before cursor can extend at most count-1
+            // slots past it. The suffix was already searched, so scanning
+            // farther again cannot find an earlier next-fit candidate.
+            let end = cursor.saturating_add(count - 1).min(self.len);
+            (cursor != 0).then(|| self.in_range(0, end, count)).flatten()
         })
     }
 

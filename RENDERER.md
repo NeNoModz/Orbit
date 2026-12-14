@@ -1,5 +1,16 @@
 # Orbit renderer engineering plan
 
+## R1.0 Candidate 1 status
+
+The candidate builds on R9. Aurora's completion-stamped resource queue is
+now a separate, tested backend component; it extracts completed entries
+in place, batches descriptor-resource retirement and bounds idle queue
+storage. Descriptor wrap searches preserve placement while scanning less
+of an already-searched suffix. See [the backend review](docs/R1.0-Backend.md).
+Frame pacing and FSR/XeSS/generation behavior are unchanged. The backend
+remains Jaxe-derived; hardware comparison and public-release acceptance
+remain pending.
+
 The target is 2560×1440 input reconstructed to 3840×2160 on an RX 7800 XT
 with a Ryzen 7 7800X3D and 32 GB DDR5. This review covers source, not game results.
 The first implementation is [cba722a](https://github.com/NeNoModz/Orbit/commit/cba722a).
