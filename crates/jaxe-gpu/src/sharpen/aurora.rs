@@ -15,7 +15,12 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 const CODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/xess_clarity.dxil"));
 const DIRECTIONAL_CODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/xess_directional.dxil"));
+const SHARED_CODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/xess_clarity_shared.dxil"));
 const _: () = assert!(VIEWS == 64); // Two descriptors per bit.
+
+fn isotropic_shared(directional: bool, flag: Option<&str>) -> bool {
+    !directional && flag == Some("1")
+}
 
 fn preset(value: &str, directional: bool) -> Option<(&'static str, f32, bool)> {
     match value {
@@ -100,6 +105,7 @@ pub(crate) struct Filter {
     strength: f32,
     hdr: bool,
     directional: bool,
+    isotropic_shared: bool,
     logged: AtomicBool,
 }
 
@@ -138,9 +144,21 @@ impl Filter {
     pub(crate) fn new(device: &ID3D12Device, hdr: bool) -> Option<Self> {
         let (name, strength, directional) = requested()?;
         ACTIVE.store(false, Relaxed);
-        match Self::build(device, strength, hdr, directional) {
+        let shared = isotropic_shared(
+            directional,
+            std::env::var("ORBIT_XESS_CLARITY_SHARED").ok().as_deref(),
+        );
+        let built = Self::build(device, strength, hdr, directional, shared).or_else(|error| {
+            if shared {
+                tracing::warn!(%error, "Aurora XeSS shared clarity PSO refused, retrying scalar clarity");
+                Self::build(device, strength, hdr, directional, false)
+            } else {
+                Err(error)
+            }
+        });
+        match built {
             Ok(filter) => {
-                tracing::info!(preset = name, hdr, "Aurora XeSS clarity pipeline ready");
+                tracing::info!(preset = name, hdr, isotropic_shared = filter.isotropic_shared, "Aurora XeSS clarity pipeline ready");
                 Some(filter)
             }
             Err(error) => {
@@ -150,8 +168,12 @@ impl Filter {
         }
     }
 
-    fn build(device: &ID3D12Device, strength: f32, hdr: bool, directional: bool) -> windows::core::Result<Self> {
-        let code = if directional { DIRECTIONAL_CODE } else { CODE };
+    fn build(device: &ID3D12Device, strength: f32, hdr: bool, directional: bool, isotropic_shared: bool) -> windows::core::Result<Self> {
+        let code = match (directional, isotropic_shared) {
+            (true, _) => DIRECTIONAL_CODE,
+            (false, true) => SHARED_CODE,
+            (false, false) => CODE,
+        };
         let (root, views) = Pass::bindings(device, 8)?;
         // SAFETY: the embedded DXIL and borrowed root signature outlive creation.
         let pipeline = unsafe {
@@ -172,6 +194,7 @@ impl Filter {
             strength,
             hdr,
             directional,
+            isotropic_shared,
             slots: Arc::new(AtomicU32::new(0)),
             surface: OnceLock::new(),
             logged: AtomicBool::new(false),
@@ -349,6 +372,8 @@ impl Prepared<'_> {
         );
         crate::cardzones::own(list, if filter.directional {
             "Aurora XeSS edge detail"
+        } else if filter.isotropic_shared {
+            "Aurora XeSS clarity (isotropic shared)"
         } else {
             "Aurora XeSS clarity"
         });
@@ -408,6 +433,15 @@ mod tests {
     }
 
     #[test]
+    fn aurora_shared_clarity_requires_exact_opt_in_and_cannot_override_directional() {
+        for flag in [None, Some(""), Some("0"), Some("on")] {
+            assert!(!isotropic_shared(false, flag));
+        }
+        assert!(isotropic_shared(false, Some("1")));
+        assert!(!isotropic_shared(true, Some("1")));
+    }
+
+    #[test]
     fn aurora_clarity_never_overwrites_an_inflight_view() {
         let mask = Arc::new(AtomicU32::new(0));
         let mut slots: Vec<_> = (0..32).map(|_| Slot::reserve(&mask).unwrap()).collect();
@@ -432,11 +466,14 @@ mod tests {
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
             device.unwrap()
         };
-        let filter = Filter::build(&device, 0.65, true, false).unwrap();
-        // Both PSOs use exactly the same root signature and texture views.
-        let directional = Filter::build(&device, 0.65, true, true).unwrap();
+        let filter = Filter::build(&device, 0.65, true, false, false).unwrap();
+        // All three PSOs use the same root signature and texture views.
+        let directional = Filter::build(&device, 0.65, true, true, false).unwrap();
+        let shared = Filter::build(&device, 0.65, true, false, true).unwrap();
         assert!(directional.directional);
         assert!(!filter.directional);
+        assert!(shared.isotropic_shared);
+        assert_ne!(CODE, SHARED_CODE);
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
             ..Default::default()

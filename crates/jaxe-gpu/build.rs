@@ -10,11 +10,18 @@ fn build_xess_clarity() {
     println!("cargo:rerun-if-changed=../../shaders/compiler.rs");
     println!("cargo:rerun-if-env-changed=DXC");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo output folder"));
-    for (name, directional) in [("xess_clarity.dxil", false), ("xess_directional.dxil", true)] {
+    for (name, directional, shared) in [
+        ("xess_clarity.dxil", false, false),
+        ("xess_directional.dxil", true, true),
+        ("xess_clarity_shared.dxil", false, true),
+    ] {
         let mut dxc = std::process::Command::new(compiler::dxc());
         dxc.args(["-nologo", "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX", "-Qstrip_reflect"]);
         if directional {
-            dxc.args(["-D", "AURORA_DIRECTIONAL=1", "-D", "AURORA_SHARED_SAMPLES=1"]);
+            dxc.args(["-D", "AURORA_DIRECTIONAL=1"]);
+        }
+        if shared {
+            dxc.args(["-D", "AURORA_SHARED_SAMPLES=1"]);
         }
         let status = dxc.arg(shader).arg("-Fo").arg(out.join(name)).status()
             .expect("Aurora XeSS clarity requires the Windows SDK dxc compiler or DXC");
