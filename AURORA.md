@@ -1,4 +1,4 @@
-# Aurora 0.21 • Standalone Windows 11 experiment
+# Aurora 0.22 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -303,3 +303,17 @@ Compare the last healthy and first slow intervals in the same log.
 - Compare these with the XeSS generated frame count, the CPU join time and the Windows memory budget samples. A successful generation result does not measure its cost.
 
 This build is for diagnosis. Keep it in draft until the affected system sustains the target performance with the same picture settings.
+
+## 0.22 • Series X streaming test
+
+Use **Experiments → Streaming headroom** and launch through **Play**. This optional setting requests a 5,632 MiB streaming pool on Series X, about 10% below the usual 6,236 MiB. It preserves smaller manual limits, the small-card automatic policy and Series S settings. It leaves the console profile, upscaler, frame generation, reflections and frame cap alone. No shader cache reset is needed.
+
+The pool covers streamed textures and geometry. Lowering the ceiling can leave room for a burst of GPU allocations if the game would have filled the pool. Actual VRAM savings depend on demand. The engine can load less detailed assets or replace them more often. Small categories such as the map keep their original budgets. Existing temporary lending during loading and menus still applies.
+
+1. Match the affected route, settings and camera. Leave XeSS 2x on. Keep other experiments as they were. Use a warmed shader cache and drive beyond the prior slowdown point.
+2. Check signs, road textures and distant buildings during movement. Turn the switch off and restart if detail drops, textures appear late or frame pacing worsens.
+3. Compare against the same route with the switch off. Keep the matching logs after closing. For a persistent slowdown, use **Tools → Trace GPU** with the affected settings and allow another 20 seconds after the drop if possible. Profiling can affect performance.
+
+The settings file shows `--console series-x --stream-budget 5632` for the test on an otherwise standard profile. Look for the actual budget change in `run-*.log.err`. During a budget test or GPU trace, **Aurora streaming** reports allocator usage, pool limit, committed arena memory, rejected requests and cumulative loans. The allocator skips its usage sample if busy. The pool count covers CPU and GPU resources and differs from DXGI memory use. An isolated refusal does not establish a stutter or leak.
+
+Keep this build in draft pending repeatable results on the affected hardware.

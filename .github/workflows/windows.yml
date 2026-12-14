@@ -21,7 +21,7 @@ jobs:
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0.21-Complete-Windows-x64
+          name: Aurora-0.22-Complete-Windows-x64
           path: target/Aurora/
           if-no-files-found: error
           retention-days: 30
@@ -39,7 +39,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
-          name: Aurora-0.21-Complete-Windows-x64
+          name: Aurora-0.22-Complete-Windows-x64
           path: ${{ runner.temp }}/Fresh Orbit
       - name: Check extracted archive without a previous installation
         shell: powershell
@@ -57,11 +57,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          file=Aurora-0.21-Complete-Windows-x64.zip
+          file=Aurora-0.22-Complete-Windows-x64.zip
           gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
-          id=$(jq -er '.artifacts[] | select(.name=="Aurora-0.21-Complete-Windows-x64") | .id' artifacts.json)
-          hash=$(jq -er '.artifacts[] | select(.name=="Aurora-0.21-Complete-Windows-x64") | .digest' artifacts.json)
+          id=$(jq -er '.artifacts[] | select(.name=="Aurora-0.22-Complete-Windows-x64") | .id' artifacts.json)
+          hash=$(jq -er '.artifacts[] | select(.name=="Aurora-0.22-Complete-Windows-x64") | .digest' artifacts.json)
           gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
           echo "${hash#sha256:}  $file" | sha256sum -c -
           unzip -tq "$file"
-          gh release create "aurora-0.21-$GITHUB_RUN_ID" "$file" --draft --target "$GITHUB_SHA" --title "Aurora 0.21 Complete for Windows x64" --notes "Diagnostic build for sustained FPS drops. Keep this release in draft. Keep XeSS 2x enabled. Use Tools > Trace GPU for one run. Profiling may reduce FPS. Play skips profiling by default. One complete ZIP. Extract into a new folder and open Aurora.cmd. No earlier version or separate patch required. First play needs internet for the Microsoft D3D12 runtime. For upgrades, back up your installation and preserve custom bindings.ini, jaxe.ini, data and shader-cache. SHA-256 ${hash#sha256:}"
+          gh release create "aurora-0.22-$GITHUB_RUN_ID" "$file" --draft --target "$GITHUB_SHA" --title "Aurora 0.22 Complete for Windows x64" --notes "Series X streaming test. Keep this build in draft. Enable Experiments > Streaming headroom and use Play with the same graphics and XeSS 2x settings. Revert if textures pop in or traversal gets less smooth. Trace GPU is optional and can lower FPS. One complete ZIP. Extract into a new folder and open Aurora.cmd. No earlier version or separate patch required. First play needs internet for the Microsoft D3D12 runtime. For upgrades, back up your installation and preserve custom bindings.ini, jaxe.ini, data and shader-cache. SHA-256 ${hash#sha256:}"

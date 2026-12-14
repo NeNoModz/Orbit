@@ -581,7 +581,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = '0.21'
+    $e.JAXE_RELEASE = '0.22'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -619,6 +619,12 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if ($s.StreamBudget -match '^\d+$') { $budget = [int]$s.StreamBudget }
     elseif ($s.StreamBudget -match '^(\d+) MB') { $budget = [int]$Matches[1] }
     elseif ($s.StreamBudget -like "Game's own*") { $budget = 0 }
+    # Limit only the streaming pool. Leave a smaller manual budget or a
+    # small card's adaptive policy intact. No change to the console preset.
+    if ($env:AURORA_STREAM_LIMIT -eq '1' -and $console -eq 'Series X' -and
+        !$e.JAXE_STREAM_AUTO -and ($budget -eq 0 -or $budget -gt 5632)) {
+        $budget = 5632
+    }
     if ($budget -gt 0) { $cmd += @('--stream-budget', "$budget") }
     # Testing: JAXE_CARD_BUDGET_MB=<MB> in Extra runs the game as if the card's budget were that (an 8 GB card's ~7000).
     if ($s.Extra -match 'JAXE_CARD_BUDGET_MB=(\d+)') { $cmd += @('--card-budget', $Matches[1]) }
@@ -1953,7 +1959,7 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
-    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.21') { throw 'Aurora overlay profile mismatch' }
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.22') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
@@ -1987,6 +1993,35 @@ if ($AuroraCheck) {
         }
         Write-Output 'Verified 4K Quality with XeSS 2x and unchanged game settings during GPU tracing'
     } finally { $env:AURORA_TRACE_GPU=$savedTrace }
+    $savedLimit = $env:AURORA_STREAM_LIMIT
+    try {
+        $testGpu = @{Gen='RDNA3'; VramGB=16; RamGB=32; Gpu='RX 7800 XT'}
+        $testProfile.StreamBudget='Auto'
+        $env:AURORA_STREAM_LIMIT='0'
+        $baseLaunch=Get-Launch $testGpu $testProfile
+        $env:AURORA_STREAM_LIMIT='1'
+        $limited=Get-Launch $testGpu $testProfile
+        if (($baseLaunch.Cmd -join ' ') -ne '--console series-x' -or
+            ($limited.Cmd -join ' ') -ne '--console series-x --stream-budget 5632' -or
+            $limited.Env.JAXE_XESS_FG -ne '2' -or $limited.Game.frame_gen -ne 'xess 2x') {
+            throw 'Unexpected Series X streaming command'
+        }
+        foreach ($key in $baseLaunch.Game.Keys) {
+            if ($limited.Game[$key] -ne $baseLaunch.Game[$key]) { throw "Streaming changed $key" }
+        }
+        $testProfile.StreamBudget='4096'
+        $manual=Get-Launch $testGpu $testProfile
+        if (($manual.Cmd -join ' ') -ne '--console series-x --stream-budget 4096') { throw 'Smaller manual budget lost' }
+        $testProfile.StreamBudget='Auto'
+        $testProfile.Console='Series S'
+        $seriesS=Get-Launch $testGpu $testProfile
+        if (($seriesS.Cmd -join ' ') -ne '--console series-s') { throw 'Unexpected Series S budget change' }
+        $testProfile.Console='Series X'
+        $testGpu.VramGB=8
+        $small=Get-Launch $testGpu $testProfile
+        if ($small.Cmd -contains '--stream-budget' -or !$small.Env.JAXE_STREAM_AUTO) { throw 'Small card management changed' }
+        Write-Output 'Verified Series X streaming limit with XeSS 2x, Series S, manual and small card budgets'
+    } finally { $env:AURORA_STREAM_LIMIT=$savedLimit }
     $savedPool = $env:AURORA_SHARE_POOL
     try {
         $env:AURORA_SHARE_POOL='1'

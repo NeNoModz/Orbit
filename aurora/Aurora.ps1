@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.21" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.22" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -297,6 +297,7 @@ $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges fo
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
 $preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
+$streamLimit=SwitchRow 'Streaming headroom' 'Series X only. Limit streaming to 5,632 MB on restart. May cause texture pop-in.'
 $rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tracing batches. Restart to apply.'
 $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
@@ -307,12 +308,13 @@ $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental opt
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
     $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
     $cadence.IsEnabled=$fg.SelectedItem -eq 'FSR 2x'
+    $streamLimit.IsEnabled=$consoleBox.SelectedItem -eq 'Series X'
     $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
     if($i -lt 0){return}
     $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
@@ -332,7 +334,7 @@ foreach($tab in $tabs){
         Update-Picture
     })
 }
-foreach($control in @($mode,$up,$fg)){$control.Add_SelectionChanged({Update-Picture})}
+foreach($control in @($mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
 $reset.Add_Click({
     foreach($control in $choices.Values){$control.SelectedIndex=0}
     foreach($control in $flags.Values){$control.IsChecked=$false}
@@ -449,6 +451,7 @@ function Save-Profile {
 function Set-Experiments($benchmark,$profileGpu=$false){
     $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
+    $env:AURORA_STREAM_LIMIT=if($streamLimit.IsChecked -and $consoleBox.SelectedItem -eq 'Series X' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_RT_REUSE=if($rtReuse.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_SHARE_POOL=if($shareTargets.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_COMPACT=if($compact.IsChecked -and !$benchmark){"1"}else{"0"}
@@ -488,6 +491,18 @@ if($Smoke){
     if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling leaked into benchmark'}
     Set-Experiments $false
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
+    if($env:AURORA_STREAM_LIMIT -ne '0'){throw 'Streaming change must be opt-in'}
+    $streamLimit.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_STREAM_LIMIT -ne '1' -or $env:AURORA_TRACE_GPU -ne '0'){throw 'Series X streaming limit should work without profiling'}
+    Set-Experiments $true
+    if($env:AURORA_STREAM_LIMIT -ne '0'){throw 'Benchmark should use baseline streaming'}
+    $consoleBox.SelectedIndex=1
+    Set-Experiments $false
+    if($streamLimit.IsEnabled -or $env:AURORA_STREAM_LIMIT -ne '0'){throw 'Streaming limit applied to Series S'}
+    $consoleBox.SelectedIndex=0
+    $streamLimit.IsChecked=$false
+    Set-Experiments $false
     if($env:AURORA_OUTPUT -ne 'original'){throw 'Output must default to Original'}
     $outputMode.SelectedIndex=1
     Set-Experiments $false

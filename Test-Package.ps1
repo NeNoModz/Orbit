@@ -72,14 +72,18 @@ public static class EngineProbe {
     }
 }
 '@ -OutputAssembly (Join-Path $testBin.FullName 'jaxe.exe') -OutputType ConsoleApplication
+$oldLimit = $env:AURORA_STREAM_LIMIT
 $oldTrace = $env:AURORA_TRACE_GPU
 Push-Location -LiteralPath $playTest.FullName
 try {
     $settings='data/00000001/settings.ini'
     $previous='data/00000001/launcher-wrote.ini'
     foreach($pass in 1,2){
+        $env:AURORA_STREAM_LIMIT = if($pass -eq 2){'1'}else{'0'}
         $env:AURORA_TRACE_GPU = if($pass -eq 2){'1'}else{'0'}
         if($pass -eq 2){
+            # A large manual limit avoids using the CI machine's small-card policy.
+            Add-Content jaxe.ini 'StreamBudget=6236'
             if((Get-Content $previous) -notcontains 'upscaler_sharpening=0.3'){throw 'Missing first launch state'}
             $edited=(Get-Content -Raw $settings).Replace('upscaler_sharpening = 0.3','upscaler_sharpening = 0.4')
             Set-Content $settings ($edited.TrimEnd()+"`r`nother_setting = keep")
@@ -94,9 +98,12 @@ try {
         if((Get-Content timing.txt -Raw) -ne $expectedTiming){throw "Timing mismatch on Play $pass"}
         $arguments=Get-Content handoff.txt
         if($arguments[0] -ne 'run' -or $arguments[1] -ne (Join-Path $fixture.FullName 'game_scarlett_master.exe') -or $arguments[2] -ne '--execute'){throw 'Wrong engine command'}
+        $budgetArg = [array]::IndexOf($arguments,'--stream-budget')
+        if($pass -eq 1 -and $budgetArg -ge 0){throw 'Unexpected budget override'}
+        if($pass -eq 2 -and ($budgetArg -lt 0 -or $arguments[$budgetArg+1] -ne '5632')){throw 'Limit missing at engine handoff'}
         Move-Item handoff.txt "handoff-$pass.txt"
         if((Get-Content $settings) -notcontains 'upscaler_sharpening = 0.3'){throw "Wrong profile on Play $pass"}
         if($pass -eq 2 -and (Get-Content $settings) -notcontains 'other_setting = keep'){throw 'Lost unrelated setting'}
         Write-Output "Play $pass reached the engine probe with expected settings"
     }
-} finally { $env:AURORA_TRACE_GPU = $oldTrace; Pop-Location }
+} finally { $env:AURORA_STREAM_LIMIT = $oldLimit; $env:AURORA_TRACE_GPU = $oldTrace; Pop-Location }

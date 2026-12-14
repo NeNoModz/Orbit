@@ -185,6 +185,9 @@ static TITLE: OnceLock<Title> = OnceLock::new();
 /// The pool budget the launch asked for, in bytes; 0 for the title's own
 /// ([`install`], [`lower_budget`]).
 static ASKED: AtomicU64 = AtomicU64::new(0);
+/// Last pool limit set at init or by the pager, including temporary loans.
+/// For reporting only. Never used to decide how much the pager may allocate.
+static REPORTED_BUDGET: AtomicU64 = AtomicU64::new(0);
 /// The title's own pool budget and the one [`lower_budget`] lowered it to,
 /// in bytes; both 0 while the title's stands (nothing is lent).
 static OWN: AtomicU64 = AtomicU64::new(0);
@@ -300,6 +303,7 @@ fn lower_budget() {
     let t = title();
     // SAFETY: the title's pool budget, eight bytes in its mapped image.
     let own = unsafe { (t.budget as *const u64).read_volatile() };
+    REPORTED_BUDGET.store(own, Relaxed);
     let mut asked = ASKED.load(Relaxed) & !0xFFFF;
     let physical = crate::host::host().map_or(0, |h| h.adapter_memory());
     // Managed (`JAXE_STREAM_AUTO`) with no budget asked: from its floor, the size that streams fastest (a bigger pool
@@ -348,6 +352,7 @@ fn lower_budget() {
     }
     // SAFETY: the title's pool budget, as above.
     unsafe { (t.budget as *mut u64).write_volatile(asked) };
+    REPORTED_BUDGET.store(asked, Relaxed);
     OWN.store(own, Relaxed);
     LOWERED.store(asked, Relaxed);
     for (i, c) in categories.iter().enumerate() {
@@ -633,6 +638,7 @@ impl Locked {
         // title reads it under the lock this holds (its own reservations
         // from the pool, `xmem_pool_reserve_q`, take the same lock).
         unsafe { (self.0.budget as *mut u64).write_volatile(v) }
+        REPORTED_BUDGET.store(v, Relaxed);
     }
     /// Whether the title holds its streaming pause ([`STREAMING_PAUSE`]);
     /// never with `JAXE_STREAM_LOAN=0` ([`stream_loan_on`]), which leaves
@@ -1594,16 +1600,36 @@ fn add(i: usize, n: u64) {
     FRAME[i].fetch_add(n, Relaxed);
 }
 
+/// Sample the allocator's byte count without waiting for a streaming job.
+/// Busy or uninitialized is an absent sample, never a reading of zero.
+fn sample_pool() -> Option<u64> {
+    STATE.try_lock().ok()?.as_ref().map(|s| s.counted)
+}
+
 /// The allocator's frame line, in every build, beside the line of changes
 /// of title memory's mapping (`crate::host`).
 pub(crate) fn line(frames: f64) {
     if ARENA[1].load(Relaxed) == 0 {
         return;
     }
-    let c: [f64; COUNTS] = std::array::from_fn(|i| FRAME[i].swap(0, Relaxed) as f64 / frames);
+    let counts = FRAME.each_ref().map(|value| value.swap(0, Relaxed));
+    if ASKED.load(Relaxed) != 0 || crate::cardzones::times() {
+        let used = sample_pool().map(|bytes| bytes >> 20);
+        tracing::info!(
+            "Aurora streaming over {frames:.0} frames: allocator {:?} MiB, limit {} MiB, committed {} MiB, refused budget {} arena {}, maps undone {}, loans since launch {}",
+            used,
+            REPORTED_BUDGET.load(Relaxed) >> 20,
+            COMMITTED.load(Relaxed) >> 20,
+            counts[REFUSED_BUDGET],
+            counts[REFUSED_ROOM],
+            counts[REFUSED_MAPS],
+            LOANS.load(Relaxed),
+        );
+    }
     // The registry walk and allocator lock below are only for the debug
     // line. Do not stop a title present or streaming worker for a hidden line.
     if !tracing::enabled!(tracing::Level::DEBUG) { return; }
+    let c = counts.map(|value| value as f64 / frames);
     let (counted, resting) = state().as_ref().map_or((0, 0), |s| (s.counted, s.resting.len()));
     let t = title();
     // SAFETY: the title's counters, eight bytes each in its image; read
@@ -1699,6 +1725,19 @@ mod tests {
         // Over: down by the overshoot and a step, never under the floor.
         assert_eq!(super::auto::next(5000 * MIB, own, floor, 5000 * MIB, 14500 * MIB, target), 4244 * MIB);
         assert_eq!(super::auto::next(3700 * MIB, own, floor, 3700 * MIB, 16000 * MIB, target), floor);
+    }
+
+    #[test]
+    fn aurora_series_x_stream_limit_retains_small_category_budgets() {
+        let own = 6236 * MIB;
+        let target = 5632 * MIB;
+        for size in [1, 8, 16, 64] {
+            assert_eq!(scaled(size * MIB, target, own), size * MIB);
+        }
+        let large = scaled(1855 * MIB, target, own);
+        assert_eq!(large, (1855 * MIB * 5632 / 6236) & !0xffff);
+        assert!(large < 1855 * MIB);
+        assert_eq!(scaled(own, target, own), target);
     }
 
     #[test]
@@ -1830,6 +1869,20 @@ mod tests {
         unarm_lend();
         crate::cardmem::set_room(Some(4096 * MIB));
         serial
+    }
+
+    #[test]
+    fn aurora_pool_sample_skips_a_busy_allocator() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mut active = state();
+        let saved = active.take();
+        let mut pool = State::new(0, 2);
+        pool.counted = PAGE as u64;
+        *active = Some(pool);
+        assert_eq!(sample_pool(), None);
+        drop(active);
+        assert_eq!(sample_pool(), Some(PAGE as u64));
+        *state() = saved;
     }
 
     #[test]

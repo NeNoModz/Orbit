@@ -9,6 +9,8 @@ cargo test --locked -p jaxe-pipeline --lib aurora
 if($LASTEXITCODE){throw "Cache tests failed"}
 cargo test --locked -p jaxe-gpu --lib aurora
 if($LASTEXITCODE){throw 'GPU unit tests failed'}
+cargo test --locked -p jaxe-gpu --lib pager::tests
+if($LASTEXITCODE){throw 'Streaming pool tests failed'}
 cargo build --locked -p jaxe --release
 if($LASTEXITCODE){throw 'Build failed'}
 $env:AURORA_TEST_SHADERS=(Resolve-Path 'target/shader-replace').Path
