@@ -397,6 +397,7 @@ impl Prepared<'_> {
                 height,
                 strength = filter.strength,
                 directional = filter.directional,
+                isotropic_shared = filter.isotropic_shared,
                 "Aurora XeSS clarity active"
             );
         }
