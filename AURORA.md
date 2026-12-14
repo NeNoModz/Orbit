@@ -385,3 +385,11 @@ counts, use **Tools → Trace GPU** once and search for `SDR scenes paired`.
 Use **Play** with tracing off to compare speed on the same warmed route
 with the switch off and on. If pacing or the picture gets worse, turn the
 switch off and restart. No shader cache deletion is needed.
+
+## R5 • Command processing
+
+R5 changes how Aurora assembles command lists on the CPU. It applies
+automatically. Keep the same R4 settings, including the paired output
+switch, when comparing builds. Use normal Play on the same warmed route
+and compare frame times and lows. This change has no measured gameplay
+FPS result yet.

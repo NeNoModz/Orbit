@@ -4439,7 +4439,7 @@ const LATE_MOST: usize = 256;
 // Temporary host command lists and their per-title-list boundary indices.
 // Stored only until the synchronous API calls return. Spill on large batches,
 // with no new cap on title lists or group boundaries.
-type SubmissionList<T> = smallvec::SmallVec<[T; 16]>;
+pub(crate) type SubmissionList<T> = smallvec::SmallVec<[T; 16]>;
 type SubmissionIndex<T> = smallvec::SmallVec<[T; 8]>;
 
 #[cfg(test)]
@@ -9959,7 +9959,7 @@ impl Host {
         let _zones = crate::submitzones::enter(crate::submitzones::Place::Join);
         late_threads();
         let sent = {
-            let runs: Vec<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
+            let runs: SubmissionList<&HostList> = order.iter().map(|&i| lists[i].host()).collect();
             self.submit(&runs, true, false, queue, after)
         };
         let Some((submitted, sent)) = sent else {

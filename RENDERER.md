@@ -316,3 +316,24 @@ Use normal Play for timed comparisons with identical warmup, FG, camera
 route, exposure, detail filter and streaming budget. Record real frame
 times and lows separately from generated FPS. Check the HUD and motion
 on the actual display before enabling this by default.
+
+## R5 • Command list submission
+
+Each detached command list contributes a contiguous range of host parts.
+Record that range once and expand it into the execution order on each
+repeat. The lookup holds eight entries inline and grows when needed.
+For lists with waits, append parts directly to the appropriate group.
+A repeat is valid only when the list introduced no wait and its original
+group is still current. Uploads and draw state travel with the last part.
+Only temporary references use inline storage for up to 16 host lists.
+The queues retain ownership of detached work until the existing fences
+retire it. No barrier, wait, queue signal or draw is intentionally removed.
+
+From `tools/renderer/submission-probe`, run `cargo test --locked --release`
+and `cargo run --locked --release`. The tests compare all 512 wait masks
+for three three-part lists and check repeat order through 256 distinct
+lists. The counter compares R4 order construction with the R5 implementation,
+including allocation requests made during vector growth. In an isolated
+Linux run with Rust 1.98.1 and eight distinct one-part lists, requests fell
+from 12 to 2. This excludes actual D3D12 work and ownership of host lists.
+Measure CPU preparation and frame pacing on hardware separately.
