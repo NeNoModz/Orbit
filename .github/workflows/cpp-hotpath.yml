@@ -1,0 +1,46 @@
+name: C++ hot-path prototype
+on:
+  push:
+    branches:
+      - experiment/cpp-hotpath-prototype
+    paths:
+      - .github/workflows/cpp-hotpath.yml
+      - rust-toolchain.toml
+      - crates/jaxe-gpu/src/descriptor/slots.rs
+      - tools/renderer/cpp-probe/*.rs
+      - tools/renderer/cpp-probe/*.cpp
+      - tools/renderer/cpp-probe/*.h
+      - tools/renderer/cpp-probe/run.py
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Linux comparison and sanitizer oracle
+        if: runner.os == 'Linux'
+        run: python3 tools/renderer/cpp-probe/run.py --sanitizers
+      - name: Windows comparison with MSVC
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          python tools\renderer\cpp-probe\run.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cpp-hotpath-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            target/cpp-hotpath-probe/results.json
+            target/cpp-hotpath-probe/run-*.txt
+          if-no-files-found: error
+          retention-days: 30
