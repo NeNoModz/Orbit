@@ -3991,7 +3991,7 @@ struct Deferred {
     /// Destination, source, bytes.
     copies: Vec<Step>,
     /// Indices into `copies` of `Step::GpuWrite` entries so `card_before`
-    /// scans only declared shader writes without walking thousands of refreshes.
+    /// and `declared_writes` skip potentially thousands of refreshes.
     gpu_writes: Vec<usize>,
     uploads: Vec<ID3D12Resource>,
     /// The bytes of `uploads` (counted in [`ALIVE`] while they are held).
@@ -6833,9 +6833,19 @@ fn declared_writes(runs: &[&HostList]) -> Vec<Declared> {
         }
     };
     for list in runs {
-        for step in &list.deferred().copies {
-            if let Step::GpuWrite(shadow, address, len) = step {
-                add(shadow, *address, *len);
+        {
+            let deferred = list.deferred();
+            // defer_gpu_write appends the step and its index under this
+            // lock. Reset clears both. Verify completeness in debug builds.
+            debug_assert!(deferred.gpu_writes.iter().copied().eq(
+                deferred.copies.iter().enumerate().filter_map(|(i, step)| {
+                    matches!(step, Step::GpuWrite(..)).then_some(i)
+                })
+            ));
+            for &idx in &deferred.gpu_writes {
+                if let Step::GpuWrite(shadow, address, len) = &deferred.copies[idx] {
+                    add(shadow, *address, *len);
+                }
             }
         }
         // What the list's card copies write ([`copy_late`]).
