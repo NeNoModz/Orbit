@@ -28,6 +28,12 @@ fn main() {
         return;
     }
     build_xess_clarity();
+    println!("cargo:rerun-if-changed=d3d12ma/rgp_markers.cpp");
+    cc::Build::new()
+        .cpp(true)
+        .std("c++17")
+        .file("d3d12ma/rgp_markers.cpp")
+        .compile("orbit_rgp_markers");
     cc::Build::new()
         .cpp(true)
         .std("c++17")

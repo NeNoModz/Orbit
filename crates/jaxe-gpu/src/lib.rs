@@ -27,6 +27,7 @@ mod barriers;
 mod backend;
 mod byteviews;
 mod pix;
+mod rgp;
 mod made;
 mod heaps;
 mod sparse;

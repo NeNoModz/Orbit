@@ -9,7 +9,7 @@ if($Build){
 $out=Join-Path (Get-Location) 'target/GPU-Capture'
 New-Item -ItemType Directory -Path "$out/bin" -Force | Out-Null
 Copy-Item target/release/jaxe.exe "$out/bin/jaxe-gpu-capture.exe"
-Copy-Item aurora/GPU-Capture.cmd,aurora/GPU-Capture.ps1 $out
+Copy-Item aurora/GPU-Capture.cmd,aurora/GPU-Capture.ps1,aurora/RGP-Capture.cmd $out
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/gpu-capture-runtime.ps1"
 function Replace-One([string]$text,[string]$from,[string]$to){
     if(([regex]::Matches($text,[regex]::Escape($from))).Count -ne 1){throw "Capture generation anchor changed: $from"}
@@ -18,7 +18,7 @@ function Replace-One([string]$text,[string]$from,[string]$to){
 $runtime=[IO.File]::ReadAllText("$out/gpu-capture-runtime.ps1")
 $playRuntime=$runtime
 $runtime=Replace-One $runtime '$Exe = Join-Path $Bin ''jaxe.exe''' '$Exe = Join-Path $Bin ''jaxe-gpu-capture.exe'''
-$timingLine='$e.JAXE_CARD_TIMES = 1; $e.Remove(''JAXE_GPU_TIMING'')'
+$timingLine='$e.JAXE_CARD_TIMES = 1; $e.Remove(''JAXE_GPU_TIMING''); if($env:AURORA_RGP_MARKERS -eq ''1''){$e.Remove(''JAXE_CARD_TIMES'')}'
 $runtime=Replace-One $runtime '$e.JAXE_LOG = ''info''' ('$e.JAXE_LOG = ''info'''+"`r`n        "+$timingLine)
 $runtime=Replace-One $runtime 'Start-Game $s $hw | Out-Null' ('$captureGame = Start-Game $s $hw'+"`r`n"+'if(!$captureGame){throw ''The game did not start''}'+"`r`n"+'$captureGame.WaitForExit()'+"`r`n"+'if($captureGame.ExitCode){exit $captureGame.ExitCode}')
 [IO.File]::WriteAllText("$out/gpu-capture-runtime.ps1",$runtime,[Text.UTF8Encoding]::new($true))
@@ -48,9 +48,12 @@ $locationBefore=(Get-Location).Path
 & "$out/GPU-Capture.ps1" -Check
 if($LASTEXITCODE){throw 'Capture package checks failed'}
 if((Get-Location).Path -ne $locationBefore){throw 'Capture check changed the caller working directory'}
+& "$out/GPU-Capture.ps1" -Check -RgpMarkers
+if($LASTEXITCODE){throw 'RGP capture package checks failed'}
 # Patch is additive: no normal executable, user settings or game files.
 Remove-Item -LiteralPath "$out/GamePath.ps1"
 Copy-Item (Join-Path $repoRoot 'docs/One-Click-GPU-Capture.md') "$out/README.md"
+Remove-Item -LiteralPath "$out/GPU-Capture-SHA256SUMS.txt" -ErrorAction SilentlyContinue
 $manifest=@(Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()+'  '+$_.FullName.Substring($out.Length+1)
 })

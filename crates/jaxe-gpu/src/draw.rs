@@ -4778,6 +4778,7 @@ impl State {
         list.note_op(|| self.op_text(format!("dispatch {x}x{y}x{z}"), true));
         #[cfg(not(feature = "diagnostics"))]
         list.note_program(|| self.program_text("dispatch"));
+        let _rgp = crate::rgp::begin(&list.list, || self.program_text("dispatch"));
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
         match group_base(p) {
@@ -5229,7 +5230,6 @@ impl State {
     /// What a draw or dispatch runs, for the device-removed report of a
     /// build without diagnostics (`HostList::note_program`): its kind and
     /// the pipeline, whose name is its programs'.
-    #[cfg(not(feature = "diagnostics"))]
     fn program_text(&self, kind: &str) -> String {
         match crate::pipeline::host_pipeline(self.pipeline as This) {
             Some(p) => format!("{kind} {}", p.name),
@@ -5632,6 +5632,7 @@ impl State {
         list.note_op(|| self.op_text(format!("mesh {x}"), false));
         #[cfg(not(feature = "diagnostics"))]
         list.note_program(|| self.program_text("mesh"));
+        let _rgp = crate::rgp::begin(&list.list, || self.program_text("mesh"));
         #[cfg(feature = "diagnostics")]
         self.draw_bytes(list, None);
         #[cfg(feature = "diagnostics")]
@@ -7288,6 +7289,7 @@ impl State {
             list.note_op(|| self.op_text(format!("draw {count}x{instances}"), false));
             #[cfg(not(feature = "diagnostics"))]
             list.note_program(|| self.program_text("draw"));
+            let _rgp = crate::rgp::begin(&list.list, || self.program_text("draw"));
             #[cfg(feature = "diagnostics")]
             self.draw_bytes(list, None);
             #[cfg(feature = "diagnostics")]
@@ -7461,6 +7463,7 @@ impl State {
             list.note_op(|| self.op_text(format!("indexed {indices}x{instances}"), false));
             #[cfg(not(feature = "diagnostics"))]
             list.note_program(|| self.program_text("indexed"));
+            let _rgp = crate::rgp::begin(&list.list, || self.program_text("indexed"));
             #[cfg(feature = "diagnostics")]
             self.draw_bytes(list, None);
             #[cfg(feature = "diagnostics")]
@@ -7663,6 +7666,7 @@ impl State {
         });
         #[cfg(not(feature = "diagnostics"))]
         list.note_program(|| self.program_text("indirect"));
+        let _rgp = crate::rgp::begin(&list.list, || self.program_text("indirect"));
         #[cfg(feature = "diagnostics")]
         self.draw_bytes(
             list,
