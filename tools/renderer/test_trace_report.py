@@ -1,0 +1,76 @@
+"""Synthetic interval coverage for the offline renderer report."""
+from unittest import TestCase
+
+from trace_report import report
+
+
+def logged(second, message):
+    return f"\x1b[2m2026-12-14T00:00:{second:02}.000Z\x1b[0m INFO jaxe_gpu: {message}\n"
+
+
+def gpu(count, zone, marks=0):
+    return (
+        f"the card's time by what ran (JAXE_CARD_TIMES), per frame over {count} frames: "
+        f"graphics queue 6.25 ms in 23 kinds, compute queue 0.00 ms in 0 kinds, "
+        f"{marks:.1f} marks not taken (list full); the heaviest as ms a frame "
+        f"(stretches a frame, the longest stretch in ms): between lists 42.000 (1.0, 42.000); "
+        f"{zone}; the draws of all pipelines by their last stage's program (the pixel "
+        f"program where there is one), the heaviest thirty of 2 as ms a frame: pixel 4.200"
+    )
+
+
+def host(fps, frame, memory="DXGI unavailable"):
+    return (
+        f"{fps:.1f} fps, {frame:.1f} ms/frame (1.2 ms preparing: copies 0.0 ms 0.2 MB; "
+        f"55.2 ms on the GPU; 0.0 ms copying back 0.0 MB), 1754 draws/frame; {memory}"
+    )
+
+
+class AuroraTraceTests(TestCase):
+    def test_coverage_and_weighting(self):
+        text = report([
+            logged(0, "Aurora XeSS clarity active"),
+            logged(1, gpu(100, "Aurora XeSS clarity 1.000 (1.0, 1.100)")),
+            logged(2, gpu(300, "Aurora XeSS clarity 0.200 (1.0, 0.400)", 0.3)),
+            logged(3, gpu(200, "lighting (compute queue) 4.000 (1.0, 5.200)")),
+        ], top=1)
+        self.assertRegex(text, r"0\.400\s+2/3\s+Aurora XeSS clarity")
+        self.assertIn("Reports with missed marks 1", text)
+        self.assertIn("lighting (compute queue)", text)
+        self.assertNotIn("between lists", text)
+        self.assertNotIn("pixel", text)
+        self.assertNotIn("Compute queue 0", text)
+
+    def test_times_and_memory(self):
+        text = report([
+            logged(0, host(1, 1000)),
+            logged(9, host(10, 100, "DXGI tightest 13501/13200 MiB used/budget, over 2/5 samples")),
+            logged(5, host(20, 50, "DXGI tightest 13100/13200 MiB used/budget, over 0/5 samples")),
+            logged(8, "XeSS frame generation: status over the last 5 s presents=44 tagged=44 "
+                      "no_upscaler_inputs=0 with_generated=41 last_result=0"),
+            logged(10, host(1, 1000)),
+        ], skip=5, duration=5)
+        self.assertIn("Median 15.0 FPS", text)
+        self.assertIn("-301 MiB at +9.0s", text)
+        self.assertIn("2/10 samples", text)
+        self.assertIn("generation 41/44", text)
+        self.assertIn("GPU pass times unavailable", text)
+
+    def test_busy_allocator_and_present(self):
+        text = report([
+            logged(1, "Aurora streaming over 22 frames: allocator None MiB, limit 5632 MiB"),
+            logged(2, "Aurora streaming over 24 frames: allocator Some(5270) MiB, limit 5632 MiB"),
+            logged(3, "Aurora present CPU ms/frame over 1 frames: total 10.00 peak 30.00 XeLL_sleep 2.00"),
+            logged(6, "Aurora present CPU ms/frame over 3 frames: total 2.00 peak 5.00 XeLL_sleep 1.00"),
+            logged(8, gpu(50, "lighting 3.000 (1.0, 3.000)")),
+        ])
+        self.assertIn("allocator busy for 1", text)
+        self.assertIn("5270/5632 MiB", text)
+        self.assertIn("total 4.00", text)
+        self.assertIn("XeLL_sleep 1.25", text)
+        self.assertNotIn("peak", text)
+        self.assertIn("clarity time unavailable", text)
+
+    def test_missing_window(self):
+        with self.assertRaises(ValueError):
+            report([logged(0, host(30, 33.3))], skip=60)

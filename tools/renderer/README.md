@@ -60,3 +60,37 @@ intervals, including stalls. Measure a clean route after loading. Do not
 pool frame-generation runs with native runs. The script checks process
 and swap-chain consistency within each capture and comparable durations.
 It cannot identify game settings or evaluate the image.
+
+## Aurora renderer timing reports
+
+For an existing run, point Python 3.10 or newer at the engine log. This tool
+reads the file locally. It runs separately from the renderer. For GPU timing
+zones, record one run with **Tools → Trace GPU**. Profiling can affect FPS.
+Use **Play** and a frame capture to judge actual frame pacing.
+
+```sh
+python tools/renderer/trace_report.py logs/run-YYYYMMDD-HHMMSS.log.err
+python tools/renderer/trace_report.py logs/run-YYYYMMDD-HHMMSS.log.err --skip 180 --duration 60
+python -B -m unittest discover -s tools/renderer -p test_trace_report.py
+```
+
+The window selects report timestamps from the start of the log, including the
+start and excluding the end. An interval can contain frames from before the
+window. Match the same route, cap, streaming settings and frame generation
+mode when comparing. An activation line may precede a selected window.
+
+* Host FPS and frame duration are medians of interval averages. They exclude
+  generated frames. Submission wait measures host waiting. It cannot replace
+  GPU timestamps. Interval averages hide brief hitches.
+* DXGI headroom uses the tightest sampled budget and usage pair in each
+  interval. A positive value cannot rule out a temporary overrun. The
+  streaming allocator has a different limit. Missing samples remain unknown.
+* Queue times, GPU zones and CPU presentation counters are weighted by
+  reported frame count. The engine usually lists only its 40 heaviest zones.
+  Each zone's average uses only reports where it appeared. Compare coverage
+  before ranking two captures. A missing zone gives no evidence of zero cost.
+* **Aurora XeSS clarity** is listed whenever the trace includes it, even if
+  other passes were heavier. Its zone runs to the next timestamp. It can
+  include barriers or adjacent unmarked work. Separate GPU queues can overlap.
+  The generation counter comes from the XeSS SDK and cannot confirm delivery
+  to the monitor.
