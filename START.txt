@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.24    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.24 R7    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -14,8 +14,9 @@ To test the Series X slowdown, keep the same settings including frame
 generation. Enable Experiments > Streaming headroom and use Play.
 If textures pop in or driving feels less smooth, switch it off and restart.
 Keep logs/run-*.log.err and the matching settings file after exiting.
-If the slowdown persists, Tools > Trace GPU can help isolate it. This
-optional profiling mode can lower FPS. See AURORA.md for details.
+F9 cycles the performance display; F10 opens the in-game settings.
+Hide F9 for performance comparisons. R7 excludes the launcher's benchmark,
+GPU tracing and capture-comparison tools. See AURORA.md for details.
 
 For more GPU headroom, choose 4K Performance in Quick Settings. Try
 4K Balanced if foliage or distant signs look soft. Quality stays the default.
@@ -40,7 +41,7 @@ Start with 4K Quality, Series X, 30 FPS and generation off. The target render
 size is 2560 x 1440. Check F10 and logs/settings-* to verify. Let shaders
 warm up before comparing. Test pacing and texture detail one at a time.
 Compare frame generation separately. No in-game performance guarantee.
-See AURORA.md for test procedure. The 1080p benchmark is a separate preset.
+See AURORA.md for the comparison procedure. Use Play with matching settings.
 
 OPTIONAL / Learn late graphics pipelines for next launch
 Check this option on both the learning run and the repeat run. Exit the
@@ -79,5 +80,4 @@ Leave it off for the original timing. It cannot prevent a game stall.
 NATIVE FPS / 0.10
 For a throughput test select Uncapped and frame generation Off. Keep 4K
 Quality and the same graphics options on both runs. Use the same warmed-up
-route with Play. The separate 1080p benchmark changes
-resolution. Return to your preferred cap after testing.
+route with Play. Return to your preferred cap after testing.

@@ -605,6 +605,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     # profiling. Crash diagnostics and the requested F9 HUD stay available.
     if ($NoGui) {
         foreach ($key in 'JAXE_CARD_TIMES','JAXE_PERF_LOG','JAXE_CPU_PROFILE','JAXE_STACKS') { $e.Remove($key) }
+        $e.JAXE_LOG = 'info'
     }
     if ($env:AURORA_XEFG_PAIRED_SCENE -eq '1' -and $fgPick -eq 'XeSS 2x' -and $e.JAXE_XESS_FG -eq '2' -and !$WithoutXess -and !$s._Bench) {
         $e.JAXE_XEFG_PAIRED_SCENE = '1'
@@ -2009,7 +2010,7 @@ if ($AuroraCheck) {
         foreach ($key in 'JAXE_CARD_TIMES','JAXE_PERF_LOG','JAXE_CPU_PROFILE','JAXE_STACKS') {
             if ($clean.Env.Contains($key)) { throw "Profiling reached Play: $key" }
         }
-        if($clean.Env.JAXE_PERF_OVERLAY -ne 1 -or $clean.Env.JAXE_D3D12_DRED -ne 1) { throw 'Lost requested HUD or crash checks' }
+        if($clean.Env.JAXE_PERF_OVERLAY -ne 1 -or $clean.Env.JAXE_D3D12_DRED -ne 1 -or $clean.Env.JAXE_LOG -ne 'info') { throw 'Lost requested HUD, crash checks or normal logging' }
         $testProfile.DebugMode='Off'
         $testProfile.Overlay='Off'
         $testProfile.Extra=''
