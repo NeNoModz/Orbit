@@ -80,6 +80,14 @@ class AuroraTraceTests(TestCase):
         self.assertNotIn("peak", text)
         self.assertIn("clarity time unavailable", text)
 
+    def test_paired_coverage_excludes_old_and_unmeasured_intervals(self):
+        text = report([
+            logged(1, "Aurora present CPU ms/frame over 9 frames: total 3.00"),
+            logged(2, "Aurora present CPU ms/frame over 10 frames: total 3.00   SDR scenes paired 7 copied 1"),
+            logged(3, "Aurora present CPU ms/frame over 12 frames: total 3.00   SDR scenes paired 4 copied 5"),
+        ])
+        self.assertIn("Paired 11   Copied 6   Traced presents 22", text)
+
     def test_missing_window(self):
         with self.assertRaises(ValueError):
             report([logged(0, host(30, 33.3))], skip=60)

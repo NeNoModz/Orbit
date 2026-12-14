@@ -601,6 +601,9 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }
     # Request just queue timestamps and presentation timing for this launch.
     if ($env:AURORA_TRACE_GPU -eq '1') { $e.JAXE_CARD_TIMES = 1 }
+    if ($env:AURORA_XEFG_PAIRED_SCENE -eq '1' -and $fgPick -eq 'XeSS 2x' -and $e.JAXE_XESS_FG -eq '2' -and !$WithoutXess -and !$s._Bench) {
+        $e.JAXE_XEFG_PAIRED_SCENE = '1'
+    }
     if ($e.JAXE_UPSCALER -eq 'xess' -and $env:AURORA_XESS_CLARITY -in 'subtle','natural','crisp') {
         $e.JAXE_XESS_CLARITY = $env:AURORA_XESS_CLARITY
     }
@@ -1996,6 +1999,28 @@ if ($AuroraCheck) {
         }
         Write-Output 'Verified 4K Quality with XeSS 2x and unchanged game settings during GPU tracing'
     } finally { $env:AURORA_TRACE_GPU=$savedTrace }
+    $savedPair=$env:AURORA_XEFG_PAIRED_SCENE
+    try {
+        $env:AURORA_XEFG_PAIRED_SCENE='0'
+        $single=Get-Launch $hw $testProfile
+        $env:AURORA_XEFG_PAIRED_SCENE='1'
+        $paired=Get-Launch $hw $testProfile
+        $fallbackPair=Get-Launch $hw $testProfile -WithoutXess
+        if($single.Env.JAXE_XEFG_PAIRED_SCENE -or $paired.Env.JAXE_XEFG_PAIRED_SCENE -ne '1' -or
+            $paired.Env.Count -ne ($single.Env.Count+1) -or $paired.Env.JAXE_XESS_FG -ne '2' -or
+            $fallbackPair.Env.JAXE_XEFG_PAIRED_SCENE -or ($single.Cmd -join ' ') -ne ($paired.Cmd -join ' ')){
+            throw 'XeSS paired output configuration mismatch'
+        }
+        foreach($key in $single.Game.Keys){
+            if($single.Game[$key] -ne $paired.Game[$key]){throw "Paired output changed $key"}
+        }
+        foreach($mode in 'Off','FSR 2x'){
+            $other=$testProfile.Clone()
+            $other.FrameGen=$mode
+            if((Get-Launch $hw $other).Env.JAXE_XEFG_PAIRED_SCENE){throw "Paired output leaked into $mode"}
+        }
+        Write-Output 'Verified paired output with XeSS 2x and fallback isolation'
+    } finally { $env:AURORA_XEFG_PAIRED_SCENE=$savedPair }
     $savedLimit = $env:AURORA_STREAM_LIMIT
     try {
         $testGpu = @{Gen='RDNA3'; VramGB=16; RamGB=32; Gpu='RX 7800 XT'}

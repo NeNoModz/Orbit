@@ -370,3 +370,18 @@ range missed at the search cursor. Subresource layout counts are clamped
 without overflow. Shader translations will warm again because the IR
 source changes its cache identity. Preserve your existing cache and let
 the new build finish warming before measuring a repeatable route.
+
+## R4 • XeSS paired output
+
+With **XeSS 2x** frame generation selected, turn on **Experiments →
+XeSS paired output** and restart the game. This optional setting starts
+off. It lets Aurora draw the SDR picture and the copy XeSS needs without
+the HUD in one pass. Keep your existing image and streaming settings.
+
+Look for `Aurora paired scene active` in the latest `logs/run-*.log.err`.
+Some scenes already go straight to the back buffer and skip this work.
+If the marker is absent, leave your picture settings alone. For detailed
+counts, use **Tools → Trace GPU** once and search for `SDR scenes paired`.
+Use **Play** with tracing off to compare speed on the same warmed route
+with the switch off and on. If pacing or the picture gets worse, turn the
+switch off and restart. No shader cache deletion is needed.

@@ -15,17 +15,17 @@ pub(crate) enum Stage {
 const N: usize = Stage::Markers as usize + 1;
 type Times = [Duration; N];
 
-pub(crate) struct Trace(Option<(Instant, Times)>);
+pub(crate) struct Trace(Option<(Instant, Times, Option<bool>)>);
 
 impl Trace {
     pub(crate) fn start(enabled: bool) -> Self {
-        Self(enabled.then(|| (Instant::now(), [Duration::ZERO; N])))
+        Self(enabled.then(|| (Instant::now(), [Duration::ZERO; N], None)))
     }
 
     /// Each span runs exactly once. Spans within this trace cannot overlap.
     #[inline]
     pub(crate) fn measure<T>(&mut self, stage: Stage, call: impl FnOnce() -> T) -> T {
-        let Some((_, times)) = &mut self.0 else {
+        let Some((_, times, _)) = &mut self.0 else {
             return call();
         };
         let start = Instant::now();
@@ -34,9 +34,21 @@ impl Trace {
         result
     }
 
+    /// Only the SDR scene path that needs an extra HUD-less texture.
+    pub(crate) fn scene(&mut self, paired: bool) {
+        if let Some((_, _, path)) = &mut self.0 {
+            *path = Some(paired);
+        }
+    }
+
     pub(crate) fn finish(self, window: &mut Window) {
-        if let Some((start, times)) = self.0 {
+        if let Some((start, times, path)) = self.0 {
             window.record(start.elapsed(), times);
+            match path {
+                Some(true) => window.paired += 1,
+                Some(false) => window.copied += 1,
+                None => {}
+            }
         }
     }
 }
@@ -47,6 +59,8 @@ pub(crate) struct Window {
     total: Duration,
     peak: Duration,
     stages: Times,
+    paired: u64,
+    copied: u64,
 }
 
 impl Window {
@@ -70,11 +84,13 @@ impl Window {
         let other = w.total.saturating_sub(w.stages.iter().sum());
         let [acquire, sleep, tag, submit, present, markers] = w.stages.map(avg);
         Some(format!(
-            "Aurora present CPU ms/frame over {} frames: total {:.2} peak {:.2} acquire {acquire:.2} XeLL_sleep {sleep:.2} XeFG_tag {tag:.2} submit {submit:.2} DXGI_or_proxy {present:.2} markers_status {markers:.2} other {:.2}",
+            "Aurora present CPU ms/frame over {} frames: total {:.2} peak {:.2} acquire {acquire:.2} XeLL_sleep {sleep:.2} XeFG_tag {tag:.2} submit {submit:.2} DXGI_or_proxy {present:.2} markers_status {markers:.2} other {:.2}   SDR scenes paired {} copied {}",
             w.frames,
             avg(w.total),
             ms(w.peak),
-            avg(other)
+            avg(other),
+            w.paired,
+            w.copied
         ))
     }
 }
@@ -82,6 +98,27 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aurora_pair_counts_only_submitted_trace_frames() {
+        let mut window = Window::default();
+        for (enabled, path) in [
+            (true, Some(true)),
+            (true, Some(false)),
+            (true, None),
+            (false, Some(true)),
+        ] {
+            let mut trace = Trace::start(enabled);
+            if let Some(paired) = path {
+                trace.scene(paired);
+            }
+            trace.finish(&mut window);
+        }
+        let line = window.take().unwrap();
+        assert!(line.contains("over 3 frames"));
+        assert!(line.ends_with("SDR scenes paired 1 copied 1"));
+        assert!(window.take().is_none());
+    }
 
     #[test]
     fn aurora_play_skips_timing_and_preserves_calls() {
@@ -106,7 +143,7 @@ mod tests {
         window.record(Duration::from_millis(10), [Duration::ZERO; N]);
         assert_eq!(
             window.take().unwrap(),
-            "Aurora present CPU ms/frame over 2 frames: total 40.00 peak 70.00 acquire 0.50 XeLL_sleep 5.00 XeFG_tag 1.00 submit 1.50 DXGI_or_proxy 22.50 markers_status 2.00 other 7.50"
+            "Aurora present CPU ms/frame over 2 frames: total 40.00 peak 70.00 acquire 0.50 XeLL_sleep 5.00 XeFG_tag 1.00 submit 1.50 DXGI_or_proxy 22.50 markers_status 2.00 other 7.50   SDR scenes paired 0 copied 0"
         );
         assert!(window.take().is_none());
         let mut trace = Trace::start(true);

@@ -288,3 +288,31 @@ The changed IR source no longer uses the old upstream cache exemption.
 Expect shader translation warmup for the new build. Capture steady-state
 comparisons only after both baseline and candidate caches are warm. These
 CPU changes have no demonstrated RX 7800 XT gameplay FPS gain yet.
+
+## R4 • Paired SDR scene output for XeSS frame generation
+
+With `JAXE_XEFG_PAIRED_SCENE=1`, the presenter prepares an optional
+two-target pipeline for compatible RGBA8 UNORM XeSS FG swap chains.
+On frames that need an SDR scene draw, the shader samples once and
+writes the same color to the back buffer and the existing HUD-free
+texture. Both get the same letterbox clear. The presenter restores
+the texture to its previous resting state before the usual HUD and
+overlay passes draw to the back buffer alone.
+
+This removes a full CopyResource and the back buffer's round trip
+through COPY_SOURCE on those frames. At 3840×2160 the logical copy
+payload is 31.64 MiB. Both surfaces still receive writes. The cost of
+the additional render target and actual memory traffic depend on the GPU.
+There is no additional history buffer or synchronization point.
+Pipeline setup failure falls back to the original draw and copy.
+Direct whole-frame copies, HDR and other FG paths stay unchanged.
+
+The Windows test in `crates/jaxe-gpu/src/planes/aurora_pair.rs` uses
+D3D12 WARP to compare both readbacks byte for byte with the draw and
+copy path, including scaled 4K output, exposure, aspect bars and a HUD.
+For hardware validation, check `SDR scenes paired N copied M` in a GPU
+trace. These counts exclude paths that never needed the extra SDR copy.
+Use normal Play for timed comparisons with identical warmup, FG, camera
+route, exposure, detail filter and streaming budget. Record real frame
+times and lows separately from generated FPS. Check the HUD and motion
+on the actual display before enabling this by default.

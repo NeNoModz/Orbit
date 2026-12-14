@@ -28,6 +28,22 @@ use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
+// Both outputs of the experimental SDR pass come from the existing shader.
+// Compile this extra entry only when the user opts in on a compatible chain.
+const PAIR_ENTRY: &str = r#"
+struct ScenePair {
+    float4 display : SV_Target0;
+    float4 hudless : SV_Target1;
+};
+ScenePair scene_pair(Corner c) {
+    float4 color = sdr_color(plane.Sample(stretch, c.uv));
+    ScenePair result;
+    result.display = color;
+    result.hudless = color;
+    return result;
+}
+"#;
+
 const SOURCE: &str = r#"
 Texture2D<float4> plane : register(t0);
 Texture2D<float4> overlay_plane : register(t1);
@@ -111,6 +127,14 @@ float3 light(float3 c, uint space) {
     }
     return x;
 }
+float4 sdr_color(float4 col) {
+    // The plain SDR path: one plane over the back buffer, as before.
+    if (exposure_mul != 1.0) {
+        float3 lin = pow(max(col.rgb, 0.0), 2.2) * exposure_mul;
+        col.rgb = pow(saturate(lin), 1.0 / 2.2);
+    }
+    return col;
+}
 float4 texel(Corner c) : SV_Target {
     float4 col = plane.Sample(stretch, c.uv);
     // flags & 1: the HDR composer, both planes blended in linear light and
@@ -148,12 +172,7 @@ float4 texel(Corner c) : SV_Target {
         }
         return float4(linear_to_pq(sum), 1.0);
     }
-    // The plain SDR path: one plane over the back buffer, as before.
-    if (exposure_mul != 1.0) {
-        float3 lin = pow(max(col.rgb, 0.0), 2.2) * exposure_mul;
-        col.rgb = pow(saturate(lin), 1.0 / 2.2);
-    }
-    return col;
+    return sdr_color(col);
 }
 "#;
 
@@ -305,7 +324,7 @@ impl Pass {
         if let Some((_, _, pipeline)) = made.iter().find(|m| (m.0, m.1) == (format.0, blend)) {
             return pipeline.clone();
         }
-        let pipeline = match self.make(device, format, blend) {
+        let pipeline = match self.make(device, format, blend, false) {
             Ok(pipeline) => Some(pipeline),
             Err(e) => {
                 tracing::warn!(error = %e, format = format.0, blend, "present planes: no pipeline to draw one, it is not shown");
@@ -316,10 +335,21 @@ impl Pass {
         pipeline
     }
 
-    fn make(&self, device: &ID3D12Device, format: DXGI_FORMAT, blend: bool) -> windows::core::Result<ID3D12PipelineState> {
+    fn make(
+        &self,
+        device: &ID3D12Device,
+        format: DXGI_FORMAT,
+        blend: bool,
+        paired: bool,
+    ) -> windows::core::Result<ID3D12PipelineState> {
         use windows::core::s;
         let vs = crate::host::compile(SOURCE, s!("corner"), s!("vs_5_1"))?;
-        let ps = crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?;
+        let ps = if paired {
+            debug_assert!(!blend && format == PAIR_FORMAT);
+            crate::host::compile(&[SOURCE, PAIR_ENTRY].concat(), s!("scene_pair"), s!("ps_5_1"))?
+        } else {
+            crate::host::compile(SOURCE, s!("texel"), s!("ps_5_1"))?
+        };
         let code = |bytes: &[u8]| D3D12_SHADER_BYTECODE { pShaderBytecode: bytes.as_ptr().cast(), BytecodeLength: bytes.len() };
         let mut blending = D3D12_BLEND_DESC::default();
         blending.RenderTarget[0] = D3D12_RENDER_TARGET_BLEND_DESC {
@@ -336,6 +366,11 @@ impl Pass {
         };
         let mut targets = [DXGI_FORMAT_UNKNOWN; 8];
         targets[0] = format;
+        if paired {
+            // IndependentBlendEnable is false. Both render targets inherit
+            // slot zero's full RGBA write mask with blending disabled.
+            targets[1] = format;
+        }
         // SAFETY: the description points at live data through the call.
         unsafe {
             let desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
@@ -351,7 +386,7 @@ impl Pass {
                     ..Default::default()
                 },
                 PrimitiveTopologyType: D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE,
-                NumRenderTargets: 1,
+                NumRenderTargets: if paired { 2 } else { 1 },
                 RTVFormats: targets,
                 SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 ..Default::default()
@@ -426,6 +461,27 @@ fn draw(
 ) -> bool {
     let Some(pass) = pass(&host.device) else { return false };
     let Some(pipeline) = pass.pipeline(&host.device, format, blend) else { return false };
+    let target = host.rtv(0, Some(back), None);
+    let fitted = fit_window.then(|| aspect_viewport(size)).flatten();
+    issue(&host.device, list, pass, &pipeline, &[target], size, base, overlay, fitted, !blend, constants);
+    true
+}
+
+/// Common descriptor, viewport and draw logic. All targets have the
+/// dimensions, sample count and format expected by the selected pipeline.
+fn issue(
+    device: &ID3D12Device,
+    list: &ID3D12GraphicsCommandList,
+    pass: &Pass,
+    pipeline: &ID3D12PipelineState,
+    targets: &[D3D12_CPU_DESCRIPTOR_HANDLE],
+    size: [u32; 2],
+    base: (&ID3D12Resource, DXGI_FORMAT),
+    overlay: Option<(&ID3D12Resource, DXGI_FORMAT)>,
+    fitted: Option<D3D12_VIEWPORT>,
+    clear_bars: bool,
+    constants: [u32; 8],
+) {
     // Two adjacent slots. One is left unused at the end so a descriptor
     // table of two never runs past the heap.
     let slot = pass.next.fetch_add(2, Ordering::Relaxed) % (VIEWS - 1);
@@ -441,17 +497,16 @@ fn draw(
     let cpu = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: pass.cpu + (slot * pass.step) as usize };
     let cpu_over = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: cpu.ptr + pass.step as usize };
     let gpu = D3D12_GPU_DESCRIPTOR_HANDLE { ptr: pass.gpu + u64::from(slot * pass.step) };
-    let target = host.rtv(0, Some(back), None);
     // SAFETY: an open list; two slots of our heap; live resources and objects
     // (the pass's own live as long as the process).
     unsafe {
-        host.device.CreateShaderResourceView(base.0, Some(&view(base.1)), cpu);
+        device.CreateShaderResourceView(base.0, Some(&view(base.1)), cpu);
         crate::shows::wrote(cpu, Some(base.0), "as a pass's view of a plane");
-        host.device.CreateShaderResourceView(second, Some(&view(second_view)), cpu_over);
+        device.CreateShaderResourceView(second, Some(&view(second_view)), cpu_over);
         crate::shows::wrote(cpu_over, Some(second), "as a pass's view of a plane");
         list.SetDescriptorHeaps(&[Some(pass.views.clone())]);
         list.SetGraphicsRootSignature(&pass.root);
-        list.SetPipelineState(&pipeline);
+        list.SetPipelineState(pipeline);
         list.SetGraphicsRootDescriptorTable(0, gpu);
         list.SetGraphicsRoot32BitConstants(1, constants.len() as u32, constants.as_ptr().cast(), 0);
         let full = D3D12_VIEWPORT {
@@ -462,18 +517,102 @@ fn draw(
             MinDepth: 0.0,
             MaxDepth: 1.0,
         };
-        let fitted = fit_window.then(|| aspect_viewport(size)).flatten();
         let vp = fitted.unwrap_or(full);
-        if !blend && fitted.is_some() {
-            list.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
+        if clear_bars && fitted.is_some() {
+            for &target in targets {
+                list.ClearRenderTargetView(target, &[0.0, 0.0, 0.0, 1.0], None);
+            }
         }
-        list.OMSetRenderTargets(1, Some(&target), false, None);
+        list.OMSetRenderTargets(targets.len() as u32, Some(targets.as_ptr()), false, None);
         list.RSSetViewports(&[vp]);
         list.RSSetScissorRects(&[RECT { left: 0, top: 0, right: size[0] as i32, bottom: size[1] as i32 }]);
         list.IASetPrimitiveTopology(windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY(4));
         list.DrawInstanced(3, 1, 0, 0);
     }
-    true
+}
+
+const PAIR_FORMAT: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+
+/// Only the SDR RGBA8 path has been tested for exact dual-target writes.
+/// Created at swap-chain setup or format change, never in the draw loop.
+pub(crate) struct PairedScene {
+    pass: &'static Pass,
+    pipeline: ID3D12PipelineState,
+    logged: std::sync::atomic::AtomicBool,
+}
+
+fn eligible(requested: bool, proxy: bool, format: DXGI_FORMAT) -> bool {
+    requested && proxy && format == PAIR_FORMAT
+}
+
+impl PairedScene {
+    pub(crate) fn prepare(device: &ID3D12Device, format: DXGI_FORMAT) -> Option<Self> {
+        let requested = std::env::var("JAXE_XEFG_PAIRED_SCENE").as_deref() == Ok("1");
+        if !eligible(requested, crate::xefg::presents(), format) {
+            return None;
+        }
+        let pass = pass(device)?;
+        match pass.make(device, format, false, true) {
+            Ok(pipeline) => Some(Self { pass, pipeline, logged: false.into() }),
+            Err(error) => {
+                tracing::warn!(%error, "Aurora paired scene unavailable, using the XeSS scene copy");
+                None
+            }
+        }
+    }
+
+    /// The presenter supplies its existing back buffer and hudless_like
+    /// texture. Their sizes and formats match by construction. Only the back
+    /// buffer receives later HUD, overlay and screenshot work.
+    pub(crate) fn record(
+        &self,
+        host: &crate::host::Host,
+        list: &ID3D12GraphicsCommandList,
+        back: &ID3D12Resource,
+        hudless: &ID3D12Resource,
+        size: [u32; 2],
+        base: (&ID3D12Resource, DXGI_FORMAT),
+    ) {
+        let targets = [host.rtv(0, Some(back), None), host.rtv(1, Some(hudless), None)];
+        issue_pair(
+            &host.device, list, self.pass, &self.pipeline, &targets, hudless, size, base,
+            aspect_viewport(size), sdr_constants(false),
+        );
+        if !self.logged.load(Ordering::Relaxed) && !self.logged.swap(true, Ordering::Relaxed) {
+            tracing::info!(?size, "Aurora paired scene active");
+        }
+    }
+}
+
+fn issue_pair(
+    device: &ID3D12Device,
+    list: &ID3D12GraphicsCommandList,
+    pass: &Pass,
+    pipeline: &ID3D12PipelineState,
+    targets: &[D3D12_CPU_DESCRIPTOR_HANDLE; 2],
+    hudless: &ID3D12Resource,
+    size: [u32; 2],
+    base: (&ID3D12Resource, DXGI_FORMAT),
+    fitted: Option<D3D12_VIEWPORT>,
+    constants: [u32; 8],
+) {
+    use crate::host::transition;
+    use crate::xefg::HUDLESS_REST;
+    let render = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    // SAFETY: the scene copy rests in HUDLESS_REST between presents. The
+    // display target is already writable. Both views are live on this thread.
+    unsafe { list.ResourceBarrier(&[transition(hudless, HUDLESS_REST, render)]) };
+    issue(device, list, pass, pipeline, targets, size, base, None, fitted, true, constants);
+    // SAFETY: unbind both RTVs before the SDK can read the second texture.
+    unsafe {
+        list.OMSetRenderTargets(0, None, false, None);
+        list.ResourceBarrier(&[transition(hudless, render, HUDLESS_REST)]);
+    }
+}
+
+fn sdr_constants(blend: bool) -> [u32; 8] {
+    let exposure_mul = if blend { 1.0f32 } else { exposure_ev().exp2() };
+    [exposure_mul.to_bits(), crate::hdr::paper_white().to_bits(), 0, 0, 0, 0, 0, 0]
 }
 
 /// Records the plain SDR draw of one plane into `back`, blended over what is
@@ -488,8 +627,7 @@ pub(crate) fn record(
     viewed: DXGI_FORMAT,
     blend: bool,
 ) -> bool {
-    let exposure_mul = if blend { 1.0f32 } else { exposure_ev().exp2() };
-    let constants = [exposure_mul.to_bits(), crate::hdr::paper_white().to_bits(), 0, 0, 0, 0, 0, 0];
+    let constants = sdr_constants(blend);
     draw(host, list, back, size, format, (plane, viewed), None, blend, true, constants)
 }
 
@@ -565,3 +703,6 @@ mod tests {
         assert!((uw.Width - 2857.67).abs() < 1.0);
     }
 }
+
+#[cfg(test)]
+mod aurora_pair;

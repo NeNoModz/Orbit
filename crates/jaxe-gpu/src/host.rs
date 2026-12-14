@@ -13703,6 +13703,7 @@ pub(crate) fn present_flags() -> DXGI_PRESENT {
 
 struct Presenter {
     swap_chain: IDXGISwapChain3,
+    paired_scene: Option<crate::planes::PairedScene>,
     width: u32,
     height: u32,
     format: DXGI_FORMAT,
@@ -14537,6 +14538,9 @@ impl Host {
             };
             match resized {
                 Ok(()) => {
+                    if p.format != format {
+                        p.paired_scene = crate::planes::PairedScene::prepare(&self.device, format);
+                    }
                     (p.width, p.height, p.format) = (width, height, format);
                     match p.follow.current() {
                         Some((hdr10, display)) => {
@@ -14756,26 +14760,37 @@ impl Host {
                     }
                 } else {
                     if !whole {
-                        crate::planes::record(self, list, &back, [width, height], format, &base.0.texture, base.2, false);
-                        if crate::xefg::on() {
-                            // The picture before the interface planes, at the back buffer's size (XeSS FG wants both
-                            // of one size).
-                            match crate::xefg::hudless_like(&self.device, &back) {
-                                Some(hudless) => {
-                                    to(&mut state, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                                    list.ResourceBarrier(&[transition(&hudless, crate::xefg::HUDLESS_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
-                                    list.CopyResource(&hudless, &back);
-                                    list.ResourceBarrier(&[transition(&hudless, D3D12_RESOURCE_STATE_COPY_DEST, crate::xefg::HUDLESS_REST)]);
-                                    if let Some(inputs) = crate::xefg::tag(&mut trace, list, &hudless, crate::xefg::HUDLESS_REST, [width, height]) {
-                                        copy.hold(Box::new(inputs));
-                                    }
-                                    to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
-                                }
-                                None => {
-                                    if let Some(inputs) = crate::xefg::tag(&mut trace, list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
-                                        copy.hold(Box::new(inputs));
-                                    }
-                                }
+                        // The scene before the interface planes, at the size
+                        // of the swap chain. Only XeFG needs this second image.
+                        let size = [width, height];
+                        let hudless = if crate::xefg::on() {
+                            crate::xefg::hudless_like(&self.device, &back)
+                        } else {
+                            None
+                        };
+                        let pair = p.paired_scene.as_ref().zip(hudless.as_ref());
+                        if let Some((pass, scene)) = pair {
+                            pass.record(self, list, &back, scene, size, (&base.0.texture, base.2));
+                        } else {
+                            crate::planes::record(self, list, &back, size, format, &base.0.texture, base.2, false);
+                        }
+                        if let Some(scene) = hudless.as_ref() {
+                            trace.scene(pair.is_some());
+                            if pair.is_none() {
+                                to(&mut state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                                list.ResourceBarrier(&[transition(scene, crate::xefg::HUDLESS_REST, D3D12_RESOURCE_STATE_COPY_DEST)]);
+                                list.CopyResource(scene, &back);
+                                list.ResourceBarrier(&[transition(scene, D3D12_RESOURCE_STATE_COPY_DEST, crate::xefg::HUDLESS_REST)]);
+                            }
+                            if let Some(inputs) = crate::xefg::tag(&mut trace, list, scene, crate::xefg::HUDLESS_REST, size) {
+                                copy.hold(Box::new(inputs));
+                            }
+                            if pair.is_none() {
+                                to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
+                            }
+                        } else if crate::xefg::on() {
+                            if let Some(inputs) = crate::xefg::tag(&mut trace, list, &base.0.texture, D3D12_RESOURCE_STATES(0x40 | 0x80), [own.0, own.1]) {
+                                copy.hold(Box::new(inputs));
                             }
                         }
                     }
@@ -14975,6 +14990,7 @@ impl Host {
             self.log_video_memory("right after the swap chain is made");
             Ok(Presenter {
                 swap_chain,
+                paired_scene: crate::planes::PairedScene::prepare(&self.device, format),
                 width,
                 height,
                 format,

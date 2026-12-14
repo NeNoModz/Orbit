@@ -52,6 +52,7 @@ def report(lines, skip=0, duration=math.inf, top=6):
     stream_missing = 0
     fg = []
     present = defaultdict(list)
+    scenes = []
     queue = defaultdict(list)
     zones = defaultdict(list)
     card_reports = incomplete = 0
@@ -75,6 +76,8 @@ def report(lines, skip=0, duration=math.inf, top=6):
         elif m := PRESENT.search(line):
             frames = int(m[1])
             if frames:
+                if counts := re.search(r"SDR scenes paired (\d+) copied (\d+)", m[2]):
+                    scenes.append((frames, int(counts[1]), int(counts[2])))
                 for field, value in re.findall(r"(\w+) (\d+\.\d+)\b", m[2]):
                     if field != "peak":
                         present[field].append((frames, float(value)))
@@ -121,6 +124,9 @@ def report(lines, skip=0, duration=math.inf, top=6):
         out.append(f"XeSS presents with generation {sum(g for _, g in fg)}/{sum(p for p, _ in fg)}")
     if present:
         out.append("Present CPU ms/frame   " + "   ".join(f"{k} {weighted(v):.2f}" for k, v in present.items()))
+    if scenes:
+        frames, paired, copied = map(sum, zip(*scenes))
+        out.append(f"SDR scene draws   Paired {paired}   Copied {copied}   Traced presents {frames}")
     if active_seen:
         out.append("XeSS clarity activation recorded in this window")
     if not card_reports:

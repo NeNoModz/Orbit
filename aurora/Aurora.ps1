@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.24" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.24 R4" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -295,6 +295,7 @@ $distance=Choice $picture 'Object distance' 'Higher distance can increase render
 $reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
 Heading $lab 'EXPERIMENTAL SETTINGS'
 $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges for shimmer.'
+$pairedScene=SwitchRow 'XeSS paired output' 'Draw both SDR scene textures together. Requires XeSS 2x. Restart to apply.'
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
 $preload=SwitchRow 'Pipeline learning' 'Remember late graphics pipelines for the next launch.'
@@ -309,12 +310,13 @@ $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental opt
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
     $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
     $xeClarity.IsEnabled=$up.SelectedItem -eq 'XeSS'
+    $pairedScene.IsEnabled=$fg.SelectedItem -eq 'XeSS 2x'
     $cadence.IsEnabled=$fg.SelectedItem -eq 'FSR 2x'
     $streamLimit.IsEnabled=$consoleBox.SelectedItem -eq 'Series X'
     $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
@@ -453,6 +455,7 @@ function Save-Profile {
 function Set-Experiments($benchmark,$profileGpu=$false){
     $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp','natural')[$xeClarity.SelectedIndex]}else{'off'}
     $env:AURORA_XESS_DIRECTIONAL=if($up.SelectedItem -eq 'XeSS' -and $xeClarity.SelectedItem -eq 'Edge detail' -and !$benchmark){'1'}else{'0'}
+    $env:AURORA_XEFG_PAIRED_SCENE=if($pairedScene.IsChecked -and $fg.SelectedItem -eq 'XeSS 2x' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_STREAM_LIMIT=if($streamLimit.IsChecked -and $consoleBox.SelectedItem -eq 'Series X' -and !$benchmark){'1'}else{'0'}
@@ -526,13 +529,22 @@ if($Smoke){
     $fg.SelectedIndex=2
     $cadence.IsChecked=$true
     Set-Experiments $false
+    if($pairedScene.IsEnabled -or $pairedScene.IsChecked -or $env:AURORA_XEFG_PAIRED_SCENE -ne '0'){throw 'Paired scene must default off'}
+    $pairedScene.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_XEFG_PAIRED_SCENE -ne '0'){throw 'Paired scene leaked into FSR generation'}
     if(!$cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '1'){throw 'FSR cadence'}
     Set-Experiments $true
     if($env:AURORA_FSR_CADENCE -ne '0'){throw 'Benchmark cadence'}
     $fg.SelectedIndex=1
     Set-Experiments $false
     if($cadence.IsEnabled -or $env:AURORA_FSR_CADENCE -ne '0'){throw 'XeSS cadence'}
+    if(!$pairedScene.IsEnabled -or $env:AURORA_XEFG_PAIRED_SCENE -ne '1'){throw 'XeSS paired output unavailable'}
+    Set-Experiments $true
+    if($env:AURORA_XEFG_PAIRED_SCENE -ne '0'){throw 'Benchmark enabled paired output'}
     $fg.SelectedIndex=0
+    Set-Experiments $false
+    if($pairedScene.IsEnabled -or $env:AURORA_XEFG_PAIRED_SCENE -ne '0'){throw 'Paired scene leaked into FG off'}
     if($env:AURORA_COMPACT -ne '0'){throw 'Compact heaps must default off'}
     if($env:AURORA_RT_REUSE -ne '0' -or $env:AURORA_SHARE_POOL -ne '0'){throw 'Memory experiments must default off'}
     $rtReuse.IsChecked=$true
@@ -608,7 +620,9 @@ if($Smoke){
     $outputMode.SelectedIndex=0
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
+    $pairedScene.IsChecked=$false
     Restore-Preferences
+    if(!$pairedScene.IsChecked){throw 'Paired output preference lost'}
     if($xeClarity.SelectedItem -ne 'Natural'){throw 'XeSS clarity preference lost'}
     if($outputMode.SelectedIndex -ne 1){throw 'Output preference lost'}
     if($mode.SelectedIndex -ne 2 -or !$detail.IsChecked){throw 'Settings restore failed'}
@@ -623,6 +637,7 @@ if($Smoke){
     $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
     if($xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity reset failed'}
     if($outputMode.SelectedIndex -ne 0){throw 'Output reset failed'}
+    if($pairedScene.IsChecked){throw 'Paired output reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
     $mode.SelectedIndex=3
     if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}
