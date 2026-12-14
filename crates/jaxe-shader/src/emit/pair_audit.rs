@@ -7,6 +7,12 @@ use crate::{
     native::{NativeProgram, StageIo},
 };
 
+/// Fix this worker's baseline target for an offline comparison, independently
+/// of concurrent device capability probes. Does not alter runtime selection.
+pub fn with_baseline_wave<R>(lanes: u32, f: impl FnOnce() -> R) -> R {
+    lower::with_audit_max_wave(lanes, f)
+}
+
 pub struct Candidate {
     pub shader: HostShader,
     /// A named fallback rule already asks for this rewrite. It can still
@@ -71,6 +77,36 @@ mod tests {
     use crate::native::ComputeIo;
 
     #[test]
+    fn aurora_pair_audit_wave_target_is_nested_thread_local_and_unwind_safe() {
+        let before = super::super::host_uses_wave32();
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for lanes in [32, 64] {
+                let barrier = &barrier;
+                scope.spawn(move || {
+                    with_baseline_wave(lanes, || {
+                        barrier.wait();
+                        assert_eq!(super::super::host_uses_wave32(), lanes == 32);
+                        assert_eq!(lower::host_runs_wave64(), lanes == 64);
+                        with_baseline_wave(96 - lanes, || {
+                            assert_eq!(super::super::host_uses_wave32(), lanes == 64);
+                        });
+                        let caught = std::panic::catch_unwind(|| {
+                            with_baseline_wave(96 - lanes, || {
+                                std::panic::resume_unwind(Box::new(()));
+                            })
+                        });
+                        assert!(caught.is_err());
+                        assert_eq!(super::super::host_uses_wave32(), lanes == 32);
+                        assert_eq!(lower::host_runs_wave64(), lanes == 64);
+                    })
+                });
+            }
+        });
+        assert_eq!(super::super::host_uses_wave32(), before);
+    }
+
+    #[test]
     fn aurora_pair_audit_accepts_synthetic_native_input_without_changing_baseline() {
         // Load a root-table UAV, form the 64-lane index with mbcnt,
         // and store it. Keeping the cross-lane operation live matters:
@@ -119,15 +155,17 @@ mod tests {
         let bytes = super::super::container::build(&[]);
         let c = Container::parse(&bytes).unwrap();
         let p = crate::spill::build(&native).unwrap();
-        let baseline = || {
-            lower::with_forced_wave32(|| super::super::translate_built(&c, &native, &p)).unwrap()
-        };
-        let before = baseline();
-        let paired = candidate(&c, &native, &p).unwrap();
-        assert_eq!(paired.threads, 64);
-        assert!(!paired.named_fallback);
-        assert_eq!(paired.shader.stage, HwStage::Cs);
-        assert_eq!(baseline(), before);
+        for lanes in [32, 64] {
+            with_baseline_wave(lanes, || {
+                let baseline = || super::super::translate_built(&c, &native, &p).unwrap();
+                let before = baseline();
+                let paired = candidate(&c, &native, &p).unwrap();
+                assert_eq!(paired.threads, 64);
+                assert!(!paired.named_fallback);
+                assert_eq!(paired.shader.stage, HwStage::Cs);
+                assert_eq!(baseline(), before);
+            });
+        }
     }
 
     #[test]

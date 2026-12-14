@@ -22,14 +22,21 @@ if($LASTEXITCODE){throw 'Engine startup failed'}
 $translateHelp=& .\bin\jaxe.exe translate --help
 if($LASTEXITCODE -or !($translateHelp -match '--paired-audit')){throw 'Offline paired-lane audit command missing'}
 $auditEmpty=Join-Path ([IO.Path]::GetTempPath()) ('aurora-pair-audit-'+[guid]::NewGuid().ToString('N'))
+$auditWaveBefore=$env:JAXE_HOST_MAX_WAVE
 try {
     New-Item -ItemType Directory -Path $auditEmpty | Out-Null
-    $auditCsv=Join-Path $auditEmpty 'pairing.csv'
-    & .\bin\jaxe.exe translate --paired-audit $auditCsv --jobs 1 $auditEmpty
-    if($LASTEXITCODE){throw 'Empty-input paired-lane audit failed'}
-    if(!(Test-Path -LiteralPath $auditCsv) -or @(Import-Csv -LiteralPath $auditCsv).Count){throw 'Empty audit must write a header and no candidates'}
-    if((Get-Content -LiteralPath $auditCsv -First 1) -notmatch '^hash,native_instructions,.*validation,pipeline,reason$'){throw 'Audit CSV header missing'}
+    foreach($auditWave in '32','64'){
+        $env:JAXE_HOST_MAX_WAVE=$auditWave
+        $auditCsv=Join-Path $auditEmpty "pairing-$auditWave.csv"
+        $auditOutput=& .\bin\jaxe.exe translate --paired-audit $auditCsv --jobs 1 $auditEmpty
+        if($LASTEXITCODE){throw 'Empty-input paired-lane audit failed'}
+        $auditOutput | Write-Output
+        if(!($auditOutput -match "paired audit $auditWave-lane baseline target")){throw 'Audit baseline target did not match request'}
+        if(!(Test-Path -LiteralPath $auditCsv) -or @(Import-Csv -LiteralPath $auditCsv).Count){throw 'Empty audit must write a header and no candidates'}
+        if((Get-Content -LiteralPath $auditCsv -First 1) -notmatch '^hash,native_instructions,.*baseline_target_lanes,.*validation,pipeline,reason$'){throw 'Audit CSV header missing'}
+    }
 } finally {
+    $env:JAXE_HOST_MAX_WAVE=$auditWaveBefore
     if(Test-Path -LiteralPath $auditEmpty){Remove-Item -LiteralPath $auditEmpty -Recurse -Force}
 }
 $build = & .\bin\jaxe.exe build-info | ConvertFrom-Json

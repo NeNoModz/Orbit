@@ -170,6 +170,7 @@ struct Checks {
     validator: Option<Validator>,
     host: Option<(Host, emit::HostShader)>,
     pair_audit: bool,
+    baseline_lanes: u32,
     validation_requested: bool,
     pipelines_requested: bool,
 }
@@ -188,9 +189,15 @@ pub fn run(
     shader_replace::open().map_err(anyhow::Error::msg)?;
     // `JAXE_HOST_MAX_WAVE=32`: translate as for a host whose waves have
     // at most 32 lanes (as the runtime does on such a card).
+    let audit_lanes = if audit_pairs {
+        match std::env::var("JAXE_HOST_MAX_WAVE").ok().as_deref().map(str::trim) {
+            None | Some("32") => 32,
+            Some("64") => 64,
+            _ => anyhow::bail!("paired audit JAXE_HOST_MAX_WAVE must be 32 or 64"),
+        }
+    } else { 0 };
     if audit_pairs {
-        jaxe_shader::emit::set_host_max_wave(32);
-        println!("paired audit 32-lane target; candidates are not installed or used for rendering");
+        println!("paired audit {audit_lanes}-lane baseline target; candidates are not installed or used for rendering");
     } else if let Some(n) = std::env::var("JAXE_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
         jaxe_shader::emit::set_host_max_wave(n);
     }
@@ -237,6 +244,7 @@ pub fn run(
                         };
                         let mut checks = Checks {
                             pair_audit: audit_pairs,
+                            baseline_lanes: audit_lanes,
                             validation_requested: validate,
                             pipelines_requested: pipelines,
                             validator: validate
@@ -246,9 +254,14 @@ pub fn run(
                                 .then(|| Host::new().ok().map(|h| (h, host::stub_ps())))
                                 .flatten(),
                         };
-                        while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-                            translate(job, entry.path(), &seen, &mut t, &mut checks);
-                        }
+                        let mut run = || {
+                            while let Some(job) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+                                translate(job, entry.path(), &seen, &mut t, &mut checks);
+                            }
+                        };
+                        if audit_pairs {
+                            emit::pair_audit::with_baseline_wave(audit_lanes, run);
+                        } else { run(); }
                         lock(&total).merge(t);
                     });
                 }

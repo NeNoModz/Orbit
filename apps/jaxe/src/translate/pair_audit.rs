@@ -3,7 +3,7 @@
 
 use super::*;
 
-pub(super) const HEADER: &str = "hash,native_instructions,threads,named_fallback,status,baseline_bytes,baseline_replaced,candidate_bytes,bindings_equal,validation,pipeline,reason\n";
+pub(super) const HEADER: &str = "hash,native_instructions,threads,named_fallback,status,baseline_target_lanes,baseline_bytes,baseline_replaced,candidate_bytes,bindings_equal,validation,pipeline,reason\n";
 
 pub(super) struct Probe {
     hash: String,
@@ -11,6 +11,7 @@ pub(super) struct Probe {
     threads: u32,
     named: bool,
     status: &'static str,
+    baseline_lanes: u32,
     baseline_bytes: Option<usize>,
     baseline_replaced: bool,
     shader: Option<emit::HostShader>,
@@ -34,6 +35,7 @@ impl Probe {
             threads: 0,
             named: false,
             status: "refused",
+            baseline_lanes: checks.baseline_lanes,
             baseline_bytes: None,
             baseline_replaced: false,
             shader: None,
@@ -111,6 +113,7 @@ impl Probe {
             self.threads.to_string(),
             self.named.to_string(),
             self.status.to_owned(),
+            self.baseline_lanes.to_string(),
             self.baseline_bytes.map_or(String::new(), |n| n.to_string()),
             self.baseline_replaced.to_string(),
             self.shader

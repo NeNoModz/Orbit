@@ -2127,6 +2127,26 @@ fn lane_constant_masks(st: &Structured) -> bool {
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
 static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+thread_local! {
+    // Offline audit only. Device creation on another worker can update the
+    // global capabilities; an audit's requested baseline must stay fixed.
+    static AUDIT_MAX_WAVE: std::cell::Cell<Option<u32>> = const { std::cell::Cell::new(None) };
+}
+
+fn host_max_wave() -> u32 {
+    AUDIT_MAX_WAVE.get().unwrap_or_else(|| HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+pub(super) fn with_audit_max_wave<R>(lanes: u32, f: impl FnOnce() -> R) -> R {
+    assert!(matches!(lanes, 32 | 64), "audit baseline must use 32 or 64 lanes");
+    struct Restore(Option<u32>);
+    impl Drop for Restore {
+        fn drop(&mut self) { AUDIT_MAX_WAVE.set(self.0); }
+    }
+    let _restore = Restore(AUDIT_MAX_WAVE.replace(Some(lanes)));
+    f()
+}
+
 static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
@@ -2537,7 +2557,7 @@ pub fn host_uses_wave32() -> bool {
     if LANE_PAIRS.get() {
         return false;
     }
-    FORCED_WAVE32.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
+    FORCED_WAVE32.get() || host_max_wave() == 32
 }
 
 thread_local! {
@@ -2549,7 +2569,7 @@ thread_local! {
 /// too: a program may then also be translated with the forms for 32 lanes
 /// ([`with_forced_wave32`]).
 pub(super) fn host_runs_wave64() -> bool {
-    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
+    host_max_wave() == 64
 }
 
 /// Runs `f` (one program's translation) with the forms for a host of 32-lane waves, on a
