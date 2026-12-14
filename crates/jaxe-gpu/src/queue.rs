@@ -1008,7 +1008,7 @@ extern "system" fn present(
     {
         #[cfg(feature = "diagnostics")]
         if crate::capture::listed(frame) {
-            tracing::debug!(frame, resource = ?resource, layouts = ?texture.layouts(), "present: a captured frame's picture");
+            tracing::debug!(frame, resource = ?resource, layouts = ?texture.layout_ranges().collect::<Vec<_>>(), "present: a captured frame's picture");
         }
         // The planes after the first, each by its first resource.
         let over: Vec<_> = (1..planes as usize)

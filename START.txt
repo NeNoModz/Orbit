@@ -1,4 +1,4 @@
-ORBIT   /   AURORA 0.23    Windows 11 x64   |   Experimental
+ORBIT   /   AURORA 0.24    Windows 11 x64   |   Experimental
 Extract the entire archive to a new writable folder, e.g. C:\Games\Orbit.
 Keep your existing installations separate. No Jaxe install or compiler required.
 Use a supported game folder you own. The package includes no game or saves.
@@ -6,7 +6,8 @@ Use a supported game folder you own. The package includes no game or saves.
 For XeSS upscaling, try Graphics > XeSS clarity > Natural. Disable any
 driver sharpening first. Use Off to restore the original path. The filter
 uses additional GPU time and a temporary texture. Compare the same scene.
-Your 0.22 settings, data and shader-cache can be copied with the game closed.
+With the game closed, copy your 0.22 or 0.23 aurora-settings.json, jaxe.ini,
+data, shader-cache and any customized bindings.ini into this new folder.
 Keep the new launcher files and bin folder.
 
 To test the Series X slowdown, keep the same settings including frame

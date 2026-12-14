@@ -292,6 +292,7 @@ dependencies = [
  "jaxe-pipeline",
  "jaxe-shader",
  "jaxe-tracy",
+ "smallvec",
  "tracing",
  "windows",
  "windows-sys",

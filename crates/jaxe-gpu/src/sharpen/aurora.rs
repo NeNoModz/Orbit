@@ -44,7 +44,7 @@ pub(crate) fn status() -> String {
 
 // A slot can be reused only when its list retires. If all 32 are busy,
 // keep the original XeSS write for this frame without waiting.
-struct Slot {
+pub(crate) struct Slot {
     mask: Arc<AtomicU32>,
     index: u32,
 }
@@ -74,6 +74,9 @@ struct Surface {
     format: DXGI_FORMAT,
     size: [u32; 2],
     kind: usize,
+    cpu: usize,
+    gpu: u64,
+    stride: u32,
 }
 
 pub(crate) struct Filter {
@@ -208,7 +211,29 @@ impl Filter {
             format = desc.Format.0,
             "Aurora XeSS clarity scratch allocated"
         );
+        // The source and heap are immutable for the lifetime of this
+        // runtime. Populate t0 once per pair before publishing the surface.
+        // Neither the SDK nor a later frame writes to these descriptors.
+        // SAFETY: every even index is in the private heap and the live
+        // single-mip resource has a supported typed shader view.
+        let (cpu, gpu, stride) = unsafe {
+            let cpu = self.views.GetCPUDescriptorHandleForHeapStart().ptr;
+            let gpu = self.views.GetGPUDescriptorHandleForHeapStart().ptr;
+            let stride = self
+                .device
+                .GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+            for i in (0..VIEWS).step_by(2) {
+                let view = D3D12_CPU_DESCRIPTOR_HANDLE {
+                    ptr: cpu + (i * stride) as usize,
+                };
+                self.device.CreateShaderResourceView(&resource, None, view);
+            }
+            (cpu, gpu, stride)
+        };
         Some(Surface {
+            cpu,
+            gpu,
+            stride,
             resource,
             format: desc.Format,
             size,
@@ -243,24 +268,20 @@ impl Filter {
             return None;
         }
         let slot = Slot::reserve(&self.slots)?;
-        // Both textures are single-mip, typed 2D textures. The default
-        // views cover exactly this mip. Slot remains owned through retirement.
-        let device = &self.device;
-        // SAFETY: the two descriptors are in a private, exclusively leased pair.
-        let table = unsafe {
-            let step =
-                device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-            let base = self.views.GetCPUDescriptorHandleForHeapStart().ptr;
-            let cpu = |i: u32| D3D12_CPU_DESCRIPTOR_HANDLE {
-                ptr: base + ((slot.index * 2 + i) * step) as usize,
-            };
-            device.CreateShaderResourceView(&surface.resource, None, cpu(0));
-            device.CreateUnorderedAccessView(target, None::<&ID3D12Resource>, None, cpu(1));
-            D3D12_GPU_DESCRIPTOR_HANDLE {
-                ptr: self.views.GetGPUDescriptorHandleForHeapStart().ptr
-                    + u64::from(slot.index * 2 * step),
-            }
+        // Only u0 depends on the target handed to us for this frame.
+        let first = slot.index * 2 * surface.stride;
+        let output = D3D12_CPU_DESCRIPTOR_HANDLE {
+            ptr: surface.cpu + (first + surface.stride) as usize,
         };
+        let table = D3D12_GPU_DESCRIPTOR_HANDLE {
+            ptr: surface.gpu + u64::from(first),
+        };
+        // SAFETY: the checked, typed 2D target has one mip. This pair's
+        // output descriptor is exclusively leased through list retirement.
+        unsafe {
+            self.device
+                .CreateUnorderedAccessView(target, None::<&ID3D12Resource>, None, output);
+        }
         Some(Prepared {
             filter: self,
             surface,
@@ -282,7 +303,9 @@ impl Prepared<'_> {
         &self.surface.resource
     }
 
-    pub(crate) fn record(self, list: &HostList) {
+    /// Keep the returned descriptor lease with the runtime until the list retires.
+    #[must_use]
+    pub(crate) fn record(self, list: &HostList) -> Slot {
         let filter = self.filter;
         let [width, height] = self.surface.size;
         let args = [
@@ -311,7 +334,6 @@ impl Prepared<'_> {
             cmd.Dispatch(width.div_ceil(8), height.div_ceil(8), 1);
         }
         barriers::record_textures(cmd, &[restore]);
-        list.hold(Box::new(self.slot));
         if !filter.logged.load(Relaxed) && !filter.logged.swap(true, Relaxed) {
             ACTIVE.store(true, Relaxed);
             tracing::info!(
@@ -321,6 +343,7 @@ impl Prepared<'_> {
                 "Aurora XeSS clarity active"
             );
         }
+        self.slot
     }
 }
 
@@ -417,7 +440,21 @@ mod tests {
         let b = filter.prepare(0, &output, [67, 31]).unwrap();
         assert_eq!(a.input(), b.input());
         assert_ne!(a.input(), &output);
-        assert_ne!(a.table.ptr, b.table.ptr);
+        assert_eq!(b.table.ptr - a.table.ptr, 2 * u64::from(a.surface.stride));
+        let first = a.table.ptr;
+        let others: Vec<_> = (2..32)
+            .map(|_| filter.prepare(0, &output, [67, 31]).unwrap())
+            .collect();
+        assert_eq!(
+            others.last().unwrap().table.ptr,
+            first + 62 * u64::from(a.surface.stride)
+        );
+        assert!(filter.prepare(0, &output, [67, 31]).is_none());
+        drop(a);
+        assert_eq!(
+            filter.prepare(0, &output, [67, 31]).unwrap().table.ptr,
+            first
+        );
         assert!(filter.prepare(2, &output, [67, 31]).is_none());
     }
 }

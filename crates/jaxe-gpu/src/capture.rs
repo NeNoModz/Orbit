@@ -1150,9 +1150,10 @@ fn dump_one(
     let texture = &copy.texture;
     // Every submission has run: the texture is in the layouts they left,
     // and the dump's list takes it to where a copy reads it and back.
-    let (there, back) = crate::barriers::bracket(copy, crate::barriers::ACCESS_COPY_SOURCE);
+    let mut batch = crate::barriers::TextureBatch::default();
+    batch.add(copy, crate::barriers::ACCESS_COPY_SOURCE);
     let read = {
-        crate::barriers::record_textures(&list.list, &there);
+        crate::barriers::record_textures(&list.list, &batch.before);
         let read = read_back(&host.device, &list.list, texture);
         // The stencil plane of a depth-stencil target, which the title's
         // lighting reads (material class in the low bits; 0x08 "inside a
@@ -1163,7 +1164,7 @@ fn dump_one(
             && d.DepthOrArraySize == 1)
             .then(|| read_back_of(&host.device, &list.list, texture, 1))
             .flatten();
-        crate::barriers::record_textures(&list.list, &back);
+        crate::barriers::record_textures(&list.list, &batch.after);
         (read, stencil)
     };
     let (read, stencil) = read;

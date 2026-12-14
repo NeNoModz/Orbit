@@ -1,4 +1,4 @@
-# Aurora 0.23 • Standalone Windows 11 experiment
+# Aurora 0.24 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -327,3 +327,11 @@ The filter runs once after the scene is reconstructed, before the later interfac
 XeSS writes directly to a private, reusable texture. The compute pass reads that texture and writes the game output. At 3840×2160, one 16-bit float RGBA texture uses about 63.3 MiB before alignment. The shader costs GPU time. The device may skip it if the surface is unsupported, creation fails or memory headroom is low at allocation. Look for **Aurora XeSS clarity active** in logs/run-*.log.err to confirm that a dispatch was recorded. Tools → Trace GPU can measure the pass separately. Use normal Play for comparisons.
 
 Compare Off and Natural at the same 4K Quality mode with the same route, camera, XeSS 2x and streaming headroom. Check native FPS and frame-time percentiles in addition to the picture. Keep in draft until verified on the affected hardware.
+
+## 0.24 • Renderer CPU work
+
+The renderer now keeps the usual scene and HUD texture transitions in two inline lists. Longer lists expand as needed. Uploads, readbacks and frame generation use the same code. XeSS frame generation still gets a separate transition to the exact copy-source layout when required. The CPU checks compare the transition order and restore operations, including split subresources.
+
+XeSS and FSR now use bounded inline storage for the resources they move. The clarity filter prepares its fixed input views once and writes only the current output view during play. Each output slot stays with its command list until retirement. If all 32 are occupied, the frame uses the original XeSS output without waiting. There is no change to clarity strength, streaming limits, reconstruction inputs, frame generation settings, timing or cache format.
+
+For a renderer comparison use 0.23 and 0.24 with the same clarity selection and a warmed cache. For the blur comparison use 0.24 with Off and Natural. Check the GPU budget and native frame times on a long route as well as a static close-up. The CPU changes alone are unlikely to lift FPS in a GPU-limited scene.

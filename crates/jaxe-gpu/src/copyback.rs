@@ -244,21 +244,17 @@ pub(crate) fn behind(
     // Behind the runs' lists each is in the layouts they leave it in
     // (`crate::host` applied them as it took the lists): taken to where a
     // copy reads it, where those do not hold that, and back.
-    let mut to = Vec::new();
-    let mut from = Vec::new();
+    let mut batch = crate::barriers::TextureBatch::default();
     for copy in &sources {
-        let (there, back) = crate::barriers::bracket(copy, crate::barriers::ACCESS_COPY_SOURCE);
-        if !there.is_empty() {
+        if batch.add(copy, crate::barriers::ACCESS_COPY_SOURCE) {
             moved.push(Arc::as_ptr(copy) as usize);
         }
-        to.extend(there);
-        from.extend(back);
     }
     let list = last.record_behind(|list| {
         // The textures are live (the runs and the work hold them).
-        crate::barriers::record_textures(list, &to);
+        crate::barriers::record_textures(list, &batch.before);
         buffers::record(list, &kept);
-        crate::barriers::record_textures(list, &from);
+        crate::barriers::record_textures(list, &batch.after);
         readbacks::record(list, &buffer_copies);
     });
     let Some(list) = list else {

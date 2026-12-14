@@ -341,29 +341,56 @@ pub(crate) fn resolve_subresource_layout(
     Some(layout)
 }
 
-/// The texture barriers that take host texture `texture` of a title
-/// texture, at a submission (ahead of or behind its lists: the layouts it
-/// has are those of the lists submitted, `HostTexture::layouts`), to a
-/// layout in which a list of the layer's may use it with `access`
-/// ([`ACCESS_COPY_SOURCE`], [`ACCESS_COPY_DEST`] or, for a shader of the
-/// layer's that reads it, [`ACCESS_SHADER_RESOURCE`]), and those that take
-/// it back: none for a subresource whose layout holds the access. One in
-/// no layout (the title's last barrier left it UNDEFINED) is taken from
-/// and back to UNDEFINED with no access, as the specification asks.
-pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (Vec<Texture>, Vec<Texture>) {
-    let mut there = Vec::new();
-    let mut back = Vec::new();
-    for (sub, layout) in texture.layouts() {
-        if holds(layout, access) {
-            continue;
-        }
-        let [to, from] = around(&texture.texture, sub, layout, access);
-        there.push(to);
-        back.push(from);
+/// The common scene and UI case fits on the stack. Multi-plane and split
+/// subresource batches can spill without a fixed upper bound.
+#[derive(Default)]
+pub(crate) struct TextureBatch {
+    pub(crate) before: smallvec::SmallVec<[Texture; 2]>,
+    pub(crate) after: smallvec::SmallVec<[Texture; 2]>,
+}
+
+impl TextureBatch {
+    /// Append transitions and their restores in submission order. The return
+    /// value describes only this texture, for copyback's cross-queue tracking.
+    pub(crate) fn add(&mut self, texture: &crate::resource::HostTexture, access: u32) -> bool {
+        use windows::core::Interface;
+        let count = self.append(texture.texture.as_raw(), texture.layout_ranges(), access, false);
+        #[cfg(feature = "diagnostics")]
+        stats::add(stats::BRACKETS, count as u64);
+        count != 0
     }
-    #[cfg(feature = "diagnostics")]
-    stats::add(stats::BRACKETS, there.len() as u64);
-    (there, back)
+
+    /// After the initial barrier call, reuse its storage for XeFG's exact
+    /// COPY_SOURCE transitions. Only ranges skipped by the first call can
+    /// enter this batch. Their restores follow the scene and UI restores.
+    pub(crate) fn exact_copy_source(&mut self, texture: &crate::resource::HostTexture) {
+        use windows::core::Interface;
+        self.before.clear();
+        self.append(texture.texture.as_raw(), texture.layout_ranges(), ACCESS_COPY_SOURCE, true);
+    }
+
+    fn append(
+        &mut self,
+        resource: *mut core::ffi::c_void,
+        ranges: impl Iterator<Item = ([u32; 6], u32)>,
+        access: u32,
+        exact: bool,
+    ) -> usize {
+        let start = self.before.len();
+        for (sub, layout) in ranges {
+            if exact {
+                if layout == LAYOUT_COPY_SOURCE || !holds(layout, ACCESS_COPY_SOURCE) {
+                    continue;
+                }
+            } else if holds(layout, access) {
+                continue;
+            }
+            let [to, from] = around_raw(resource, sub, layout, access);
+            self.before.push(to);
+            self.after.push(from);
+        }
+        self.before.len() - start
+    }
 }
 
 /// The two barriers that take the subresources `sub` of `texture` from
@@ -371,12 +398,15 @@ pub(crate) fn bracket(texture: &crate::resource::HostTexture, access: u32) -> (V
 /// [`ACCESS_COPY_DEST`] or [`ACCESS_SHADER_RESOURCE`]) and back.
 pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, access: u32) -> [Texture; 2] {
     use windows::core::Interface;
+    around_raw(texture.as_raw(), sub, layout, access)
+}
+
+fn around_raw(resource: *mut core::ffi::c_void, sub: [u32; 6], layout: u32, access: u32) -> [Texture; 2] {
     let (to, used) = match access {
         ACCESS_COPY_DEST => (LAYOUT_COPY_DEST, SYNC_COPY),
         ACCESS_SHADER_RESOURCE => (LAYOUT_SHADER_RESOURCE, SYNC_ALL_SHADING),
         _ => (LAYOUT_COPY_SOURCE, SYNC_COPY),
     };
-    let resource = texture.as_raw();
     // (UNDEFINED holds no access, and is left and entered with no sync.)
     let (sync, held) = if layout == LAYOUT_UNDEFINED { (SYNC_NONE, ACCESS_NO_ACCESS) } else { (SYNC_ALL, ACCESS_COMMON) };
     [
@@ -1827,4 +1857,80 @@ fn title_sync_none() -> bool {
         }
         on
     })
+}
+#[cfg(test)]
+mod aurora_batch {
+    use super::*;
+
+    fn check(actual: &[Texture], expected: &[Texture]) {
+        assert_eq!(actual.len(), expected.len());
+        for (a, b) in actual.iter().zip(expected) {
+            assert_eq!(a.resource, b.resource);
+            assert_eq!(a.sub, b.sub);
+            assert_eq!(a.layout, b.layout);
+            assert_eq!(a.access, b.access);
+            assert_eq!(a.sync, b.sync);
+            assert_eq!(a.flags, b.flags);
+        }
+    }
+
+    #[test]
+    fn aurora_batch_exact_copy_follows_scene_and_ui() {
+        // Opaque identity only. No COM calls or pointer dereferences.
+        let scene = core::ptr::null_mut();
+        let ui = core::ptr::dangling_mut();
+        let layouts = (0..=24).chain([LAYOUT_UNDEFINED]).collect::<Vec<_>>();
+        let ranges = || layouts.iter().enumerate().map(|(i, &v)| ([i as u32, 0, 0, 0, 0, 0], v));
+        for access in [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST, ACCESS_SHADER_RESOURCE] {
+            let mut batch = TextureBatch::default();
+            let mut before = Vec::new();
+            let mut after = Vec::new();
+            for (sub, layout) in ranges() {
+                if !holds(layout, access) {
+                    let [to, from] = around_raw(scene, sub, layout, access);
+                    before.push(to);
+                    after.push(from);
+                }
+            }
+            assert_eq!(batch.append(scene, ranges(), access, false), before.len());
+            // A second resource with no transitions must not count as moved.
+            assert_eq!(batch.append(ui, [(WHOLE, LAYOUT_COMMON)].into_iter(), access, false), 0);
+            let [to, from] = around_raw(ui, WHOLE, LAYOUT_RENDER_TARGET, ACCESS_SHADER_RESOURCE);
+            before.push(to);
+            after.push(from);
+            assert_eq!(batch.append(ui, [(WHOLE, LAYOUT_RENDER_TARGET)].into_iter(), ACCESS_SHADER_RESOURCE, false), 1);
+            check(&batch.before, &before);
+            check(&batch.after, &after);
+            if access == ACCESS_COPY_SOURCE {
+                batch.before.clear();
+                before.clear();
+                for (sub, layout) in ranges() {
+                    if layout != LAYOUT_COPY_SOURCE && holds(layout, access) {
+                        let [to, from] = around_raw(scene, sub, layout, access);
+                        before.push(to);
+                        after.push(from);
+                    }
+                }
+                assert_eq!(batch.append(scene, ranges(), access, true), before.len());
+                check(&batch.before, &before);
+                check(&batch.after, &after);
+            }
+        }
+    }
+
+    #[test]
+    fn aurora_batch_two_planes_inline_and_split_ranges_spill() {
+        let mut batch = TextureBatch::default();
+        let texture = core::ptr::null_mut();
+        let planes = [(WHOLE, LAYOUT_RENDER_TARGET), (WHOLE, LAYOUT_UNDEFINED)];
+        assert_eq!(batch.append(texture, planes.into_iter(), ACCESS_SHADER_RESOURCE, false), 2);
+        assert!(!batch.before.spilled() && !batch.after.spilled());
+        assert_eq!(batch.before[1].sync[0], SYNC_NONE);
+        assert_eq!(batch.after[1].access[1], ACCESS_NO_ACCESS);
+        let split = (0..128).map(|mip| ([mip, 0, 0, 0, 0, 0], LAYOUT_UNORDERED_ACCESS));
+        assert_eq!(batch.append(texture, split, ACCESS_SHADER_RESOURCE, false), 128);
+        assert_eq!(batch.before.len(), 130);
+        assert_eq!(batch.after.len(), 130);
+        assert_eq!(batch.after[129].sub[0], 127);
+    }
 }

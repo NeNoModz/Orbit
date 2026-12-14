@@ -375,7 +375,7 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
                 .filter(|(b, _)| s & b != 0)
                 .fold(0, |a, (_, l)| a | l)
         };
-        let moved: Vec<(usize, u32, u32)> = used
+        let moved: smallvec::SmallVec<[(usize, u32, u32); 4]> = used
             .into_iter()
             .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some() && states[i] & needs(i) == 0)
             .map(|i| (i, legacy(states[i]), legacy(needs(i))))
@@ -390,6 +390,7 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
             crate::dlss::output_resource(list, named[OUTPUT]),
         ];
         let mut result = None;
+        let mut clarity_slot = None;
         if host.iter().all(Option::is_some) {
             // All resources and views must be ready before redirecting the XeSS
             // write. Otherwise XeSS still writes straight to the game's target.
@@ -418,7 +419,7 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
             if status == SUCCESS && let Some(pass) = sharpen {
                 // Record before the output leaves UAV layout. The runtime is
                 // retained by this list, including its private XeSS texture.
-                pass.record(list);
+                clarity_slot = Some(pass.record(list));
             }
         } else {
             static SAID: AtomicBool = AtomicBool::new(false);
@@ -432,7 +433,13 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
         let Some(result) = result else { return };
         // XeSS set descriptor heaps and a pipeline of its own on the list.
         state.after_foreign(list);
-        list.hold(Box::new(runtime.clone()));
+        // One retirement record owns both the optional view lease and
+        // the runtime. Never reuse an output descriptor on an active list.
+        if let Some(slot) = clarity_slot {
+            list.hold(Box::new((slot, runtime.clone())));
+        } else {
+            list.hold(Box::new(runtime.clone()));
+        }
         if result != SUCCESS {
             FAILED.fetch_add(1, Relaxed);
             static SAID: AtomicBool = AtomicBool::new(false);

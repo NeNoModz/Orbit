@@ -1678,7 +1678,7 @@ pub(crate) fn present(
         }
         // SAFETY: an open list of ours; the title's textures, read where
         // the layouts they have hold a copy's read or bracketed to where
-        // one does (`crate::barriers::bracket`); our pictures and copies in
+        // one does (`crate::barriers::TextureBatch`); our pictures and copies in
         // their states of rest, which they are left in.
         unsafe {
             let shown_access = if convert {
@@ -1686,13 +1686,12 @@ pub(crate) fn present(
             } else {
                 crate::barriers::ACCESS_COPY_SOURCE
             };
-            let (mut read, mut unread) = crate::barriers::bracket(shown, shown_access);
+            let mut batch = crate::barriers::TextureBatch::default();
+            batch.add(shown, shown_access);
             for plane in over {
-                let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_COPY_SOURCE);
-                read.extend(there);
-                unread.extend(from);
+                batch.add(plane.0, crate::barriers::ACCESS_COPY_SOURCE);
             }
-            crate::barriers::record_textures(list, &read);
+            crate::barriers::record_textures(list, &batch.before);
             if convert {
                 list.ResourceBarrier(&[transition(
                     &pictures.kept,
@@ -1731,7 +1730,7 @@ pub(crate) fn present(
                 list.CopyResource(ours, &plane.0.texture);
                 list.ResourceBarrier(&[transition(ours, D3D12_RESOURCE_STATE_COPY_DEST, OVER_REST)]);
             }
-            crate::barriers::record_textures(list, &unread);
+            crate::barriers::record_textures(list, &batch.after);
             if failure.is_none() && let Some(feature) = &feature {
                 let to_write: Vec<_> = pictures
                     .generated

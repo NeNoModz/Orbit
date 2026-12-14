@@ -8016,7 +8016,7 @@ impl Host {
     /// `crate::texevents` into title texture objects' host copies (the
     /// video planes). One list takes each texture from the layouts the
     /// lists submitted so far left it in to the copy destination layout
-    /// where those do not hold a copy's write (`crate::barriers::bracket`),
+    /// where those do not hold a copy's write (`crate::barriers::TextureBatch`),
     /// copies every upload in event order, and takes it back.
     fn object_send(&self, number: u64) {
         let _zone = jaxe_tracy::zone!("object_send");
@@ -8027,15 +8027,12 @@ impl Host {
         self.graphics_send(crate::queues::SEND_OBJECT_TEXTURES, |t| uploads.iter().any(|u| t.textures.contains_key(&(std::sync::Arc::as_ptr(&u.host) as usize))));
         // Each texture is taken once to the copy layout and once out of it.
         let mut seen = std::collections::BTreeSet::new();
-        let mut to_copy = Vec::new();
-        let mut back = Vec::new();
+        let mut batch = crate::barriers::TextureBatch::default();
         for u in &uploads {
             if !seen.insert(std::sync::Arc::as_ptr(&u.host) as usize) {
                 continue;
             }
-            let (there, from) = crate::barriers::bracket(&u.host, crate::barriers::ACCESS_COPY_DEST);
-            to_copy.extend(there);
-            back.extend(from);
+            batch.add(&u.host, crate::barriers::ACCESS_COPY_DEST);
         }
         let Some((lease, list)) = self.small_list() else {
             fail(format_args!("no host list for the texture events' uploads into texture objects"));
@@ -8046,7 +8043,7 @@ impl Host {
         // inside them.
         let sent = unsafe {
             (|| -> windows::core::Result<()> {
-                crate::barriers::record_textures(&list, &to_copy);
+                crate::barriers::record_textures(&list, &batch.before);
                 for u in &uploads {
                     for &(subresource, footprint) in &u.copies {
                         let to = D3D12_TEXTURE_COPY_LOCATION {
@@ -8062,7 +8059,7 @@ impl Host {
                         list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
                     }
                 }
-                crate::barriers::record_textures(&list, &back);
+                crate::barriers::record_textures(&list, &batch.after);
                 crate::cardzones::layer_close(&list);
                 crate::submitzones::host(|| -> windows::core::Result<()> {
                     list.Close()?;
@@ -14308,14 +14305,14 @@ impl Host {
         // how the title says it is encoded.
         let base_space = crate::hdr::plane_space(spaces[0], desc.Format, told_hdr);
         let mut base = (shown, desc.Format, viewed, desc.Width as u32, desc.Height, base_space);
-        let mut over: Vec<(
+        let mut over: smallvec::SmallVec<[(
             &crate::resource::HostTexture,
             DXGI_FORMAT,
             DXGI_FORMAT,
             u32,
             u32,
             crate::hdr::Space,
-        )> = over
+        ); 2]> = over
             .iter()
             .enumerate()
             .filter_map(|(i, plane)| {
@@ -14351,7 +14348,7 @@ impl Host {
         // read as SDR and the interface is covered. Pick the first HDR plane
         // among all of them, keeping the others in their order.
         if told_hdr {
-            let mut all = Vec::with_capacity(1 + over.len());
+            let mut all = smallvec::SmallVec::<[_; 2]>::with_capacity(1 + over.len());
             all.push(base);
             all.extend(over.drain(..));
             let base_at = all
@@ -14504,7 +14501,7 @@ impl Host {
         // HDR10 chain is supported; the SDR way down from a refused HDR10
         // chain is not.
         let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
-        let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.2, plane.5)).collect();
+        let laid: smallvec::SmallVec<[crate::dlssfg::Over<'_>; 2]> = over.iter().map(|plane| (plane.0, plane.2, plane.5)).collect();
         let plain = read_now || out == Some(crate::hdr::Out::Sdr);
         if crate::dlssfg::present(
             self,
@@ -14556,34 +14553,17 @@ impl Host {
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
             let reads = if whole { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
-            let (mut read, mut unread) = crate::barriers::bracket(base.0, reads);
+            let mut batch = crate::barriers::TextureBatch::default();
+            batch.add(base.0, reads);
             for plane in &over {
-                let (there, from) = crate::barriers::bracket(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
-                read.extend(there);
-                unread.extend(from);
+                batch.add(plane.0, crate::barriers::ACCESS_SHADER_RESOURCE);
             }
-            crate::barriers::record_textures(list, &read);
+            crate::barriers::record_textures(list, &batch.before);
             // Intel's swap chain wants the whole HUD-less picture in exact COPY_SOURCE layout, and a
             // legacy barrier from a layout the texture is not in is undefined on AMD (upstream PR #639).
-            let exact: Vec<[crate::barriers::Texture; 2]> = if whole && crate::xefg::presents() {
-                base.0
-                    .layouts()
-                    .into_iter()
-                    .filter(|&(_, layout)| {
-                        layout != crate::barriers::LAYOUT_COPY_SOURCE
-                            && crate::barriers::holds(layout, crate::barriers::ACCESS_COPY_SOURCE)
-                    })
-                    .map(|(sub, layout)| {
-                        crate::barriers::around(&base.0.texture, sub, layout, crate::barriers::ACCESS_COPY_SOURCE)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            if !exact.is_empty() {
-                let to_copy_source: Vec<_> = exact.iter().map(|b| b[0]).collect();
-                crate::barriers::record_textures(list, &to_copy_source);
-                unread.extend(exact.into_iter().map(|b| b[1]));
+            if whole && crate::xefg::presents() {
+                batch.exact_copy_source(base.0);
+                crate::barriers::record_textures(list, &batch.before);
             }
             // XeSS frame generation: the frame's inputs, with the picture before the interface planes as the HUD-less
             // one (same size as the back buffer only when copied whole; else generation pauses for the frame).
@@ -14735,7 +14715,7 @@ impl Host {
             // Diagnostics: rows for the pass recorder's flash detector.
             #[cfg(feature = "diagnostics")]
             let rows = crate::passrec::rows(list, &base.0.texture, frame);
-            crate::barriers::record_textures(list, &unread);
+            crate::barriers::record_textures(list, &batch.after);
             if state != D3D12_RESOURCE_STATE_PRESENT {
                 to(&mut state, D3D12_RESOURCE_STATE_PRESENT);
             }

@@ -3159,7 +3159,7 @@ fn lock_written(resource: crate::object::This, mode: u8, flagged: bool, wrote: b
                 mode,
                 host_copy = %host.as_ref().map_or_else(
                     || "none yet (its making fills it)".to_string(),
-                    |h| format!("made, in host layouts {:?}", h.layouts())
+                    |h| format!("made, in host layouts {:?}", h.layout_ranges().collect::<Vec<_>>())
                 ),
                 seen = %seen,
                 "texture events: the first lock that writes a texture the host writes or wrote: its lock writes go into \

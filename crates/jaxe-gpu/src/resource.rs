@@ -1130,7 +1130,7 @@ pub(crate) struct HostTexture {
     /// has it (`crate::barriers`; applied as each list is submitted,
     /// `HostList::layouts_submitted`, under the submission lock). What the
     /// layer records of its own on the texture at a submission brackets
-    /// from it (`crate::barriers::bracket`).
+    /// from it (`crate::barriers::TextureBatch`).
     layouts: std::sync::Mutex<Layouts>,
     /// Its mips, array slices (one for a volume) and planes.
     shape: [u32; 3],
@@ -1175,6 +1175,7 @@ pub(crate) struct HostTexture {
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
 /// one for all, or one each (by subresource index: mip, then slice, then
 /// plane) once the title named some apart.
+#[derive(Clone)]
 struct Layouts {
     all: u32,
     each: Vec<u32>,
@@ -1925,13 +1926,13 @@ impl HostTexture {
     /// The layout each of its subresources has after the lists submitted
     /// so far ([`HostTexture::layouts`]), as barrier ranges: the whole
     /// texture, or each subresource by its index.
-    pub(crate) fn layouts(&self) -> Vec<([u32; 6], u32)> {
-        let layouts = self.layouts.lock().unwrap_or_else(|e| e.into_inner());
-        if layouts.each.is_empty() {
-            vec![(crate::barriers::WHOLE, layouts.all)]
-        } else {
-            layouts.each.iter().enumerate().map(|(i, &layout)| ([i as u32, 0, 0, 0, 0, 0], layout)).collect()
-        }
+    /// Take a compact snapshot under the lock. In the common whole-texture
+    /// case this copies one integer and an empty Vec without allocating.
+    /// Expand the ranges after releasing the lock, as the caller consumes them.
+    pub(crate) fn layout_ranges(&self) -> impl Iterator<Item = ([u32; 6], u32)> + use<> {
+        let Layouts { all, each } = self.layouts.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let whole = each.is_empty().then_some((crate::barriers::WHOLE, all));
+        whole.into_iter().chain(each.into_iter().enumerate().map(|(i, layout)| ([i as u32, 0, 0, 0, 0, 0], layout)))
     }
 
     /// The layout of flattened subresource `subresource` after the lists
