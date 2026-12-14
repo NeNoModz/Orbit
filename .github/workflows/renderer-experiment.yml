@@ -9,6 +9,7 @@ permissions:
   contents: read
 jobs:
   windows:
+    if: ${{ !contains(github.event.head_commit.message, '[capture-only]') }}
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -49,6 +50,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Build and check one-click GPU capture patch
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          powershell.exe -NoProfile -File .\aurora\Build-GpuCapture.ps1 -Build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-GPU-Capture-${{ github.sha }}-Windows-x64
+          path: target/GPU-Capture/
+          if-no-files-found: error
+          retention-days: 14
+  capture-only:
+    if: ${{ contains(github.event.head_commit.message, '[capture-only]') }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and check GPU capture patch
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64

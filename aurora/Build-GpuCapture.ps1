@@ -35,6 +35,7 @@ $timedLaunch=(Launch-Function $runtime).Replace("`r`n        "+$timingLine,'')
 if($timedLaunch -cne (Launch-Function $playRuntime)){throw 'Capture changed graphics, frame generation or pacing configuration'}
 $frontend=[IO.File]::ReadAllText('aurora/Aurora.ps1')
 $frontend=Replace-One $frontend "'jaxe.ps1'" "'gpu-capture-runtime.ps1'"
+$frontend=Replace-One $frontend "'-NoProfile -File " "'-NoProfile -ExecutionPolicy Bypass -File "
 $frontend=Replace-One $frontend ' -ArgumentList $arguments' ' -ArgumentList $arguments -Wait'
 $frontend=Replace-One $frontend '[void]$f.ShowDialog()' 'Run-Jaxe'
 [IO.File]::WriteAllText("$out/gpu-capture-launcher.ps1",$frontend,[Text.UTF8Encoding]::new($true))
@@ -50,4 +51,4 @@ Copy-Item docs/One-Click-GPU-Capture.md "$out/README.md"
 $manifest=@(Get-ChildItem -LiteralPath $out -File -Recurse | Sort-Object FullName | ForEach-Object {
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()+'  '+$_.FullName.Substring($out.Length+1)
 })
-$manifest | Set-Content -LiteralPath "$out/SHA256SUMS.txt"
+$manifest | Set-Content -LiteralPath "$out/GPU-Capture-SHA256SUMS.txt"
