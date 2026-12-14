@@ -52,7 +52,11 @@ pub enum ShaderError {
 /// cache made by that release stays good.
 pub fn sources() -> &'static [&'static str] {
     static SOURCES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
-    SOURCES.get_or_init(|| OWN_SOURCES.iter().map(|&(path, text)| key_sources::keyed(path, text)).collect())
+    SOURCES.get_or_init(|| {
+        let mut sources: Vec<_> = OWN_SOURCES.iter().map(|&(path, text)| key_sources::keyed(path, text)).collect();
+        sources.push(if emit::compact_encoding() { "aurora-dxil-compact-v1" } else { "aurora-dxil-plain-v1" });
+        sources
+    })
 }
 
 /// The translator's own sources ([`sources`]), by path.
@@ -62,6 +66,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("dxil.rs", include_str!("dxil.rs")),
     ("emit/alike.rs", include_str!("emit/alike.rs")),
     ("emit/bitcode.rs", include_str!("emit/bitcode.rs")),
+    ("emit/bitcode/encoding.rs", include_str!("emit/bitcode/encoding.rs")),
     ("emit/bitcode/opt.rs", include_str!("emit/bitcode/opt.rs")),
     ("emit/bitcode/pairs.rs", include_str!("emit/bitcode/pairs.rs")),
     ("emit/by_hash.rs", include_str!("emit/by_hash.rs")),

@@ -18,6 +18,8 @@ Copy-Item docs/R8-Shaders.md "$out/docs/"
 Copy-Item docs/R9-Pipeline-Preload.md "$out/docs/"
 Copy-Item docs/R1.0-Backend.md "$out/docs/"
 Copy-Item docs/Experimental-Two-XCL.md "$out/docs/"
+Copy-Item docs/XCL-Wave-Comparison.md "$out/docs/"
+Copy-Item docs/Compact-DXIL-Encoding.md "$out/docs/"
 & ./aurora/Build-Launcher.ps1 -Folder $out
 Copy-Item crates/jaxe-gpu/d3d12ma/LICENSE.txt "$notice/D3D12MA.txt"
 Copy-Item crates/jaxe-gpu/d3d12ma/NOTICES.txt "$notice/D3D12MA-NOTICES.txt"

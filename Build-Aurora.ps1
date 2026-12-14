@@ -7,8 +7,17 @@ $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
 New-Item -ItemType Directory -Force target | Out-Null
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination target/play-launcher-check.ps1
 & .\aurora\Aurora.ps1 -Test
-cargo test --locked -p jaxe-shader --lib --features host
-if($LASTEXITCODE){throw 'Shader translator tests failed'}
+try {
+    foreach($encoding in '0','1') {
+        $env:AURORA_DXIL_COMPACT=$encoding
+        cargo test --locked -p jaxe-shader --lib --features host -- --nocapture
+        if($LASTEXITCODE){throw "Shader translator tests failed for compact encoding=$encoding"}
+    }
+} finally {
+    $env:AURORA_DXIL_COMPACT='0'
+}
+cargo test --locked -p jaxe-shader --lib --release --features host aurora_benchmark_record_encoding -- --ignored --nocapture
+if($LASTEXITCODE){throw 'Shader encoding comparison failed'}
 cargo test --locked -p jaxe-shader --lib --release --features host aurora_benchmark_cached_dominators -- --ignored --nocapture
 if($LASTEXITCODE){throw 'Shader optimizer comparison failed'}
 cargo test --locked -p jaxe-pipeline --lib aurora

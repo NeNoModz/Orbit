@@ -1,5 +1,5 @@
-//! A DXIL module and its LLVM 3.7 bitcode, written with unabbreviated
-//! records only (the format DXIL fixes; codes from LLVM's `LLVMBitCodes.h`).
+//! A DXIL module and its LLVM 3.7 bitcode (codes from LLVM's `LLVMBitCodes.h`).
+//! Optional record abbreviations change only the serialized representation.
 //!
 //! Values are symbolic while the module is built ([`V`]) and numbered when
 //! it is written: functions, then constants (all at module level), then the
@@ -10,6 +10,9 @@ use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod opt;
 mod pairs;
+mod encoding;
+#[cfg(test)]
+pub(super) mod bitreader;
 
 /// Fast, deterministic non-cryptographic hasher (FxHash) for internal lookup
 /// tables that are never iterated (so output ordering never depends on hashes).
@@ -978,6 +981,10 @@ impl Module {
     }
 
     pub fn write(&self) -> Vec<u8> {
+        self.write_encoded(super::compact_encoding())
+    }
+
+    fn write_encoded(&self, compact: bool) -> Vec<u8> {
         let est_words = self
             .insts
             .len()
@@ -986,6 +993,8 @@ impl Module {
             .saturating_add(self.mds.len().saturating_mul(4))
             .saturating_add(256);
         let mut w = Writer::with_capacity(est_words);
+        // Definitions cost space too. Keep tiny modules in their plain form.
+        w.compact = compact && self.insts.len() >= 32;
         // Reusable scratch buffer for variable-length records across all blocks.
         let mut r: Vec<u64> = Vec::with_capacity(16);
         w.bytes(b"BC\xC0\xDE");
@@ -1419,7 +1428,8 @@ struct Writer {
     cur: u64,
     bits: u32,
     /// Per open block: abbreviation width, index of its length word.
-    stack: Vec<(u32, usize)>,
+    stack: Vec<(u32, usize, &'static [encoding::Pattern])>,
+    compact: bool,
 }
 
 impl Writer {
@@ -1429,6 +1439,7 @@ impl Writer {
             cur: 0,
             bits: 0,
             stack: Vec::with_capacity(4),
+            compact: false,
         }
     }
 
@@ -1483,18 +1494,28 @@ impl Writer {
         self.vbr(u64::from(width), 4);
         self.align();
         self.words.push(0);
-        self.stack.push((width, self.words.len()));
+        let patterns = if self.compact { encoding::patterns(id) } else { &[] };
+        assert!(patterns.len() + 4 <= 1usize << width);
+        self.stack.push((width, self.words.len(), patterns));
+        for pattern in patterns {
+            self.define_pattern(pattern);
+        }
     }
 
     fn exit(&mut self) {
         self.emit(0, self.width()); // END_BLOCK
         self.align();
-        let (_, start) = self.stack.pop().expect("open block");
+        let (_, start, _) = self.stack.pop().expect("open block");
         self.words[start - 1] = (self.words.len() - start) as u32;
     }
 
     /// An unabbreviated record.
     fn record(&mut self, code: u64, ops: &[u64]) {
+        let patterns = self.stack.last().map_or(&[][..], |b| b.2);
+        if let Some((i, pattern)) = patterns.iter().enumerate().find(|(_, p)| p.matches(code, ops)) {
+            self.pattern_record(i as u64 + 4, pattern, ops);
+            return;
+        }
         self.emit(3, self.width());
         self.vbr(code, 6);
         self.vbr(ops.len() as u64, 6);

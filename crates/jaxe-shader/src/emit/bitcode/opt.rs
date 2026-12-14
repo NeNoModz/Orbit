@@ -2261,6 +2261,50 @@ mod tests {
     }
 
     #[test]
+    fn aurora_record_encodings_preserve_seeded_modules() {
+        let mut sizes = [0usize; 2];
+        for seed in 0..256 {
+            let mut m = build_random_module(seed);
+            for optimized in [false, true] {
+                if optimized { m.optimise(ALL); m.single_latches(); }
+                let plain = m.write_encoded(false);
+                let compact = m.write_encoded(true);
+                assert_eq!(
+                    super::super::bitreader::records(&plain),
+                    super::super::bitreader::records(&compact),
+                    "seed {seed}, optimized {optimized}",
+                );
+                sizes[0] += plain.len();
+                sizes[1] += compact.len();
+            }
+        }
+        assert!(sizes[1] < sizes[0], "{sizes:?}");
+        println!("512 synthetic modules: plain {} bytes, compact {} bytes", sizes[0], sizes[1]);
+    }
+
+    #[test]
+    #[ignore = "release encoding CPU/size comparison; no driver or gameplay measurement"]
+    fn aurora_benchmark_record_encoding() {
+        use std::{hint::black_box, time::Instant};
+        let modules: Vec<_> = (0..64).map(|seed| {
+            let mut m = build_random_module(seed);
+            m.optimise(ALL);
+            m.single_latches();
+            m
+        }).collect();
+        let mut elapsed = [std::time::Duration::ZERO; 2];
+        let mut bytes = [0usize; 2];
+        for round in 0..8 {
+            for mode in [round % 2, 1 - round % 2] {
+                let began = Instant::now();
+                for m in &modules { bytes[mode] += black_box(m.write_encoded(mode == 1)).len(); }
+                elapsed[mode] += began.elapsed();
+            }
+        }
+        println!("512 encodes per mode: plain {} bytes / {:?}; compact {} bytes / {:?}", bytes[0], elapsed[0], bytes[1], elapsed[1]);
+    }
+
+    #[test]
     #[ignore = "release microbenchmark"]
     fn benchmark_bitcode_opt_and_write() {
         use std::hint::black_box;

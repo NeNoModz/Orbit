@@ -282,6 +282,7 @@ $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 
 $pacing=SwitchRow 'Short CPU waits' 'Try this pacing option with frame generation off.'
 $preload=SwitchRow 'Pipeline learning' 'Prepare graphics pipelines that caused stalls on earlier runs. Restart to apply.'
 $xclCompile=SwitchRow 'XCL compile lanes' 'Limit large background pipeline builds. Experimental; restart to apply.'
+$dxilCompact=SwitchRow 'Compact shader encoding' 'Use smaller DXIL records. Experimental; uses a separate shader cache. Restart to apply.'
 $streamLimit=SwitchRow 'Streaming headroom' 'Series X only. Limit streaming to 5,632 MB on restart. May cause texture pop-in.'
 $rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tracing batches. Restart to apply.'
 $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'
@@ -290,7 +291,7 @@ $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for V
 Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
+$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
@@ -430,6 +431,7 @@ function Set-Experiments($benchmark){
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_XCL_COMPILE=if($xclCompile.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:AURORA_DXIL_COMPACT=if($dxilCompact.IsChecked -and !$benchmark){'1'}else{'0'}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_FSR_CADENCE=if($cadence.IsChecked -and $fg.SelectedItem -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
@@ -467,6 +469,16 @@ if($Smoke){
     $xclCompile.IsChecked=$false
     Set-Experiments $false
     Write-Output 'Verified XCL compile lanes toggle without changing pacing or reconstruction controls'
+    if($env:AURORA_DXIL_COMPACT -ne '0'){throw 'Compact shader encoding must default off'}
+    $dxilCompact.IsChecked=$true
+    Set-Experiments $false
+    if($env:AURORA_DXIL_COMPACT -ne '1'){throw 'Compact shader encoding switch failed'}
+    foreach($name in $timingNames){if([Environment]::GetEnvironmentVariable($name) -ne $timingBefore[$name]){throw "Compact shader encoding changed $name"}}
+    Set-Experiments $true
+    if($env:AURORA_DXIL_COMPACT -ne '0'){throw 'Compact shader encoding leaked into benchmark route'}
+    $dxilCompact.IsChecked=$false
+    Set-Experiments $false
+    Write-Output 'Verified compact shader encoding toggle without changing pacing or reconstruction controls'
     if($env:AURORA_TRACE_GPU -ne '0'){throw 'Profiling enabled in Play'}
     if($env:AURORA_VRAM -ne '0'){throw 'Pressure control must default off'}
     if($env:AURORA_STREAM_LIMIT -ne '0'){throw 'Streaming change must be opt-in'}

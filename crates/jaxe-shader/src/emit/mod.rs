@@ -119,6 +119,13 @@ use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};
 use crate::{ShaderError, io, ir, resource, structure};
 
+/// Experimental serialization only; fixed for the process and included in
+/// the translation cache identity by `crate::sources`.
+pub(crate) fn compact_encoding() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("AURORA_DXIL_COMPACT").is_ok_and(|v| v == "1"))
+}
+
 pub use sampler::StaticSampler;
 pub use lower::{
     bvh_fences_enabled, heap_first_lane, heap_nonuniform_programs, host_uses_wave32, set_host_amd,
