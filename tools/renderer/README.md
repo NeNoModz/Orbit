@@ -1,5 +1,9 @@
 # Aurora output experiment
 
+For batch inspection of compiled shader register/scratch metadata from RGP
+captures, see [Batch shader optimization](../../docs/Batch-Shader-Optimization.md).
+This is an offline inventory, not a renderer setting or a timing decoder.
+
 Aurora 0.17 includes an optional Highlights variant for the final
 full-screen color pass. The Original mode is the default. The offline
 probe compiles the same source and flags as the production build.
