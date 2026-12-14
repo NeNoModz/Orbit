@@ -823,6 +823,10 @@ impl Shader {
                 }
             }
         }
+        // Try after value numbering: no later IR pass should hoist this back.
+        if super::bitcode::orbit_gather3_liverange::enabled(super::by_hash::current_hash()) {
+            self.m.orbit_gather3_sink_integer_ops();
+        }
         let mut resources = None;
         let mut bindings = Vec::new();
         let i32c = |s: &mut Self, v: u32| {

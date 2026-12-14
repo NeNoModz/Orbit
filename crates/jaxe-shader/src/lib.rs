@@ -68,6 +68,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/bitcode.rs", include_str!("emit/bitcode.rs")),
     ("emit/bitcode/encoding.rs", include_str!("emit/bitcode/encoding.rs")),
     ("emit/bitcode/opt.rs", include_str!("emit/bitcode/opt.rs")),
+    ("emit/bitcode/orbit_gather3_liverange.rs", include_str!("emit/bitcode/orbit_gather3_liverange.rs")),
     ("emit/bitcode/pairs.rs", include_str!("emit/bitcode/pairs.rs")),
     ("emit/by_hash.rs", include_str!("emit/by_hash.rs")),
     ("emit/container.rs", include_str!("emit/container.rs")),
