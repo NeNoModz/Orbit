@@ -117,7 +117,7 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     lds_st(t4, 0u);                             // 0x54
 #if defined(ORBIT_SORT_SKIP_EMPTY) && ORBIT_SORT_SKIP_EMPTY == 1
     bool may_skip = g > 0u && g < 32u;
-    if (may_skip && index == 0u) any_possible_work = 0u;
+    if (index == 0u) any_possible_work = 0u;
 #endif
 
     // 0x60: the count, the dword at byte g * 32 of table 1 +0x0's buffer.
@@ -132,14 +132,12 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     GroupMemoryBarrierWithGroupSync();          // 0x6c
 
 #if defined(ORBIT_SORT_SKIP_EMPTY) && ORBIT_SORT_SKIP_EMPTY == 1
-    // Don't assume a UAV load is uniform: vote on the actual count value
-    // used by each lane below. Both the vote region and return are uniform.
-    if (may_skip)
-    {
-        if (n > MAX_PROVEN_EMPTY_COUNT) InterlockedOr(any_possible_work, 1u);
-        GroupMemoryBarrierWithGroupSync();
-        if (any_possible_work == 0u) return;
-    }
+    // Don't assume a UAV load is uniform: vote on each lane's actual count.
+    // All lanes reach the barrier. After it, the vote is shared and no
+    // lane writes it again, so the return decision is group-uniform.
+    if (may_skip && n > MAX_PROVEN_EMPTY_COUNT) InterlockedOr(any_possible_work, 1u);
+    GroupMemoryBarrierWithGroupSync();
+    if (may_skip && any_possible_work == 0u) return;
 #endif
 
     // 0x74-0x90: the list's first element, c0 * g * c1.
