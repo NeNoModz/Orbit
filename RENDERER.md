@@ -1,5 +1,14 @@
 # Orbit renderer engineering plan
 
+## Experimental Two status
+
+The `experimental-two` branch starts at R1.0 Candidate 1. Its first XCL-
+inspired integration adds opt-in large background construction lanes with
+nonblocking worker deferral and request promotion. The original
+`experiment/custom-renderer` branch remains the comparison base. See
+[the focused review](docs/Experimental-Two-XCL.md) for implemented behavior,
+limitations and hardware comparisons still needed.
+
 ## R1.0 Candidate 1 status
 
 The candidate builds on R9. Aurora's completion-stamped resource queue is

@@ -1,4 +1,4 @@
-# Aurora R1.0 Candidate 1 • Standalone Windows 11 experiment
+# Aurora Experimental Two • Standalone Windows 11 experiment
 
 Modified 2026-12-14 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -488,3 +488,18 @@ cadence, FSR/XeSS inputs and rendering settings are unchanged. Shader caches
 remain valid. See [the backend review](docs/R1.0-Backend.md) for scope and
 verification. This remains a Jaxe-derived backend and an experimental
 candidate; hardware tests and release acceptance remain outstanding.
+
+## Experimental Two • XCL-style compile lanes
+
+This branch starts from R1.0 Candidate 1 and independently adapts XCL's
+documented large-pipeline scheduling concept. It retains the Jaxe-derived
+backend. Select **Experiments → XCL compile lanes** and restart to test it.
+The option starts off. Pipeline learning is a separate existing switch.
+
+Large background pipeline construction uses one lane at 256 KiB of main
+translated stage bytecode and another at 4 MiB. Busy jobs are deferred so
+workers can take small jobs or actual requests. Requested pipelines bypass
+the background limit. This is a construction-size estimate, including
+cached loads; it is not a strict process-memory cap. Pacing, frame generation,
+FSR/XeSS inputs and wait budgets are unchanged. Compare on/off at identical
+settings and cache warmth. See [the focused review](docs/Experimental-Two-XCL.md).

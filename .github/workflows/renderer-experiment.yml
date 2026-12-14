@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - experiment/custom-renderer
+      - experimental-two
   workflow_dispatch:
 permissions:
   contents: read

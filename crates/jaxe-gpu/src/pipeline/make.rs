@@ -30,6 +30,7 @@
 //! passes and frames read ([`Pending::lasting`]).
 
 mod aurora_preload;
+mod compile_lanes;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
@@ -38,6 +39,7 @@ use std::time::{Duration, Instant};
 
 use super::Shader;
 use super::host::{GraphicsState, HostPipeline};
+use compile_lanes::{Lane, Lanes};
 
 /// What a host pipeline is made from, and the host pipeline once made.
 pub(crate) struct Pending {
@@ -230,6 +232,29 @@ impl Pending {
     /// Whether it is a compute pipeline.
     fn computes(&self) -> bool {
         matches!(self.shaders.as_slice(), [only] if only.stage == "compute")
+    }
+
+    /// Resolve the same primary stages the host constructor uses. The
+    /// existing OnceLocks/cache retain the results for construction. No
+    /// translated program is changed or split. Generated quad/rectangle
+    /// helper stages are not part of this scheduling-size estimate.
+    fn preparation_lane(&self) -> Option<Lane> {
+        if left_out(&self.shaders).is_some() { return None; }
+        let compute = self.computes();
+        if !compute && self.shaders.iter().any(|s| !matches!(s.stage, "vertex" | "mesh" | "pixel")) {
+            return None;
+        }
+        let first = if compute { self.shaders.first() } else {
+            self.shaders.iter().find(|s| s.stage == "mesh")
+                .or_else(|| self.shaders.iter().find(|s| s.stage == "vertex"))
+        }?;
+        let pixel = (!compute).then(|| self.shaders.iter().find(|s| s.stage == "pixel")).flatten();
+        let mut bytes = 0usize;
+        for s in std::iter::once(first).chain(pixel) {
+            let translated = if self.base.is_some() && s.stage == "pixel" { s.quad_translated() } else { s.translated() }?;
+            bytes = bytes.saturating_add(translated.host.dxil.len());
+        }
+        compile_lanes::classify(bytes)
     }
 
     /// Whether what a draw or dispatch with it would have written can be
@@ -1339,12 +1364,15 @@ const QUEUED: u8 = 1;
 const PREDICTED: u8 = 2;
 /// A draw or dispatch asks for it now ([`ready`]): ahead of the queued.
 const REQUESTED: u8 = 3;
-const MAKING: u8 = 4;
+const DEFERRED: u8 = 4;
+const MAKING: u8 = 5;
 
 struct Queue {
     queued: VecDeque<Arc<Pending>>,
     predicted: VecDeque<Arc<Pending>>,
     requested: VecDeque<Arc<Pending>>,
+    deferred: [VecDeque<Arc<Pending>>; 2],
+    lanes: Lanes,
 }
 
 impl Queue {
@@ -1353,6 +1381,8 @@ impl Queue {
             queued: VecDeque::new(),
             predicted: VecDeque::new(),
             requested: VecDeque::new(),
+            deferred: [VecDeque::new(), VecDeque::new()],
+            lanes: Lanes::new(),
         }
     }
 
@@ -1360,7 +1390,7 @@ impl Queue {
     /// Returns whether it is new to the queue, or `None` if nothing changed.
     fn push(&mut self, p: &Arc<Pending>, priority: u8) -> Option<bool> {
         let prev = p.queue_state.load(Ordering::Relaxed);
-        if prev >= priority {
+        if (prev == DEFERRED && priority != REQUESTED) || (prev != DEFERRED && prev >= priority) {
             return None;
         }
         p.queue_state.store(priority, Ordering::Relaxed);
@@ -1382,17 +1412,59 @@ impl Queue {
         let p = requested.or_else(|| {
             std::iter::from_fn(|| self.predicted.pop_front())
                 .find(|p| p.queue_state.load(Ordering::Relaxed) == PREDICTED)
-        }).or_else(|| {
+        }).or_else(|| self.pop_deferred()).or_else(|| {
             // Background entries can have been promoted or claimed.
             std::iter::from_fn(|| self.queued.pop_front()).find(|p| p.queue_state.load(Ordering::Relaxed) == QUEUED)
         })?;
         p.queue_state.store(MAKING, Ordering::Relaxed);
         Some(p)
     }
+
+    fn pop_deferred(&mut self) -> Option<Arc<Pending>> {
+        for lane in [Lane::Large, Lane::Giant] {
+            if !self.lanes.available(lane) { continue; }
+            while let Some(p) = self.deferred[lane as usize].pop_front() {
+                if p.queue_state.load(Ordering::Relaxed) == DEFERRED { return Some(p); }
+            }
+        }
+        None
+    }
+
+    /// Called by a worker after translation, under the queue lock. A
+    /// first ask racing translation bypasses the background restriction.
+    /// Busy lanes requeue the job without changing WAITING or occupying
+    /// a worker in a semaphore wait.
+    fn admit(&mut self, p: &Arc<Pending>, lane: Option<Lane>) -> Option<Option<Lane>> {
+        if p.asked.load(Ordering::Relaxed) != u64::MAX { return Some(None); }
+        let Some(lane) = lane else { return Some(None) };
+        if self.lanes.enter(lane) { return Some(Some(lane)); }
+        p.queue_state.store(DEFERRED, Ordering::Relaxed);
+        self.deferred[lane as usize].push_back(p.clone());
+        None
+    }
 }
 
 static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 static AVAILABLE: Condvar = Condvar::new();
+
+fn compile_lanes_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("AURORA_XCL_COMPILE").as_deref() == Ok("1");
+        if on { tracing::info!("Aurora XCL compile lanes enabled: one large and one giant background constructor; requested pipelines bypass"); }
+        on
+    })
+}
+
+struct CompilePermit(Option<Lane>);
+impl Drop for CompilePermit {
+    fn drop(&mut self) {
+        if let Some(lane) = self.0 {
+            QUEUE.lock().unwrap_or_else(|e| e.into_inner()).lanes.release(lane);
+            AVAILABLE.notify_all();
+        }
+    }
+}
 
 /// Queues `p`, or puts it ahead of the queued for a draw that asks. Queue
 /// changes and worker claims happen under the same lock.
@@ -1482,7 +1554,21 @@ fn workers() -> bool {
                         let p = next();
                         let began = Instant::now();
                         BUSY.fetch_add(1, Ordering::Relaxed);
+                        let permit = if compile_lanes_on() {
+                            let lane = p.preparation_lane();
+                            let admission = QUEUE.lock().unwrap_or_else(|e| e.into_inner()).admit(&p, lane);
+                            match admission {
+                                Some(lane) => Some(CompilePermit(lane)),
+                                None => {
+                                    BUSY.fetch_sub(1, Ordering::Relaxed);
+                                    WORKER_NS[0].fetch_add(u64::try_from((began - asked).as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+                                    WORKER_NS[1].fetch_add(u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+                                    continue;
+                                }
+                            }
+                        } else { None };
                         p.make();
+                        drop(permit);
                         BUSY.fetch_sub(1, Ordering::Relaxed);
                         let ns = |d: Duration| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX);
                         WORKER_NS[0].fetch_add(ns(began - asked), Ordering::Relaxed);
@@ -1751,6 +1837,70 @@ mod aurora_scheduling_tests {
         assert_eq!(p.late_wait_us.load(Ordering::Relaxed), 500_000);
         assert!(!p.dropped_once.load(Ordering::Relaxed));
         assert_eq!(p.queue_state.load(Ordering::Relaxed), NOT_QUEUED);
+    }
+
+    #[test]
+    fn busy_large_lane_defers_without_holding_up_small_or_giant_work() {
+        let mut q = Queue::new();
+        assert!(q.lanes.enter(Lane::Large));
+        let large = pending(1);
+        q.push(&large, QUEUED);
+        let p = q.pop().unwrap();
+        assert_eq!(q.admit(&p, Some(Lane::Large)), None);
+        assert_eq!(p.queue_state.load(Ordering::Relaxed), DEFERRED);
+        assert!(q.pop().is_none());
+        let small = pending(2);
+        let giant = pending(3);
+        q.push(&small, QUEUED);
+        q.push(&giant, QUEUED);
+        assert!(Arc::ptr_eq(&q.pop().unwrap(), &small));
+        assert_eq!(q.admit(&small, None), Some(None));
+        assert!(Arc::ptr_eq(&q.pop().unwrap(), &giant));
+        assert_eq!(q.admit(&giant, Some(Lane::Giant)), Some(Some(Lane::Giant)));
+        q.lanes.release(Lane::Large);
+        assert!(Arc::ptr_eq(&q.pop().unwrap(), &large));
+        assert_eq!(q.admit(&large, Some(Lane::Large)), Some(Some(Lane::Large)));
+    }
+
+    #[test]
+    fn deferred_request_promotes_without_another_waiting_job_and_bypasses_gate() {
+        let mut q = Queue::new();
+        assert!(q.lanes.enter(Lane::Large));
+        let p = pending(1);
+        q.push(&p, PREDICTED);
+        q.pop().unwrap();
+        assert_eq!(q.admit(&p, Some(Lane::Large)), None);
+        assert_eq!(q.push(&p, QUEUED), None);
+        p.asked.store(10, Ordering::Relaxed);
+        assert_eq!(q.push(&p, REQUESTED), Some(false));
+        assert!(Arc::ptr_eq(&q.pop().unwrap(), &p));
+        assert_eq!(q.admit(&p, Some(Lane::Large)), Some(None));
+        q.lanes.release(Lane::Large);
+        assert!(q.pop().is_none());
+    }
+
+    #[test]
+    fn request_racing_worker_preparation_is_not_deferred() {
+        let mut q = Queue::new();
+        q.lanes.enter(Lane::Giant);
+        let p = pending(1);
+        q.push(&p, QUEUED);
+        q.pop().unwrap();
+        p.asked.store(12, Ordering::Relaxed);
+        assert_eq!(q.push(&p, REQUESTED), None); // already on a worker
+        assert_eq!(q.admit(&p, Some(Lane::Giant)), Some(None));
+        assert!(q.deferred[Lane::Giant as usize].is_empty());
+    }
+
+    #[test]
+    fn permit_releases_the_global_slot_during_unwinding() {
+        assert!(QUEUE.lock().unwrap().lanes.enter(Lane::Large));
+        let result = std::panic::catch_unwind(|| {
+            let _permit = CompilePermit(Some(Lane::Large));
+            panic!("synthetic constructor failure");
+        });
+        assert!(result.is_err());
+        assert!(QUEUE.lock().unwrap().lanes.available(Lane::Large));
     }
 }
 
