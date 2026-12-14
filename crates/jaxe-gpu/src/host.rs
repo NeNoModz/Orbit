@@ -10257,6 +10257,7 @@ impl Host {
         // its own queue the wait is the list's, recorded anew where the
         // list was submitted before with no reset ([`Host::sync_list`]).
         let setup = runs.iter().any(|r| r.repeat().syncs);
+        #[cfg(feature = "diagnostics")]
         for r in runs {
             let repeat = r.repeat();
             if repeat.again {
@@ -10281,7 +10282,9 @@ impl Host {
         // automatically. Keep the exact list ordering and COM ownership.
         let mut lists = SubmissionList::<Option<ID3D12CommandList>>::with_capacity(2 * runs.len());
         // Where each run's lists start in `lists`.
-        let mut firsts = SubmissionIndex::<usize>::with_capacity(runs.len());
+        // Only synchronous per-list diagnostics split the command slice here.
+        #[cfg(feature = "diagnostics")]
+        let mut firsts = (!late && timing()).then(|| SubmissionIndex::<usize>::with_capacity(runs.len()));
         thread_local! {
             static BATCH_SCRATCH: std::cell::RefCell<Batch> = std::cell::RefCell::new(Batch::default());
         }
@@ -10413,7 +10416,10 @@ impl Host {
             }
             PLANNED.with(|p| list.run_deferred(&mut batch, &p.borrow()));
             crate::submitzones::to(crate::submitzones::Place::Preludes);
-            firsts.push(lists.len());
+            #[cfg(feature = "diagnostics")]
+            if let Some(firsts) = &mut firsts {
+                firsts.push(lists.len());
+            }
             let repeat = list.repeat();
             if repeat.again
                 && repeat.syncs
@@ -10660,7 +10666,7 @@ impl Host {
         }
         // Diagnostics: each list on its own, timed (`JAXE_GPU_TIMING`).
         #[cfg(feature = "diagnostics")]
-        let groups: Vec<&[Option<ID3D12CommandList>]> = if timing() {
+        let groups: Vec<&[Option<ID3D12CommandList>]> = if let Some(firsts) = &firsts {
             firsts
                 .iter()
                 .zip(firsts.iter().skip(1).chain([&lists.len()]))
@@ -10761,7 +10767,6 @@ impl Host {
             }
             let _ = (i, started);
         }
-        let _ = &firsts;
         crate::cardzones::layers_unread();
         FINISHED.store(this_submission, Ordering::Release);
         let gpu = prepared.elapsed();
