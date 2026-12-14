@@ -33,8 +33,13 @@ foreach($statement in $tree.FindAll({param($node) $node -is [System.Management.A
     if($remove){$edits+=@{Start=$statement.Extent.StartOffset;End=$statement.Extent.EndOffset;Text=''}}
 }
 if($edits.Count -ne 7){throw "Unexpected Play launcher sections: $($edits.Count)"}
-foreach($edit in ($edits | Sort-Object Start -Descending)){
+$previousStart=$text.Length
+foreach($edit in ($edits | Sort-Object { [int]$_.Start } -Descending)){
+    if($edit.Start -lt 0 -or $edit.End -lt $edit.Start -or $edit.End -gt $previousStart){
+        throw "Invalid or overlapping launcher extent $($edit.Start)..$($edit.End), previous start $previousStart"
+    }
     $text=$text.Remove($edit.Start,$edit.End-$edit.Start).Insert($edit.Start,$edit.Text)
+    $previousStart=$edit.Start
 }
 $null=Parse-Launcher $text
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
