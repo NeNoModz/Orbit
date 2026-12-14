@@ -8444,7 +8444,7 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
-        let air = self
+        let (_, air) = self
             .flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let latest = flights.iter().rev().find(|f| f.0 > waited)?.0;
                 let mut named: Option<FastSet<usize>> = Some(FastSet::default());
@@ -8457,8 +8457,8 @@ impl Host {
                     }
                 }
                 Some((latest, named))
-            })
-            .flatten();
+            });
+        let air = air.flatten();
         // With the relay: the order of the queue is held from here until
         // what is taken is on the queue, and the taking is numbered.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -9638,18 +9638,22 @@ impl Host {
         Ok((marks, last))
     }
 
-    /// The flights of host queue `of` the card may still be running whose
-    /// fence value is above `floor`, oldest first, each with what it
-    /// touches (`None`: not known), given to `f` under the line's lock,
-    /// with the value of `of`'s fence the other queue was told to wait for
-    /// so far ([`Host::order`]). `None` if there are none.
-    fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
+    /// Return the other queue's existing wait on `of`, even if no flights
+    /// remain. Under the line lock, give `f` potentially running flights
+    /// above the title floor, oldest first. Skip already ordered flights
+    /// unless diagnostics or GPU timing need their original counts.
+    fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> (u64, Option<R>) {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
-        let floor = crate::aurora_sync::pending_floor(latest, floor, || {
+        let count_covered = cfg!(feature = "diagnostics") || crate::cardzones::times();
+        // Only the scan is trimmed. across/bracketed still receive the
+        // original title floor for marks inside a flight.
+        let Some(floor) = crate::aurora_sync::pending_floor(latest, floor, waited, count_covered, || {
             // SAFETY: query this host queue's live fence.
             unsafe { self.fences[of].GetCompletedValue() }
-        })?;
+        }) else {
+            return (waited, None);
+        };
         let line = line();
         let flights: Vec<(u64, Option<&Touch>)> = line
             .line
@@ -9659,10 +9663,7 @@ impl Host {
                 _ => None,
             })
             .collect();
-        if flights.is_empty() {
-            return None;
-        }
-        Some(f(&flights, waited))
+        (waited, (!flights.is_empty()).then(|| f(&flights, waited)))
     }
 
     /// Before a send of the layer's to the graphics queue (title bytes,
@@ -9674,7 +9675,7 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
-        let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let (_, decided) = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
             let mut latest = None;
             let mut named = false;
             for f in flights.iter().filter(|f| f.0 > waited) {
@@ -9868,7 +9869,7 @@ impl Host {
     /// the title's waits put them behind ([`Host::title_ordered`]).
     fn graphics_lists(&self, g: &Touch, floor: u64) {
         use crate::queues::{COMPUTE, GRAPHICS};
-        let Some((shared, untold)) =
+        let (covered, Some((shared, untold))) =
             self.flights(COMPUTE, floor, |flights, waited| across(GRAPHICS, g, flights, waited, floor))
         else {
             return;
@@ -9881,7 +9882,9 @@ impl Host {
         }
         let (value, indirect) = crate::aurora_sync::graphics_dependency(shared, untold.map(|(v, _)| v));
         let why = if indirect { crate::queues::WHY_UNTOLD } else { crate::queues::WHY_SHARED };
-        let waited = self.order(GRAPHICS, value, why);
+        // The snapshot only rules out redundant calls. order still locks
+        // and rechecks any uncovered value against the live queue and fence.
+        let waited = (cfg!(feature = "diagnostics") || value > covered) && self.order(GRAPHICS, value, why);
         if let Some((_, found)) = untold {
             crate::queues::untold_textures(GRAPHICS, found, waited && indirect);
         }
@@ -9920,7 +9923,9 @@ impl Host {
         }
         raise(self.sends_at.load(Ordering::Acquire), crate::queues::WHY_SEND);
         let mut found = [0; 2];
-        if let Some((shared, untold)) = self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor)) {
+        let (covered, dependencies) =
+            self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor));
+        if let Some((shared, untold)) = dependencies {
             raise(shared, crate::queues::WHY_SHARED);
             if let Some((latest, textures)) = untold {
                 raise(latest, crate::queues::WHY_UNTOLD);
@@ -9928,7 +9933,9 @@ impl Host {
             }
         }
         let (value, why) = need;
-        let waited = self.order(COMPUTE, value, why) && why == crate::queues::WHY_UNTOLD;
+        let waited = (cfg!(feature = "diagnostics") || value > covered)
+            && self.order(COMPUTE, value, why)
+            && why == crate::queues::WHY_UNTOLD;
         if found != [0; 2] {
             crate::queues::untold_textures(COMPUTE, found, waited);
         }

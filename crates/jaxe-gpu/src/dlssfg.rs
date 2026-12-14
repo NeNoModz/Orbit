@@ -1732,7 +1732,7 @@ pub(crate) fn present(
             }
             crate::barriers::record_textures(list, &batch.after);
             if failure.is_none() && let Some(feature) = &feature {
-                let to_write: Vec<_> = pictures
+                let to_write: smallvec::SmallVec<[_; MOST_GENERATED as usize]> = pictures
                     .generated
                     .iter()
                     .map(|g| transition(g, PICTURE_REST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
@@ -1795,7 +1795,7 @@ pub(crate) fn present(
                         failure = context.generate(list, &frame).err();
                     }
                 }
-                let to_show: Vec<_> = pictures
+                let to_show: smallvec::SmallVec<[_; MOST_GENERATED as usize]> = pictures
                     .generated
                     .iter()
                     .map(|g| transition(g, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, PICTURE_REST))
