@@ -2007,7 +2007,7 @@ if ($AuroraCheck) {
         $testProfile.Extra='JAXE_CARD_TIMES=1;JAXE_PERF_LOG=1;JAXE_CPU_PROFILE=1;JAXE_STACKS=1'
         $clean=Get-Launch $hw $testProfile
         foreach ($key in 'JAXE_CARD_TIMES','JAXE_PERF_LOG','JAXE_CPU_PROFILE','JAXE_STACKS') {
-            if ($clean.Env.ContainsKey($key)) { throw "Profiling reached Play: $key" }
+            if ($clean.Env.Contains($key)) { throw "Profiling reached Play: $key" }
         }
         if($clean.Env.JAXE_PERF_OVERLAY -ne 1 -or $clean.Env.JAXE_D3D12_DRED -ne 1) { throw 'Lost requested HUD or crash checks' }
         $testProfile.DebugMode='Off'
