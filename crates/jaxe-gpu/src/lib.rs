@@ -35,6 +35,7 @@ pub mod cardmem;
 mod aurora_memory;
 mod aurora_present;
 mod aurora_rt;
+mod aurora_shadow;
 mod aurora_sync;
 mod hostmem;
 mod poolheap;

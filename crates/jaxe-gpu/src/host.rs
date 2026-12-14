@@ -9533,6 +9533,7 @@ impl Host {
         let mut waited = self.waited.lock().unwrap_or_else(|e| e.into_inner());
         // SAFETY: a plain query.
         if value <= waited[queue] || unsafe { self.fences[crate::queues::other(queue)].GetCompletedValue() } >= value {
+            crate::aurora_shadow::covered(queue);
             return false;
         }
         // SAFETY: our queue and the other queue's fence, at a value whose
@@ -9540,6 +9541,7 @@ impl Host {
         if let Err(e) = unsafe { self.queues[queue].Wait(&self.fences[crate::queues::other(queue)], value) } {
             fail(format_args!("a host queue could not be told to wait for the other ({e})"));
         }
+        crate::aurora_shadow::waited(queue, value);
         waited[queue] = value;
         crate::queues::waited(queue, why);
         crate::cardzones::behind(queue, crate::cardzones::WAIT_OTHER);
@@ -9606,7 +9608,11 @@ impl Host {
         }
         #[cfg(not(feature = "diagnostics"))]
         crate::queues::sent(queue, false);
-        self.signal(submitted, queue)
+        let value = self.signal(submitted, queue);
+        if let Ok(&value) = value.as_ref() {
+            crate::aurora_shadow::sent(queue, lists.len() as u64, value);
+        }
+        value
     }
 
     /// [`Host::send_lists`] in groups: `lists` up to each of `ends` (places
@@ -9630,7 +9636,9 @@ impl Host {
             crate::cardzones::sending(self, queue);
             // SAFETY: closed lists and our queue.
             unsafe { self.queues[queue].ExecuteCommandLists(&lists[start..end]) };
-            marks.push(self.signal(submitted, queue)?);
+            let mark = self.signal(submitted, queue)?;
+            crate::aurora_shadow::sent(queue, (end - start) as u64, mark);
+            marks.push(mark);
             crate::queues::marked(queue);
             start = end;
         }
@@ -9962,6 +9970,7 @@ impl Host {
         if let Err(e) = unsafe { self.queues[crate::queues::COMPUTE].Wait(&fence, value) } {
             fail(format_args!("the compute queue could not be told to wait for the relay's fetch ({e})"));
         }
+        crate::aurora_shadow::waited_relay();
         crate::queues::waited(crate::queues::COMPUTE, crate::queues::WHY_FETCH);
         crate::cardzones::behind(crate::queues::COMPUTE, crate::cardzones::WAIT_FETCH);
     }
