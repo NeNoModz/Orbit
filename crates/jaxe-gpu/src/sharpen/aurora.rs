@@ -14,20 +14,31 @@ use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 
 const CODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/xess_clarity.dxil"));
+const DIRECTIONAL_CODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/xess_directional.dxil"));
 const _: () = assert!(VIEWS == 64); // Two descriptors per bit.
 
-fn preset(value: &str) -> Option<(&'static str, f32)> {
+fn preset(value: &str, directional: bool) -> Option<(&'static str, f32, bool)> {
     match value {
-        "subtle" => Some(("Subtle", 0.35)),
-        "natural" => Some(("Natural", 0.65)),
-        "crisp" => Some(("Crisp", 1.0)),
+        "subtle" => Some(("Subtle", 0.35, false)),
+        "natural" if directional => Some(("Edge detail", 0.65, true)),
+        "natural" => Some(("Natural", 0.65, false)),
+        "crisp" => Some(("Crisp", 1.0, false)),
         _ => None,
     }
 }
 
-fn requested() -> Option<(&'static str, f32)> {
-    static PICK: OnceLock<Option<(&str, f32)>> = OnceLock::new();
-    *PICK.get_or_init(|| preset(&std::env::var("JAXE_XESS_CLARITY").unwrap_or_default()))
+fn requested() -> Option<(&'static str, f32, bool)> {
+    static PICK: OnceLock<Option<(&str, f32, bool)>> = OnceLock::new();
+    *PICK.get_or_init(|| {
+        // The launcher passes the existing Natural preset through the JAXE_
+        // environment and the experimental flag separately. Only the
+        // legitimate Natural request can select this pipeline, so Off and
+        // fallback launches cannot activate it through the flag alone.
+        preset(
+            &std::env::var("JAXE_XESS_CLARITY").unwrap_or_default(),
+            std::env::var("AURORA_XESS_DIRECTIONAL").as_deref() == Ok("1"),
+        )
+    })
 }
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -35,7 +46,7 @@ static ACTIVE: AtomicBool = AtomicBool::new(false);
 pub(crate) fn status() -> String {
     match requested() {
         None => "XeSS clarity off (Aurora launcher)".to_owned(),
-        Some((name, _)) if ACTIVE.load(Relaxed) => {
+        Some((name, _, _)) if ACTIVE.load(Relaxed) => {
             format!("Aurora XeSS clarity • {name} (launcher)")
         }
         Some(_) => "Aurora XeSS clarity inactive".to_owned(),
@@ -88,6 +99,7 @@ pub(crate) struct Filter {
     surface: OnceLock<Option<Surface>>,
     strength: f32,
     hdr: bool,
+    directional: bool,
     logged: AtomicBool,
 }
 
@@ -113,9 +125,9 @@ fn compatible(desc: &D3D12_RESOURCE_DESC, size: [u32; 2]) -> bool {
 
 impl Filter {
     pub(crate) fn new(device: &ID3D12Device, hdr: bool) -> Option<Self> {
-        let (name, strength) = requested()?;
+        let (name, strength, directional) = requested()?;
         ACTIVE.store(false, Relaxed);
-        match Self::build(device, strength, hdr) {
+        match Self::build(device, strength, hdr, directional) {
             Ok(filter) => {
                 tracing::info!(preset = name, hdr, "Aurora XeSS clarity pipeline ready");
                 Some(filter)
@@ -127,15 +139,16 @@ impl Filter {
         }
     }
 
-    fn build(device: &ID3D12Device, strength: f32, hdr: bool) -> windows::core::Result<Self> {
+    fn build(device: &ID3D12Device, strength: f32, hdr: bool, directional: bool) -> windows::core::Result<Self> {
+        let code = if directional { DIRECTIONAL_CODE } else { CODE };
         let (root, views) = Pass::bindings(device, 4)?;
         // SAFETY: the embedded DXIL and borrowed root signature outlive creation.
         let pipeline = unsafe {
             device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
                 CS: D3D12_SHADER_BYTECODE {
-                    pShaderBytecode: CODE.as_ptr().cast(),
-                    BytecodeLength: CODE.len(),
+                    pShaderBytecode: code.as_ptr().cast(),
+                    BytecodeLength: code.len(),
                 },
                 ..Default::default()
             })?
@@ -147,6 +160,7 @@ impl Filter {
             pipeline,
             strength,
             hdr,
+            directional,
             slots: Arc::new(AtomicU32::new(0)),
             surface: OnceLock::new(),
             logged: AtomicBool::new(false),
@@ -320,7 +334,11 @@ impl Prepared<'_> {
             LAYOUT_UNORDERED_ACCESS,
             ACCESS_SHADER_RESOURCE,
         );
-        crate::cardzones::own(list, "Aurora XeSS clarity");
+        crate::cardzones::own(list, if filter.directional {
+            "Aurora XeSS edge detail"
+        } else {
+            "Aurora XeSS clarity"
+        });
         let cmd = &list.list;
         barriers::record_textures(cmd, &[read]);
         // SAFETY: XeSS finished writing our texture. The other UAV is still
@@ -340,6 +358,7 @@ impl Prepared<'_> {
                 width,
                 height,
                 strength = filter.strength,
+                directional = filter.directional,
                 "Aurora XeSS clarity active"
             );
         }
@@ -354,9 +373,13 @@ mod tests {
     #[test]
     fn aurora_clarity_disabled_until_selected() {
         for name in ["", "off", "auto", "1", "NaN"] {
-            assert!(preset(name).is_none());
+            assert!(preset(name, false).is_none());
+            assert!(preset(name, true).is_none());
         }
-        let powers = ["subtle", "natural", "crisp"].map(|name| preset(name).unwrap().1);
+        let powers = ["subtle", "natural", "crisp"].map(|name| preset(name, false).unwrap().1);
+        assert_eq!(preset("natural", true), Some(("Edge detail", powers[1], true)));
+        assert!(["subtle", "natural", "crisp"].iter().all(|name| !preset(name, false).unwrap().2));
+        assert!(["subtle", "crisp"].iter().all(|name| !preset(name, true).unwrap().2));
         assert!(
             powers[0] > 0.0 && powers[0] < powers[1] && powers[1] < powers[2] && powers[2] <= 1.0
         );
@@ -387,7 +410,11 @@ mod tests {
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_12_0, &mut device).unwrap();
             device.unwrap()
         };
-        let filter = Filter::build(&device, 0.65, true).unwrap();
+        let filter = Filter::build(&device, 0.65, true, false).unwrap();
+        // Both PSOs use exactly the same root signature and texture views.
+        let directional = Filter::build(&device, 0.65, true, true).unwrap();
+        assert!(directional.directional);
+        assert!(!filter.directional);
         let heap = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
             ..Default::default()

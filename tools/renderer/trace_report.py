@@ -131,7 +131,7 @@ def report(lines, skip=0, duration=math.inf, top=6):
         out.append(f"{name.capitalize()} queue {weighted(values):.2f} ms/frame in {len(values)}/{card_reports} reports")
     out.append("Zones by ms/frame when listed   Reports   Name")
     ranked = sorted(zones, key=lambda name: weighted(zones[name]), reverse=True)
-    clarity = [name for name in ranked if "Aurora XeSS clarity" in name]
+    clarity = [name for name in ranked if "Aurora XeSS clarity" in name or "Aurora XeSS edge detail" in name]
     for name in ranked[:top] + [k for k in clarity if k not in ranked[:top]]:
         values = zones[name]
         out.append(f"{weighted(values):>10.3f}                    {len(values):>4}/{card_reports}    {name}")

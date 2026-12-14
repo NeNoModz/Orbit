@@ -41,6 +41,15 @@ class AuroraTraceTests(TestCase):
         self.assertNotIn("pixel", text)
         self.assertNotIn("Compute queue 0", text)
 
+    def test_directional_zone_is_retained(self):
+        text = report([
+            logged(0, "Aurora XeSS clarity active directional=true"),
+            logged(1, gpu(100, "Aurora XeSS edge detail 0.200 (1.0, 0.300)")),
+            logged(2, gpu(100, "lighting 4.000 (1.0, 4.000)")),
+        ], top=1)
+        self.assertRegex(text, r"0\.200\s+1/2\s+Aurora XeSS edge detail")
+        self.assertNotIn("clarity time unavailable", text)
+
     def test_times_and_memory(self):
         text = report([
             logged(0, host(1, 1000)),

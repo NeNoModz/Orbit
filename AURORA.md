@@ -335,3 +335,22 @@ The renderer now keeps the usual scene and HUD texture transitions in two inline
 XeSS and FSR now use bounded inline storage for the resources they move. The clarity filter prepares its fixed input views once and writes only the current output view during play. Each output slot stays with its command list until retirement. If all 32 are occupied, the frame uses the original XeSS output without waiting. There is no change to clarity strength, streaming limits, reconstruction inputs, frame generation settings, timing or cache format.
 
 For a renderer comparison use 0.23 and 0.24 with the same clarity selection and a warmed cache. For the blur comparison use 0.24 with Off and Natural. Check the GPU budget and native frame times on a long route as well as a static close-up. The CPU changes alone are unlikely to lift FPS in a GPU-limited scene.
+
+## Renderer experiment • Edge detail (XeSS)
+
+This candidate is for the experimental branch. Select **Graphics → XeSS
+clarity → Edge detail** and restart Play. It uses Natural's 0.65 strength
+with a directional weighting of the same four neighboring luminance
+samples. It concentrates correction on coherent soft edges while retaining
+the existing local-extrema bound, contrast limiter, hue-preserving gain,
+and SDR peak limit. It keeps alpha unchanged and does not clamp HDR
+highlights. Off, Subtle, Natural and Crisp retain their previous behavior.
+
+The new mode uses the same scratch texture, descriptor lifetime, five
+texture loads and one output store. It adds arithmetic and may cost GPU
+time. It is disabled in benchmarks and FSR fallback, and leaves XeSS
+frame generation and the existing FSR sharpening controls untouched.
+Use Trace GPU to compare the **Aurora XeSS edge detail** zone against
+**Aurora XeSS clarity** at the same settings. Disable external sharpeners.
+Do not use the candidate for public release until it passes the matched
+image, FPS, frame-time and compatibility comparisons in RENDERER.md.

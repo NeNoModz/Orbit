@@ -20,13 +20,35 @@ float3 clarify(float3 rgb, float4 nearby, float strength, bool hdr) {
     // Make the change proportional to local contrast. Reject flat areas
     // and very dark noise, and ease off on high contrast silhouettes.
     float floorY = hdr ? 0.004 : 0.035;
+#ifdef AURORA_DIRECTIONAL
+    // Scene-referred reconstruction can contain signed values. Keep the
+    // denominator positive even if the opposing neighbors cancel.
+    float contrast = (high - low) / (abs(high) + abs(low) + floorY);
+#else
     float contrast = (high - low) / (high + low + floorY);
+#endif
     float weight = smoothstep(0.018, 0.085, contrast)
                  * (1.0 - 0.75 * smoothstep(0.48, 0.95, contrast));
 
     // A high-pass component bounded by the nearest local extremum in the
     // direction of the correction. Peaks, troughs and hard steps stay put.
+#ifdef AURORA_DIRECTIONAL
+    // Concentrate the correction along a coherent soft edge. The two
+    // opposing pairs are already available, so no extra texture reads.
+    float2 gradient = abs(nearby.xz - nearby.yw);
+    float gx = gradient.x;
+    float gy = gradient.y;
+    float axis = (gx - gy) / (gx + gy + floorY);
+    float horizontal = 0.5 + 0.35 * axis;
+    float localMean = lerp(0.5 * (nearby.z + nearby.w),
+                           0.5 * (nearby.x + nearby.y), horizontal);
+    float baseDetail = y - dot(nearby, float4(0.25, 0.25, 0.25, 0.25));
+    float edgeDetail = y - localMean;
+    // At ambiguous corners do not reverse the original correction.
+    float detail = (baseDetail * edgeDetail > 0.0) ? edgeDetail : baseDetail;
+#else
     float detail = y - dot(nearby, float4(0.25, 0.25, 0.25, 0.25));
+#endif
     float room = max(0.0, (detail > 0.0 ? high - y : y - low));
     float bound = min(room * 0.45, max(y, 0.0) * (hdr ? 0.16 : 0.09));
     float delta = clamp(detail * (hdr ? 1.35 : 1.0), -bound, bound);

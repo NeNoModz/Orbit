@@ -89,7 +89,7 @@ mode when comparing. An activation line may precede a selected window.
   reported frame count. The engine usually lists only its 40 heaviest zones.
   Each zone's average uses only reports where it appeared. Compare coverage
   before ranking two captures. A missing zone gives no evidence of zero cost.
-* **Aurora XeSS clarity** is listed whenever the trace includes it, even if
+* **Aurora XeSS clarity** and **Aurora XeSS edge detail** are listed whenever the trace includes them, even if
   other passes were heavier. Its zone runs to the next timestamp. It can
   include barriers or adjacent unmarked work. Separate GPU queues can overlap.
   The generation counter comes from the XeSS SDK and cannot confirm delivery

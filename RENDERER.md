@@ -187,3 +187,46 @@ The Windows experiment workflow runs the existing Aurora build and package
 tests, including the new index-order and inline/spill tests. It also checks
 the GPU crate with diagnostics enabled. The artifact uses a separate
 experiment name and the workflow does not create a release.
+
+### Candidate 2: optional directional scene sharpening
+
+The branch now offers **Edge detail** for XeSS. It uses a separate shader
+compiled from the same five-tap source using a compile-time define, leaving
+the reference Natural shader on its original path. Both use the same root
+signature, dispatch dimensions, buffers and synchronization. The
+directional filter weights opposing neighbor pairs by relative gradient
+strength, preserving rotational symmetry, existing correction direction,
+and the limiter against excursions beyond local extrema. Signed HDR
+luminances use a positive contrast denominator. This is spatial only,
+with no new temporal input or memory allocation.
+
+The synthetic numerical model checks 65,536 randomized HDR/SDR samples
+plus soft edges, rotated edges, flat areas, noise, hard steps and signed
+HDR inputs. The build compiles both shaders, validates both software D3D12
+pipeline objects and checks launcher isolation. These checks cannot
+prove in-game graphics quality, an FPS increase or hardware smoothness.
+The new shader is an optional setting with additional arithmetic. Use
+the existing Natural preset to isolate candidate 1's CPU improvements.
+
+### Public-release decision
+
+Use the current Jaxe-derived Aurora 0.24 build as the reference and keep
+main stable. Public release requires improvement in all of the following
+categories on matched gameplay captures:
+
+- Visual quality: visibly clearer or more stable textures, edges,
+  thin detail, reflections and foliage without extra halos, shimmering,
+  ghosting, missing objects, exposure changes or UI artifacts.
+- Rendering speed: repeatably higher native FPS at identical input and
+  output resolution, quality presets and cache warmth. Generated FPS
+  is recorded separately and cannot substitute for native FPS.
+- Smoothness: equal or improved 1% lows, p95/p99 frame times and stutter
+  frequency within measurement variability. A faster average with worse
+  stutter is a failed candidate.
+- Core feature parity: FSR, XeSS, supported frame generation, HDR,
+  native rendering, ray tracing, streaming headroom, controller/input,
+  presentation and saved settings must continue to work.
+
+Do not publish or merge this candidate until the above criteria are met
+and the user approves the release. Record regressions and disable or
+revise their underlying change before testing another candidate.

@@ -10,12 +10,16 @@ fn build_xess_clarity() {
     println!("cargo:rerun-if-changed=../../shaders/compiler.rs");
     println!("cargo:rerun-if-env-changed=DXC");
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo output folder"));
-    let status = std::process::Command::new(compiler::dxc())
-        .args(["-nologo", "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX", "-Qstrip_reflect", shader, "-Fo"])
-        .arg(out.join("xess_clarity.dxil"))
-        .status()
-        .expect("Aurora XeSS clarity requires the Windows SDK dxc compiler or DXC");
-    assert!(status.success(), "XeSS clarity shader compilation failed");
+    for (name, directional) in [("xess_clarity.dxil", false), ("xess_directional.dxil", true)] {
+        let mut dxc = std::process::Command::new(compiler::dxc());
+        dxc.args(["-nologo", "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX", "-Qstrip_reflect"]);
+        if directional {
+            dxc.args(["-D", "AURORA_DIRECTIONAL=1"]);
+        }
+        let status = dxc.arg(shader).arg("-Fo").arg(out.join(name)).status()
+            .expect("Aurora XeSS clarity requires the Windows SDK dxc compiler or DXC");
+        assert!(status.success(), "XeSS clarity shader compilation failed: {name}");
+    }
 }
 
 fn main() {

@@ -288,7 +288,7 @@ $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
 $outputMode=Choice $picture 'Aurora output' 'Highlights softens bright clipping. Experimental, may dim whites.' @('Original','Highlights')
-$xeClarity=Choice $picture 'XeSS clarity' 'Sharpen scene details after upscaling. Try Natural first. Restart to apply.' @('Off','Subtle','Natural','Crisp')
+$xeClarity=Choice $picture 'XeSS clarity' 'Sharpen scene details after upscaling. Edge detail is experimental. Restart to apply.' @('Off','Subtle','Natural','Crisp','Edge detail')
 $clarity=Choice $picture 'FSR sharpening' 'Available when FSR is the selected upscaler.' @('Original','Crisp','Soft','Off')
 $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x','4x')
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
@@ -451,7 +451,8 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark,$profileGpu=$false){
-    $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp')[$xeClarity.SelectedIndex]}else{'off'}
+    $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp','natural')[$xeClarity.SelectedIndex]}else{'off'}
+    $env:AURORA_XESS_DIRECTIONAL=if($up.SelectedItem -eq 'XeSS' -and $xeClarity.SelectedItem -eq 'Edge detail' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_STREAM_LIMIT=if($streamLimit.IsChecked -and $consoleBox.SelectedItem -eq 'Series X' -and !$benchmark){'1'}else{'0'}
@@ -572,9 +573,13 @@ if($Smoke){
     if(!$xeClarity.IsEnabled -or $xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity must default off'}
     $xeClarity.SelectedItem='Natural'
     Set-Experiments $false
-    if($env:AURORA_XESS_CLARITY -ne 'natural'){throw 'XeSS clarity selection failed'}
+    if($env:AURORA_XESS_CLARITY -ne 'natural' -or $env:AURORA_XESS_DIRECTIONAL -ne '0'){throw 'XeSS clarity selection failed'}
+    $xeClarity.SelectedItem='Edge detail'
+    Set-Experiments $false
+    if($env:AURORA_XESS_CLARITY -ne 'natural' -or $env:AURORA_XESS_DIRECTIONAL -ne '1'){throw 'XeSS edge detail selection failed'}
     Set-Experiments $true
-    if($env:AURORA_XESS_CLARITY -ne 'off'){throw 'Clarity enabled in benchmark'}
+    if($env:AURORA_XESS_CLARITY -ne 'off' -or $env:AURORA_XESS_DIRECTIONAL -ne '0'){throw 'Clarity enabled in benchmark'}
+    $xeClarity.SelectedItem='Natural'
     $mode.SelectedItem='4K Performance'
     foreach($engine in 'XeSS','FSR'){
         $up.SelectedItem=$engine
@@ -584,8 +589,10 @@ if($Smoke){
             if($written -notcontains $expected){throw "Performance preset missing $expected"}
         }
     }
+    $xeClarity.SelectedItem='Edge detail'
     Set-Experiments $false
-    if($xeClarity.IsEnabled -or $env:AURORA_XESS_CLARITY -ne 'off'){throw 'XeSS clarity leaked into FSR'}
+    if($xeClarity.IsEnabled -or $env:AURORA_XESS_CLARITY -ne 'off' -or $env:AURORA_XESS_DIRECTIONAL -ne '0'){throw 'XeSS clarity leaked into FSR'}
+    $xeClarity.SelectedItem='Natural'
     $af.SelectedIndex=0
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
