@@ -553,12 +553,44 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
     }
     // (tag 7)
     any |= super::sites::feed(h, &mut f);
-    if super::bitcode::orbit_gather3_liverange::enabled(h) {
-        // Tag 10 was used by the separate handle-sinking experiment.
-        f.u64(11);
-        any = true;
-    }
+    any |= feed_gather3_experiments(
+        &mut f,
+        super::bitcode::orbit_gather3::enabled(h),
+        super::bitcode::orbit_gather3_liverange::enabled(h),
+    );
     if any { *f.0.finalize().as_bytes() } else { NO_RULES }
+}
+
+/// Preserve the single-experiment rule digests and combine them in a fixed order.
+fn feed_gather3_experiments(f: &mut Feed, handles: bool, integers: bool) -> bool {
+    if handles {
+        f.u64(10);
+    }
+    if integers {
+        f.u64(11);
+    }
+    handles || integers
+}
+
+#[cfg(test)]
+#[test]
+fn gather3_experiment_rule_combinations_are_distinct() {
+    let feed = || Feed(blake3::Hasher::new());
+    let expected = [
+        NO_RULES,
+        *blake3::hash(&10u64.to_le_bytes()).as_bytes(),
+        *blake3::hash(&11u64.to_le_bytes()).as_bytes(),
+        *blake3::hash(&[10u64.to_le_bytes(), 11u64.to_le_bytes()].concat()).as_bytes(),
+    ];
+    for ((handles, integers), expected) in [(false, false), (true, false), (false, true), (true, true)]
+        .into_iter()
+        .zip(expected)
+    {
+        let mut f = feed();
+        let any = feed_gather3_experiments(&mut f, handles, integers);
+        assert_eq!(if any { *f.0.finalize().as_bytes() } else { NO_RULES }, expected);
+    }
+    assert_eq!(expected.into_iter().collect::<std::collections::HashSet<_>>().len(), 4);
 }
 
 /// The encoding [`rules_for`] digests: every number as 8 bytes little-endian, a list with its
