@@ -189,6 +189,7 @@ struct Runtime {
     handle: Mutex<Handle>,
     output: Size,
     velocity_scale: Mutex<[f32; 2]>,
+    clarity: Option<crate::sharpen::aurora::Filter>,
 }
 
 // SAFETY: XeSS's handle, used under its lock.
@@ -293,7 +294,12 @@ fn make(ctx: &Context, output: Size) -> Option<Arc<Runtime>> {
         flags = format_args!("{flags:#x}"),
         "XeSS: the upscaler context made"
     );
-    Some(Arc::new(Runtime { handle: Mutex::new(handle), output, velocity_scale: Mutex::new([f32::NAN; 2]) }))
+    Some(Arc::new(Runtime {
+        handle: Mutex::new(handle),
+        output,
+        velocity_scale: Mutex::new([f32::NAN; 2]),
+        clarity: crate::sharpen::aurora::Filter::new(&host.device, ctx.flags & FFX_HDR != 0),
+    }))
 }
 
 /// `JAXE_XESS_JITTER=negate`: the jitter passed with its sign flipped (if the picture shimmers).
@@ -385,13 +391,18 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
         ];
         let mut result = None;
         if host.iter().all(Option::is_some) {
+            // All resources and views must be ready before redirecting the XeSS
+            // write. Otherwise XeSS still writes straight to the game's target.
+            let sharpen = runtime.clarity.as_ref().and_then(|filter| {
+                filter.prepare(list.kind, host[3]?, upscale)
+            });
             let params = ExecuteParams {
                 color: raw(host[0]),
                 velocity: raw(host[2]),
                 depth: raw(host[1]),
                 exposure: std::ptr::null_mut(),
                 responsive: std::ptr::null_mut(),
-                output: raw(host[3]),
+                output: raw(sharpen.as_ref().map(|pass| pass.input()).or(host[3])),
                 jitter,
                 exposure_scale: 1.0,
                 reset: u32::from(reset),
@@ -402,7 +413,13 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
             };
             let handle = *runtime.handle.lock().unwrap_or_else(|e| e.into_inner());
             // SAFETY: a made context, an open host list and live host resources.
-            result = Some(unsafe { (api.execute)(handle, list.list.as_raw(), &params) });
+            let status = unsafe { (api.execute)(handle, list.list.as_raw(), &params) };
+            result = Some(status);
+            if status == SUCCESS && let Some(pass) = sharpen {
+                // Record before the output leaves UAV layout. The runtime is
+                // retained by this list, including its private XeSS texture.
+                pass.record(list);
+            }
         } else {
             static SAID: AtomicBool = AtomicBool::new(false);
             if !SAID.swap(true, Relaxed) {

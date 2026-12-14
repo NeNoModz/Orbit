@@ -138,7 +138,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   v0.22" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Orbit   /   v0.23" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -288,6 +288,7 @@ $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
 $outputMode=Choice $picture 'Aurora output' 'Highlights softens bright clipping. Experimental, may dim whites.' @('Original','Highlights')
+$xeClarity=Choice $picture 'XeSS clarity' 'Sharpen scene details after upscaling. Try Natural first. Restart to apply.' @('Off','Subtle','Natural','Crisp')
 $clarity=Choice $picture 'FSR sharpening' 'Available when FSR is the selected upscaler.' @('Original','Crisp','Soft','Off')
 $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewing angles.' @('Profile','8x','16x','4x')
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
@@ -307,12 +308,13 @@ $traceButton=ActionRow 'Trace a slowdown' 'Log GPU timings for one run. Profilin
 $bench=ActionRow '1080p benchmark' 'Run the Jaxe benchmark with experimental options off.' 'Run benchmark'
 $compare=ActionRow 'Compare captures' 'Compare frame times in PresentMon CSV files.' 'Choose files'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
-$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode}
+$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
     $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
+    $xeClarity.IsEnabled=$up.SelectedItem -eq 'XeSS'
     $cadence.IsEnabled=$fg.SelectedItem -eq 'FSR 2x'
     $streamLimit.IsEnabled=$consoleBox.SelectedItem -eq 'Series X'
     $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
@@ -449,6 +451,7 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark,$profileGpu=$false){
+    $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp')[$xeClarity.SelectedIndex]}else{'off'}
     $env:AURORA_TRACE_GPU=if($profileGpu -and !$benchmark){'1'}else{'0'}
     $env:AURORA_OUTPUT=if($outputMode.SelectedItem -eq 'Highlights' -and !$benchmark){'highlights'}else{'original'}
     $env:AURORA_STREAM_LIMIT=if($streamLimit.IsChecked -and $consoleBox.SelectedItem -eq 'Series X' -and !$benchmark){'1'}else{'0'}
@@ -566,6 +569,12 @@ if($Smoke){
     $up.SelectedIndex=1
     Save-Profile
     if($clarity.IsEnabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
+    if(!$xeClarity.IsEnabled -or $xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity must default off'}
+    $xeClarity.SelectedItem='Natural'
+    Set-Experiments $false
+    if($env:AURORA_XESS_CLARITY -ne 'natural'){throw 'XeSS clarity selection failed'}
+    Set-Experiments $true
+    if($env:AURORA_XESS_CLARITY -ne 'off'){throw 'Clarity enabled in benchmark'}
     $mode.SelectedItem='4K Performance'
     foreach($engine in 'XeSS','FSR'){
         $up.SelectedItem=$engine
@@ -575,6 +584,8 @@ if($Smoke){
             if($written -notcontains $expected){throw "Performance preset missing $expected"}
         }
     }
+    Set-Experiments $false
+    if($xeClarity.IsEnabled -or $env:AURORA_XESS_CLARITY -ne 'off'){throw 'XeSS clarity leaked into FSR'}
     $af.SelectedIndex=0
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
@@ -586,10 +597,12 @@ if($Smoke){
     $mode.SelectedIndex=2
     $detail.IsChecked=$true
     Save-Preferences
+    $xeClarity.SelectedIndex=0
     $outputMode.SelectedIndex=0
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
     Restore-Preferences
+    if($xeClarity.SelectedItem -ne 'Natural'){throw 'XeSS clarity preference lost'}
     if($outputMode.SelectedIndex -ne 1){throw 'Output preference lost'}
     if($mode.SelectedIndex -ne 2 -or !$detail.IsChecked){throw 'Settings restore failed'}
     $mode.SelectedIndex=0
@@ -601,6 +614,7 @@ if($Smoke){
     Update-Location
     if($status.Text -ne 'Ready to play'){throw 'Fixture not detected'}
     $reset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
+    if($xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity reset failed'}
     if($outputMode.SelectedIndex -ne 0){throw 'Output reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
     $mode.SelectedIndex=3

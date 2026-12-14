@@ -581,7 +581,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = '0.22'
+    $e.JAXE_RELEASE = '0.23'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -601,6 +601,9 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }
     # Request just queue timestamps and presentation timing for this launch.
     if ($env:AURORA_TRACE_GPU -eq '1') { $e.JAXE_CARD_TIMES = 1 }
+    if ($e.JAXE_UPSCALER -eq 'xess' -and $env:AURORA_XESS_CLARITY -in 'subtle','natural','crisp') {
+        $e.JAXE_XESS_CLARITY = $env:AURORA_XESS_CLARITY
+    }
     $e.Remove('JAXE_COOP')
     $cmd = @('--console', $(if ($console -eq 'Series S') { 'series-s' } else { 'series-x' }))
     # Streamed-memory pool, fixed by the card's size. The title's own pool (Series X 6236 MB, Series S 3977 MB) is
@@ -1959,7 +1962,7 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
-    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.22') { throw 'Aurora overlay profile mismatch' }
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.23') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"
@@ -2009,6 +2012,23 @@ if ($AuroraCheck) {
         foreach ($key in $baseLaunch.Game.Keys) {
             if ($limited.Game[$key] -ne $baseLaunch.Game[$key]) { throw "Streaming changed $key" }
         }
+        $savedClarity = $env:AURORA_XESS_CLARITY
+        try {
+            foreach ($strength in 'off','subtle','natural','crisp','invalid') {
+                $env:AURORA_XESS_CLARITY=$strength
+                $sharpened=Get-Launch $testGpu $testProfile
+                $fallbackClarity=Get-Launch $testGpu $testProfile -WithoutXess
+                if ($strength -in 'off','invalid') {
+                    if ($sharpened.Env.JAXE_XESS_CLARITY) { throw 'Clarity activated unexpectedly' }
+                } elseif ($sharpened.Env.JAXE_XESS_CLARITY -ne $strength) { throw 'Clarity request lost' }
+                if ($fallbackClarity.Env.JAXE_XESS_CLARITY -or $sharpened.Env.JAXE_XESS_FG -ne '2' -or
+                    ($limited.Cmd -join ' ') -ne ($sharpened.Cmd -join ' ')) { throw 'XeSS clarity changed fallback, frame generation or budget' }
+                foreach ($key in $limited.Game.Keys) {
+                    if ($limited.Game[$key] -ne $sharpened.Game[$key]) { throw "XeSS clarity changed $key" }
+                }
+            }
+            Write-Output 'Verified XeSS clarity presets with 4K Quality, XeSS 2x and streaming headroom'
+        } finally { $env:AURORA_XESS_CLARITY=$savedClarity }
         $testProfile.StreamBudget='4096'
         $manual=Get-Launch $testGpu $testProfile
         if (($manual.Cmd -join ' ') -ne '--console series-x --stream-budget 4096') { throw 'Smaller manual budget lost' }

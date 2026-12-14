@@ -1,4 +1,4 @@
-# Aurora 0.22 • Standalone Windows 11 experiment
+# Aurora 0.23 • Standalone Windows 11 experiment
 
 Modified 2026-12-13 from [Jaxe](https://git.gtahub.st/MrEikka/jaxe) main archive
 SHA256 10ba5b2c8dd95f0384d162a5a9305d9e13f6c5c61746b8c7d17a761f59ea25e8.
@@ -317,3 +317,13 @@ The pool covers streamed textures and geometry. Lowering the ceiling can leave r
 The settings file shows `--console series-x --stream-budget 5632` for the test on an otherwise standard profile. Look for the actual budget change in `run-*.log.err`. During a budget test or GPU trace, **Aurora streaming** reports allocator usage, pool limit, committed arena memory, rejected requests and cumulative loans. The allocator skips its usage sample if busy. The pool count covers CPU and GPU resources and differs from DXGI memory use. An isolated refusal does not establish a stutter or leak.
 
 Keep this build in draft pending repeatable results on the affected hardware.
+
+## 0.23 • XeSS clarity
+
+Choose **XeSS** as the upscaler. Under **Graphics → XeSS clarity**, start with **Natural** and relaunch with Play. Disable Radeon Image Sharpening and other external sharpeners during the comparison. **Subtle** applies a lighter adjustment. **Crisp** increases it. **Off** is the default and skips the new shader and its texture. The choice is saved in aurora-settings.json. Benchmark runs and FSR fallback skip the filter. FSR sharpening is independent.
+
+The filter runs once after the scene is reconstructed, before the later interface and frame generation steps. It changes luminance contrast in a five-pixel cross, limiting the gain near brightness extremes and avoiding a history buffer. It cannot recover missing texture levels or correct focus effects that have already removed detail. Check dashboard markings, dark fabric, foliage and thin highlights as you move. Lower the setting if fine lines shimmer.
+
+XeSS writes directly to a private, reusable texture. The compute pass reads that texture and writes the game output. At 3840×2160, one 16-bit float RGBA texture uses about 63.3 MiB before alignment. The shader costs GPU time. The device may skip it if the surface is unsupported, creation fails or memory headroom is low at allocation. Look for **Aurora XeSS clarity active** in logs/run-*.log.err to confirm that a dispatch was recorded. Tools → Trace GPU can measure the pass separately. Use normal Play for comparisons.
+
+Compare Off and Natural at the same 4K Quality mode with the same route, camera, XeSS 2x and streaming headroom. Check native FPS and frame-time percentiles in addition to the picture. Keep in draft until verified on the affected hardware.

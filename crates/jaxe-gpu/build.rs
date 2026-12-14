@@ -1,11 +1,29 @@
 //! Compiles D3D12 Memory Allocator and the layer's two C functions over it (`d3d12ma/`), for
 //! `src/texheap.rs`. Only a Windows target has D3D12.
 
+#[path = "../../shaders/compiler.rs"]
+mod compiler;
+
+fn build_xess_clarity() {
+    let shader = "../../shaders/aurora/xess_clarity.hlsl";
+    println!("cargo:rerun-if-changed={shader}");
+    println!("cargo:rerun-if-changed=../../shaders/compiler.rs");
+    println!("cargo:rerun-if-env-changed=DXC");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo output folder"));
+    let status = std::process::Command::new(compiler::dxc())
+        .args(["-nologo", "-T", "cs_6_0", "-E", "main", "-HV", "2021", "-O3", "-WX", "-Qstrip_reflect", shader, "-Fo"])
+        .arg(out.join("xess_clarity.dxil"))
+        .status()
+        .expect("Aurora XeSS clarity requires the Windows SDK dxc compiler or DXC");
+    assert!(status.success(), "XeSS clarity shader compilation failed");
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=d3d12ma");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
+    build_xess_clarity();
     cc::Build::new()
         .cpp(true)
         .std("c++17")

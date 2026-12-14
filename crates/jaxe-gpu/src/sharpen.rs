@@ -47,6 +47,8 @@
 //! sample or store) is said once and gives the pass up for the run: the
 //! picture stays as DLSS made it.
 
+pub(crate) mod aurora;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
@@ -220,7 +222,9 @@ fn pass(device: &ID3D12Device) -> Option<&'static Pass> {
 }
 
 impl Pass {
-    fn new(device: &ID3D12Device) -> windows::core::Result<Pass> {
+    // Both sharpeners bind a texture and a UAV. Keep their descriptor
+    // heaps independent so their command lists never reuse each other's views.
+    fn bindings(device: &ID3D12Device, constants: u32) -> windows::core::Result<(ID3D12RootSignature, ID3D12DescriptorHeap)> {
         let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         let range = |kind, at| D3D12_DESCRIPTOR_RANGE {
             RangeType: kind,
@@ -232,7 +236,7 @@ impl Pass {
         // t0, then u0.
         let ranges = [range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0), range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1)];
         let params = [
-            crate::host::root_param_constants(0, CONSTANTS),
+            crate::host::root_param_constants(0, constants),
             D3D12_ROOT_PARAMETER {
                 ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
                 Anonymous: D3D12_ROOT_PARAMETER_0 {
@@ -279,6 +283,15 @@ impl Pass {
                 Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
                 NodeMask: 0,
             })?;
+            Ok((root, views))
+        }
+    }
+
+    fn new(device: &ID3D12Device) -> windows::core::Result<Pass> {
+        let (root, views) = Self::bindings(device, CONSTANTS)?;
+        let kind = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        // SAFETY: the descriptor heap belongs to this device.
+        unsafe {
             Ok(Pass {
                 cpu: views.GetCPUDescriptorHandleForHeapStart().ptr,
                 gpu: views.GetGPUDescriptorHandleForHeapStart().ptr,
@@ -467,6 +480,9 @@ pub(crate) fn record(list: &HostList, state: &mut crate::draw::State, output: *m
 
 /// For the settings menu: which sharpener runs, or why none.
 pub fn status() -> String {
+    if crate::dlss::upscaler() == crate::dlss::XESS {
+        return aurora::status();
+    }
     if strength() <= 0.0 {
         return jaxe_core::i18n::text("status.sharpen_off").to_owned();
     }
