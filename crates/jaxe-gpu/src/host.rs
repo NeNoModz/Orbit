@@ -4476,6 +4476,23 @@ mod aurora_submission_storage_tests {
     use super::{SubmissionIndex, SubmissionList, write_mark};
 
     #[test]
+    fn filtered_flight_indices_keep_order_across_spill() {
+        for n in [0usize, 1, 8, 9, 256] {
+            let entries: Vec<_> = (0..2 * n).collect();
+            let flights: SubmissionIndex<(u64, Option<&usize>)> = entries.iter()
+                .filter_map(|i| (*i % 2 == 1).then_some((*i as u64, (*i % 3 != 0).then_some(i))))
+                .collect();
+            assert_eq!(flights.spilled(), n > 8);
+            assert_eq!(flights.len(), n);
+            for (index, &(fence, touch)) in flights.iter().enumerate() {
+                let i = 2 * index + 1;
+                assert_eq!(fence, i as u64);
+                assert_eq!(touch.copied(), (i % 3 != 0).then_some(i));
+            }
+        }
+    }
+
+    #[test]
     fn aurora_submission_marks_match_saved_group_indices() {
         for ends in 0u32..64 {
             for emitted in 0u32..64 {
@@ -9752,7 +9769,7 @@ impl Host {
             return (waited, None);
         };
         let line = line();
-        let flights: Vec<(u64, Option<&Touch>)> = line
+        let flights: SubmissionIndex<(u64, Option<&Touch>)> = line
             .line
             .iter()
             .filter_map(|item| match item {
@@ -11745,14 +11762,14 @@ impl HostList {
                     Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                     ..Default::default()
                 }]);
-                let mut chunks: Vec<&ID3D12Resource> = Vec::new();
+                let mut chunks = SubmissionIndex::<&ID3D12Resource>::new();
                 for (chunk, at, shadow, from, len) in &fills {
                     list.CopyBufferRegion(chunk, *at, &shadow.buffer, *from, *len);
                     if !chunks.iter().any(|c| c.as_raw() == chunk.as_raw()) {
                         chunks.push(chunk);
                     }
                 }
-                let read: Vec<D3D12_RESOURCE_BARRIER> = chunks
+                let read: SubmissionIndex<D3D12_RESOURCE_BARRIER> = chunks
                     .iter()
                     .map(|c| transition(c, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ))
                     .collect();
