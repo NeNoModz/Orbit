@@ -227,15 +227,13 @@ static REPEATS: [[std::sync::atomic::AtomicU64; 3]; 2] = [const { [const { std::
 /// A title list is submitted to host queue `queue` again with no reset
 /// since; whether it holds a wait for earlier work, and whether its first
 /// submission did other work (diagnostics).
+#[cfg(feature = "diagnostics")]
 pub(crate) fn repeated(queue: usize, syncs: bool, worked: bool) {
-    #[cfg(feature = "diagnostics")]
     for (i, on) in [true, syncs, worked].into_iter().enumerate() {
         if on {
             REPEATS[queue][i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    #[cfg(not(feature = "diagnostics"))]
-    let _ = (queue, syncs, worked);
 }
 
 #[cfg(feature = "diagnostics")]

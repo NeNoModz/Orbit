@@ -3991,7 +3991,7 @@ struct Deferred {
     /// Destination, source, bytes.
     copies: Vec<Step>,
     /// Indices into `copies` of `Step::GpuWrite` entries so `card_before`
-    /// scans only declared shader writes without walking thousands of refreshes.
+    /// and `declared_writes` skip potentially thousands of refreshes.
     gpu_writes: Vec<usize>,
     uploads: Vec<ID3D12Resource>,
     /// The bytes of `uploads` (counted in [`ALIVE`] while they are held).
@@ -4462,9 +4462,63 @@ const LATE_MOST: usize = 256;
 pub(crate) type SubmissionList<T> = smallvec::SmallVec<[T; 16]>;
 type SubmissionIndex<T> = smallvec::SmallVec<[T; 8]>;
 
+/// An end belongs to the group it closes. Trailing ends without more
+/// commands are folded into the final fence by send_groups' caller.
+#[inline]
+fn write_mark(marks: &[u64], last: u64, group: &mut usize, ends: bool) -> u64 {
+    let mark = marks.get(*group).copied().unwrap_or(last);
+    *group += usize::from(ends);
+    mark
+}
+
 #[cfg(test)]
 mod aurora_submission_storage_tests {
-    use super::{SubmissionIndex, SubmissionList};
+    use super::{SubmissionIndex, SubmissionList, write_mark};
+
+    #[test]
+    fn filtered_flight_indices_keep_order_across_spill() {
+        for n in [0usize, 1, 8, 9, 256] {
+            let entries: Vec<_> = (0..2 * n).collect();
+            let flights: SubmissionIndex<(u64, Option<&usize>)> = entries.iter()
+                .filter_map(|i| (*i % 2 == 1).then_some((*i as u64, (*i % 3 != 0).then_some(i))))
+                .collect();
+            assert_eq!(flights.spilled(), n > 8);
+            assert_eq!(flights.len(), n);
+            for (index, &(fence, touch)) in flights.iter().enumerate() {
+                let i = 2 * index + 1;
+                assert_eq!(fence, i as u64);
+                assert_eq!(touch.copied(), (i % 3 != 0).then_some(i));
+            }
+        }
+    }
+
+    #[test]
+    fn aurora_submission_marks_match_saved_group_indices() {
+        for ends in 0u32..64 {
+            for emitted in 0u32..64 {
+                for tail in 0..=1 {
+                    let mut boundaries = Vec::new();
+                    let mut saved = Vec::new();
+                    let mut commands = 0;
+                    for i in 0..6 {
+                        saved.push(boundaries.len());
+                        commands += usize::from(emitted & (1 << i) != 0);
+                        if ends & (1 << i) != 0 {
+                            boundaries.push(commands);
+                        }
+                    }
+                    boundaries.retain(|&end| end < commands + tail);
+                    let marks: Vec<_> = (0..boundaries.len() as u64).map(|i| 20 + i).collect();
+                    let last = 20 + marks.len() as u64;
+                    let mut group = 0;
+                    for (i, index) in saved.into_iter().enumerate() {
+                        let expected = marks.get(index).copied().unwrap_or(last);
+                        assert_eq!(write_mark(&marks, last, &mut group, ends & (1 << i) != 0), expected);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn aurora_submission_inline_and_spill_preserve_group_order() {
@@ -5442,6 +5496,56 @@ enum Planned {
     /// are waited for before the steps of its list (the list's index in
     /// the submission, from, to), not before the submission's.
     Wait(usize, usize, usize),
+}
+
+/// The plan is final after recheck_plan. Capture just the CPU fill waits
+/// once, retaining plan iteration order within each run. No plan borrow
+/// survives into relay_wait or the deferred steps.
+#[derive(Default)]
+struct FillWaits {
+    entries: Vec<(usize, usize, usize)>,
+    next: usize,
+}
+
+impl FillWaits {
+    fn prepare<'a>(&mut self, plan: impl Iterator<Item = &'a Planned>) {
+        self.entries.clear();
+        self.next = 0;
+        self.entries.extend(plan.filter_map(|v| match v {
+            &Planned::Wait(run, a, b) => Some((run, a, b)),
+            _ => None,
+        }));
+        self.entries.sort_by_key(|&(run, _, _)| run);
+    }
+
+    /// Called exactly once for each run in submission order.
+    fn for_run(&mut self, run: usize) -> &[(usize, usize, usize)] {
+        let start = self.next;
+        while self.entries.get(self.next).is_some_and(|e| e.0 == run) {
+            self.next += 1;
+        }
+        &self.entries[start..self.next]
+    }
+}
+
+#[test]
+fn aurora_submission_fill_waits_match_plan_scans() {
+    let mut waits = FillWaits::default();
+    for count in [0, 1, 4, 65, 512, 0, 3] {
+        let plan: Vec<_> = (0..count).flat_map(|i| [
+            Planned::Wait((i * 17) % 29, i, i + 11),
+            Planned::Refresh(Vec::new()),
+            Planned::Wait(0, 1, 9),
+        ]).collect();
+        waits.prepare(plan.iter());
+        for i in 0..32 {
+            let expected: Vec<_> = plan.iter().filter_map(|v| match v {
+                &Planned::Wait(run, a, b) if run == i => Some((run, a, b)),
+                _ => None,
+            }).collect();
+            assert_eq!(waits.for_run(i), expected.as_slice());
+        }
+    }
 }
 
 thread_local! {
@@ -6746,9 +6850,19 @@ fn declared_writes(runs: &[&HostList]) -> Vec<Declared> {
         }
     };
     for list in runs {
-        for step in &list.deferred().copies {
-            if let Step::GpuWrite(shadow, address, len) = step {
-                add(shadow, *address, *len);
+        {
+            let deferred = list.deferred();
+            // defer_gpu_write appends the step and its index under this
+            // lock. Reset clears both. Verify completeness in debug builds.
+            debug_assert!(deferred.gpu_writes.iter().copied().eq(
+                deferred.copies.iter().enumerate().filter_map(|(i, step)| {
+                    matches!(step, Step::GpuWrite(..)).then_some(i)
+                })
+            ));
+            for &idx in &deferred.gpu_writes {
+                if let Step::GpuWrite(shadow, address, len) = &deferred.copies[idx] {
+                    add(shadow, *address, *len);
+                }
             }
         }
         // What the list's card copies write ([`copy_late`]).
@@ -8444,7 +8558,7 @@ impl Host {
         // ([`Host::graphics_send`]): the newest, and the host copies they
         // name (`None`: one of them is not known). Taken before the order of
         // the queue is held, which the line's lock must not be taken under.
-        let air = self
+        let (_, air) = self
             .flights(crate::queues::COMPUTE, 0, |flights, waited| {
                 let latest = flights.iter().rev().find(|f| f.0 > waited)?.0;
                 let mut named: Option<FastSet<usize>> = Some(FastSet::default());
@@ -8457,8 +8571,8 @@ impl Host {
                     }
                 }
                 Some((latest, named))
-            })
-            .flatten();
+            });
+        let air = air.flatten();
         // With the relay: the order of the queue is held from here until
         // what is taken is on the queue, and the taking is numbered.
         let mut order = late().then(|| QUEUE_ORDER.lock().unwrap_or_else(|e| e.into_inner()));
@@ -9638,20 +9752,24 @@ impl Host {
         Ok((marks, last))
     }
 
-    /// The flights of host queue `of` the card may still be running whose
-    /// fence value is above `floor`, oldest first, each with what it
-    /// touches (`None`: not known), given to `f` under the line's lock,
-    /// with the value of `of`'s fence the other queue was told to wait for
-    /// so far ([`Host::order`]). `None` if there are none.
-    fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> Option<R> {
+    /// Return the other queue's existing wait on `of`, even if no flights
+    /// remain. Under the line lock, give `f` potentially running flights
+    /// above the title floor, oldest first. Skip already ordered flights
+    /// unless diagnostics or GPU timing need their original counts.
+    fn flights<R>(&self, of: usize, floor: u64, f: impl FnOnce(&[(u64, Option<&Touch>)], u64) -> R) -> (u64, Option<R>) {
         let latest = self.signalled[of].load(Ordering::Acquire);
         let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[crate::queues::other(of)];
-        let floor = crate::aurora_sync::pending_floor(latest, floor, || {
+        let count_covered = cfg!(feature = "diagnostics") || crate::cardzones::times();
+        // Only the scan is trimmed. across/bracketed still receive the
+        // original title floor for marks inside a flight.
+        let Some(floor) = crate::aurora_sync::pending_floor(latest, floor, waited, count_covered, || {
             // SAFETY: query this host queue's live fence.
             unsafe { self.fences[of].GetCompletedValue() }
-        })?;
+        }) else {
+            return (waited, None);
+        };
         let line = line();
-        let flights: Vec<(u64, Option<&Touch>)> = line
+        let flights: SubmissionIndex<(u64, Option<&Touch>)> = line
             .line
             .iter()
             .filter_map(|item| match item {
@@ -9659,10 +9777,7 @@ impl Host {
                 _ => None,
             })
             .collect();
-        if flights.is_empty() {
-            return None;
-        }
-        Some(f(&flights, waited))
+        (waited, (!flights.is_empty()).then(|| f(&flights, waited)))
     }
 
     /// Before a send of the layer's to the graphics queue (title bytes,
@@ -9674,7 +9789,7 @@ impl Host {
     /// marked for the compute queue's lists ([`Host::sends_signal`]).
     fn graphics_send(&self, kind: usize, touches: impl Fn(&Touch) -> bool) {
         self.sends_made.store(true, Ordering::Relaxed);
-        let decided = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
+        let (_, decided) = self.flights(crate::queues::COMPUTE, 0, |flights, waited| {
             let mut latest = None;
             let mut named = false;
             for f in flights.iter().filter(|f| f.0 > waited) {
@@ -9868,7 +9983,7 @@ impl Host {
     /// the title's waits put them behind ([`Host::title_ordered`]).
     fn graphics_lists(&self, g: &Touch, floor: u64) {
         use crate::queues::{COMPUTE, GRAPHICS};
-        let Some((shared, untold)) =
+        let (covered, Some((shared, untold))) =
             self.flights(COMPUTE, floor, |flights, waited| across(GRAPHICS, g, flights, waited, floor))
         else {
             return;
@@ -9881,7 +9996,9 @@ impl Host {
         }
         let (value, indirect) = crate::aurora_sync::graphics_dependency(shared, untold.map(|(v, _)| v));
         let why = if indirect { crate::queues::WHY_UNTOLD } else { crate::queues::WHY_SHARED };
-        let waited = self.order(GRAPHICS, value, why);
+        // The snapshot only rules out redundant calls. order still locks
+        // and rechecks any uncovered value against the live queue and fence.
+        let waited = (cfg!(feature = "diagnostics") || value > covered) && self.order(GRAPHICS, value, why);
         if let Some((_, found)) = untold {
             crate::queues::untold_textures(GRAPHICS, found, waited && indirect);
         }
@@ -9920,7 +10037,9 @@ impl Host {
         }
         raise(self.sends_at.load(Ordering::Acquire), crate::queues::WHY_SEND);
         let mut found = [0; 2];
-        if let Some((shared, untold)) = self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor)) {
+        let (covered, dependencies) =
+            self.flights(GRAPHICS, floor, |flights, waited| across(COMPUTE, c, flights, waited, floor));
+        if let Some((shared, untold)) = dependencies {
             raise(shared, crate::queues::WHY_SHARED);
             if let Some((latest, textures)) = untold {
                 raise(latest, crate::queues::WHY_UNTOLD);
@@ -9928,7 +10047,9 @@ impl Host {
             }
         }
         let (value, why) = need;
-        let waited = self.order(COMPUTE, value, why) && why == crate::queues::WHY_UNTOLD;
+        let waited = (cfg!(feature = "diagnostics") || value > covered)
+            && self.order(COMPUTE, value, why)
+            && why == crate::queues::WHY_UNTOLD;
         if found != [0; 2] {
             crate::queues::untold_textures(COMPUTE, found, waited);
         }
@@ -10250,6 +10371,7 @@ impl Host {
         // its own queue the wait is the list's, recorded anew where the
         // list was submitted before with no reset ([`Host::sync_list`]).
         let setup = runs.iter().any(|r| r.repeat().syncs);
+        #[cfg(feature = "diagnostics")]
         for r in runs {
             let repeat = r.repeat();
             if repeat.again {
@@ -10274,7 +10396,9 @@ impl Host {
         // automatically. Keep the exact list ordering and COM ownership.
         let mut lists = SubmissionList::<Option<ID3D12CommandList>>::with_capacity(2 * runs.len());
         // Where each run's lists start in `lists`.
-        let mut firsts = SubmissionIndex::<usize>::with_capacity(runs.len());
+        // Only synchronous per-list diagnostics split the command slice here.
+        #[cfg(feature = "diagnostics")]
+        let mut firsts = (!late && timing()).then(|| SubmissionIndex::<usize>::with_capacity(runs.len()));
         thread_local! {
             static BATCH_SCRATCH: std::cell::RefCell<Batch> = std::cell::RefCell::new(Batch::default());
         }
@@ -10369,29 +10493,17 @@ impl Host {
         });
         crate::vmcalls::set(crate::vmcalls::Phase::Refresh);
         let mut noted = PreludeNotes::default();
-        // Where groups of `lists` end ([`Host::send_groups`]), and per run
-        // the group its list is in.
+        // Where groups of `lists` end ([`Host::send_groups`]).
         let mut ends = SubmissionIndex::<usize>::new();
-        let mut groups_of = SubmissionIndex::<usize>::with_capacity(runs.len());
-        let mut waits = smallvec::SmallVec::<[(usize, usize); 4]>::new();
+        PLANNED.with_borrow(|plan| batch.fill_waits.prepare(plan.values()));
         for (i, list) in runs.iter().enumerate() {
             crate::submitzones::to(crate::submitzones::Place::Steps);
             // Fills of this list to be done on the CPU once the flights
             // that write their bytes have landed ([`fill_late`]): waited
             // for here, with no list's steps under way.
-            waits.clear();
-            PLANNED.with(|p| {
-                let p = p.borrow();
-                if p.is_empty() {
-                    return;
-                }
-                waits.extend(p.values().filter_map(|v| match v {
-                    &Planned::Wait(l, a, b) if l == i => Some((a, b)),
-                    _ => None,
-                }));
-            });
+            let waits = batch.fill_waits.for_run(i);
             if !waits.is_empty() {
-                let met = |line: &Line| waits.iter().any(|&(a, b)| touches(&line.written, a, b));
+                let met = |line: &Line| waits.iter().any(|&(_, a, b)| touches(&line.written, a, b));
                 if met(&line()) {
                     let waiting = std::time::Instant::now();
                     {
@@ -10406,7 +10518,10 @@ impl Host {
             }
             PLANNED.with(|p| list.run_deferred(&mut batch, &p.borrow()));
             crate::submitzones::to(crate::submitzones::Place::Preludes);
-            firsts.push(lists.len());
+            #[cfg(feature = "diagnostics")]
+            if let Some(firsts) = &mut firsts {
+                firsts.push(lists.len());
+            }
             let repeat = list.repeat();
             if repeat.again
                 && repeat.syncs
@@ -10439,7 +10554,6 @@ impl Host {
             // A list that ends at a bottom-of-pipe value write a queue may
             // wait for ends a group: the fence is signalled behind it, and
             // the write counts from there, not from the end of the flight.
-            groups_of.push(ends.len());
             if late && list.ends_at_write() {
                 ends.push(lists.len());
             }
@@ -10617,19 +10731,21 @@ impl Host {
             let back = declared_writes(runs);
             let closed = closed_ranges(runs);
             let mut backs: Vec<(usize, usize)> = Vec::new();
+            let mut writes = Vec::new();
+            let mut group = 0;
+            // These closed lists cannot reset until landing. The same
+            // end flags that built ends let us recover group indices while
+            // collecting both outputs with one deferred lock per run.
             for l in runs {
-                for &(_, at, [row, rows, pitch]) in &l.deferred().backs {
+                let deferred = l.deferred();
+                for &(_, at, [row, rows, pitch]) in &deferred.backs {
                     if row > 0 && rows > 0 {
                         let span = rows.saturating_sub(1).saturating_mul(pitch).saturating_add(row);
                         backs.push((at, at.saturating_add(span)));
                     }
                 }
-            }
-            // Each write counts from the signal behind its list's group.
-            let mut writes = Vec::new();
-            for (l, &group) in runs.iter().zip(&groups_of) {
-                let mark = marks.get(group).copied().unwrap_or(fence);
-                writes.extend(l.deferred().writes.iter().map(|&(at, what, bytes)| (at, what, bytes, mark)));
+                let mark = write_mark(&marks, fence, &mut group, deferred.ends_at_write);
+                writes.extend(deferred.writes.iter().map(|&(at, what, bytes)| (at, what, bytes, mark)));
             }
             SUBMISSION_US[0].fetch_add((prepared - started).saturating_sub(settled).as_micros() as u64, Ordering::Relaxed);
             submitting(0, 0);
@@ -10653,7 +10769,7 @@ impl Host {
         }
         // Diagnostics: each list on its own, timed (`JAXE_GPU_TIMING`).
         #[cfg(feature = "diagnostics")]
-        let groups: Vec<&[Option<ID3D12CommandList>]> = if timing() {
+        let groups: Vec<&[Option<ID3D12CommandList>]> = if let Some(firsts) = &firsts {
             firsts
                 .iter()
                 .zip(firsts.iter().skip(1).chain([&lists.len()]))
@@ -10754,7 +10870,6 @@ impl Host {
             }
             let _ = (i, started);
         }
-        let _ = &firsts;
         crate::cardzones::layers_unread();
         FINISHED.store(this_submission, Ordering::Release);
         let gpu = prepared.elapsed();
@@ -11647,14 +11762,14 @@ impl HostList {
                     Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                     ..Default::default()
                 }]);
-                let mut chunks: Vec<&ID3D12Resource> = Vec::new();
+                let mut chunks = SubmissionIndex::<&ID3D12Resource>::new();
                 for (chunk, at, shadow, from, len) in &fills {
                     list.CopyBufferRegion(chunk, *at, &shadow.buffer, *from, *len);
                     if !chunks.iter().any(|c| c.as_raw() == chunk.as_raw()) {
                         chunks.push(chunk);
                     }
                 }
-                let read: Vec<D3D12_RESOURCE_BARRIER> = chunks
+                let read: SubmissionIndex<D3D12_RESOURCE_BARRIER> = chunks
                     .iter()
                     .map(|c| transition(c, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ))
                     .collect();
@@ -12822,7 +12937,9 @@ impl HostList {
                     // the next flush of all (flushing all of them at every
                     // range a dispatch writes made thousands of write-watch
                     // askings a frame).
-                    if batch.has(shadow) {
+                    // flush_one already handles a miss. Only diagnostics
+                    // need the precheck to exclude misses from RefreshOne.
+                    if !cfg!(feature = "diagnostics") || batch.has(shadow) {
                         let _phase = crate::vmcalls::enter(crate::vmcalls::Phase::RefreshOne);
                         batch.flush_one(shadow);
                     }
@@ -12858,6 +12975,28 @@ impl HostList {
 /// title's threads.
 const WIDE_FROM: usize = 4;
 
+/// Only intermediate batches need a byte count. In particular, scanning
+/// all exact ranges cannot affect the decision for a large heap refresh.
+#[inline]
+fn wide_refresh(count: usize, bytes: impl FnOnce() -> usize) -> bool {
+    count >= WIDE_FROM && (count >= 16 || bytes() >= (256 << 10))
+}
+
+#[test]
+fn aurora_submission_wide_refresh_thresholds() {
+    for count in (0..=32).chain([4100]) {
+        for bytes in [0, (256 << 10) - 1, 256 << 10, (256 << 10) + 1, usize::MAX] {
+            let mut scanned = false;
+            let wide = wide_refresh(count, || {
+                scanned = true;
+                bytes
+            });
+            assert_eq!(wide, count >= WIDE_FROM && (bytes >= (256 << 10) || count >= 16));
+            assert_eq!(scanned, (WIDE_FROM..16).contains(&count));
+        }
+    }
+}
+
 /// Since the last frame-rate line: flushes spread
 /// over threads, their wall time (us), their jobs (a copy each), the jobs'
 /// summed time, the longest job of each flush summed, and the time the
@@ -12874,6 +13013,10 @@ static WIDE_REFRESH: [std::sync::atomic::AtomicU64; 6] = [const { std::sync::ato
 /// once, it is checked again only after a step that writes title memory.
 #[derive(Default)]
 struct Batch {
+    /// Scratch indexed once per submission, unaffected by refresh flushes.
+    fill_waits: FillWaits,
+    /// Byte ranges borrowed synchronously by watch::ask_ahead.
+    ahead_ranges: Vec<(usize, usize)>,
     refreshes: Vec<Gathered>,
     /// Where each copy (by address) is in `refreshes`: the list that makes
     /// the heap's buffers ready adds some 4,100 copies, and searching them
@@ -12903,23 +13046,20 @@ impl Batch {
     /// The copy's entry, made if it has none.
     fn entry(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> &mut Gathered {
         let key = std::sync::Arc::as_ptr(shadow) as usize;
-        let at = match self.index.get(&key) {
-            Some(&at) => at,
-            None => {
-                self.index.insert(key, self.refreshes.len());
-                self.refreshes.push(Gathered {
-                    shadow: shadow.clone(),
-                    from: usize::MAX,
-                    to: 0,
-                    exact: Vec::new(),
-                    #[cfg(feature = "diagnostics")]
-                    members: Vec::new(),
-                    #[cfg(feature = "diagnostics")]
-                    exact_members: Vec::new(),
-                });
-                self.refreshes.len() - 1
-            }
-        };
+        let at = *self.index.entry(key).or_insert_with(|| {
+            self.refreshes.push(Gathered {
+                shadow: shadow.clone(),
+                from: usize::MAX,
+                to: 0,
+                exact: Vec::new(),
+                #[cfg(feature = "diagnostics")]
+                members: Vec::new(),
+                #[cfg(feature = "diagnostics")]
+                exact_members: Vec::new(),
+            });
+            self.refreshes.len() - 1
+        });
+        debug_assert!(std::sync::Arc::ptr_eq(shadow, &self.refreshes[at].shadow));
         &mut self.refreshes[at]
     }
 
@@ -12960,6 +13100,7 @@ impl Batch {
             return;
         };
         let gathered = self.refreshes.swap_remove(at);
+        debug_assert!(std::sync::Arc::ptr_eq(shadow, &gathered.shadow));
         // The last entry took its place.
         if let Some(moved) = self.refreshes.get(at) {
             self.index.insert(std::sync::Arc::as_ptr(&moved.shadow) as usize, at);
@@ -13029,24 +13170,20 @@ impl Batch {
         let ahead = self.refreshes.len() > 1;
         if ahead {
             let started = std::time::Instant::now();
-            let ranges: Vec<(usize, usize)> = self
-                .refreshes
+            self.ahead_ranges.extend(self.refreshes
                 .iter()
                 .filter(|r| r.from <= r.to && !r.shadow.unwatched())
-                .map(|r| (r.from, r.to))
-                .collect();
-            crate::watch::ask_ahead(&ranges);
+                .map(|r| (r.from, r.to)));
+            crate::watch::ask_ahead(&self.ahead_ranges);
+            self.ahead_ranges.reuse();
             PREPARING[0].fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
         }
-        let total_bytes: usize = self
-            .refreshes
-            .iter()
-            .map(|r| {
+        if wide_refresh(self.refreshes.len(), || {
+            self.refreshes.iter().map(|r| {
                 r.to.saturating_sub(r.from)
                     + r.exact.iter().map(|&(a, b)| b.saturating_sub(a)).sum::<usize>()
-            })
-            .sum();
-        if self.refreshes.len() >= WIDE_FROM && (total_bytes >= (256 << 10) || self.refreshes.len() >= 16) {
+            }).sum()
+        }) {
             // Each copy on its own, several at a time: a copy's refresh
             // writes that copy and reads title memory, nothing of another's.
             // The time counted is the time it took, not the threads' sum.
