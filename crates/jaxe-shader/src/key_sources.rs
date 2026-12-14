@@ -63,12 +63,6 @@ const KEPT: &[Kept] = &[
         upstream_fnv: 0xa77ca4fc175fd479,
     },
     Kept {
-        path: "ir.rs",
-        ours: 0xf9098e07667b825e,
-        upstream: include_str!("../key-sources/v2026.12.07.1/ir.rs.txt"),
-        upstream_fnv: 0xecdf44aaee8d0f5d,
-    },
-    Kept {
         path: "resource.rs",
         ours: 0x0ff2ce49d3e82cb6,
         upstream: include_str!("../key-sources/v2026.12.07.1/resource.rs.txt"),

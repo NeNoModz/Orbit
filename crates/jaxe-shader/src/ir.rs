@@ -1620,10 +1620,30 @@ fn liveness(blocks: &[Block], order: &[usize]) -> (Vec<RegSet>, Vec<RegSet>) {
     }
     let mut live_in = vec![empty; blocks.len()];
     let mut live_out = vec![empty; blocks.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for &b in order.iter().rev() {
+    // Track dirty blocks in reverse-postorder rounds. Revisit only the
+    // predecessors of changed live-in sets, while preserving the original
+    // sweep order so back edges coalesce instead of repeatedly circulating
+    // through a FIFO queue. A pending word skips up to 64 clean blocks.
+    let mut position = vec![usize::MAX; blocks.len()];
+    for (i, &b) in order.iter().enumerate() { position[b] = i; }
+    let mut pending = vec![u64::MAX; order.len().div_ceil(64)];
+    if let Some(last) = pending.last_mut() {
+        *last >>= (64 - order.len() % 64) % 64;
+    }
+    while pending.iter().any(|&word| word != 0) {
+        let mut cursor = order.len();
+        while cursor != 0 {
+            let word = (cursor - 1) / 64;
+            let bits = pending[word] & (u64::MAX >> (63 - (cursor - 1) % 64));
+            if bits == 0 {
+                cursor = word * 64;
+                continue;
+            }
+            let bit = 63 - bits.leading_zeros() as usize;
+            let at = word * 64 + bit;
+            cursor = at;
+            pending[word] &= !(1u64 << bit);
+            let b = order[at];
             let mut out = empty;
             for s in blocks[b].exit.successors() {
                 for (o, i) in out.iter_mut().zip(&live_in[s]) {
@@ -1634,9 +1654,13 @@ fn liveness(blocks: &[Block], order: &[usize]) -> (Vec<RegSet>, Vec<RegSet>) {
             for w in 0..inn.len() {
                 inn[w] = uses[b][w] | out[w] & !defs[b][w];
             }
-            if inn != live_in[b] || out != live_out[b] {
-                (live_in[b], live_out[b]) = (inn, out);
-                changed = true;
+            live_out[b] = out;
+            if inn != live_in[b] {
+                live_in[b] = inn;
+                for &p in &blocks[b].preds {
+                    let at = position[p];
+                    if at != usize::MAX { pending[at / 64] |= 1u64 << (at % 64); }
+                }
             }
         }
     }
@@ -2095,4 +2119,136 @@ fn add_regs(op: &Operand, lanes: u8, out: &mut Vec<Reg>) -> Result<(), ()> {
         Operand::Const(_) | Operand::Literal(_) | Operand::Attr { .. } => {}
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod aurora_liveness_tests {
+    use super::*;
+
+    // Frozen full-scan implementation. Uses the same equations but an
+    // independent schedule, which catches missed back-edge propagation.
+    fn reference(blocks: &[Block], order: &[usize]) -> (Vec<RegSet>, Vec<RegSet>) {
+        let empty = [0; REGS.div_ceil(64)];
+        let mut uses = vec![empty; blocks.len()];
+        let mut defs = vec![empty; blocks.len()];
+        for (b, block) in blocks.iter().enumerate() {
+            for inst in &block.insts {
+                for &(reg, _) in &inst.reads {
+                    if !contains(&defs[b], reg) { insert(&mut uses[b], reg); }
+                }
+                for &(reg, _) in &inst.writes { insert(&mut defs[b], reg); }
+            }
+        }
+        let mut live_in = vec![empty; blocks.len()];
+        let mut live_out = vec![empty; blocks.len()];
+        loop {
+            let mut changed = false;
+            for &b in order.iter().rev() {
+                let mut out = empty;
+                for s in blocks[b].exit.successors() {
+                    for (o, i) in out.iter_mut().zip(&live_in[s]) { *o |= i; }
+                }
+                let mut inn = empty;
+                for w in 0..inn.len() { inn[w] = uses[b][w] | out[w] & !defs[b][w]; }
+                if inn != live_in[b] || out != live_out[b] {
+                    (live_in[b], live_out[b]) = (inn, out);
+                    changed = true;
+                }
+            }
+            if !changed { break; }
+        }
+        (live_in, live_out)
+    }
+
+    fn instruction(reads: &[Reg], writes: &[Reg]) -> Inst {
+        Inst {
+            machine: Instruction { offset: 0, encoding: gfx10::Encoding::Sopp, opcode: 0, words: vec![0xBF80_0000] },
+            fields: Fields::Sopp { imm: 0 },
+            reads: reads.iter().map(|&r| (r, Value(0))).collect(),
+            writes: writes.iter().map(|&r| (r, Value(0))).collect(),
+        }
+    }
+
+    fn graph(count: usize, seed: u32, random: bool) -> Vec<Block> {
+        let mut seed = seed.wrapping_add(1);
+        let mut next = || { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; seed as usize };
+        let mut blocks = Vec::with_capacity(count);
+        for b in 0..count {
+            let exit = if random {
+                match next() % 5 {
+                    0 => Exit::End,
+                    1 => Exit::Indirect,
+                    2 => Exit::Jump(next() % count),
+                    _ => Exit::Branch { taken: next() % count, not_taken: next() % count },
+                }
+            } else if b + 1 == count {
+                Exit::End
+            } else if b % 17 == 16 {
+                Exit::Branch { taken: b / 2, not_taken: b + 1 }
+            } else {
+                Exit::Jump(b + 1)
+            };
+            let reads = [reg_at(next() % REGS), reg_at(next() % REGS)];
+            let writes = [reg_at(next() % REGS)];
+            let insts = vec![instruction(&reads, &writes)];
+            blocks.push(Block { offset: b * 4, preds: Vec::new(), phis: Vec::new(), insts, exit });
+        }
+        link(&mut blocks);
+        blocks
+    }
+
+    #[test]
+    fn aurora_worklist_matches_full_scan_on_cycles_and_unreachable_blocks() {
+        assert_eq!(liveness(&[], &[]), reference(&[], &[]));
+        for seed in 0..2048 {
+            let count = 1 + seed as usize % 97;
+            let blocks = graph(count, seed, seed % 2 == 0);
+            let order = reverse_postorder(&blocks);
+            assert_eq!(liveness(&blocks, &order), reference(&blocks, &order), "seed={seed}");
+        }
+    }
+
+    #[test]
+    fn aurora_worklist_keeps_reads_before_writes_and_self_loop_requirements() {
+        let mut blocks = graph(3, 1, false);
+        blocks[0].insts = vec![instruction(&[Reg::V(0)], &[Reg::V(0)])];
+        blocks[0].exit = Exit::Jump(1);
+        blocks[1].insts = vec![instruction(&[Reg::V(0), Reg::Scc], &[Reg::V(1)])];
+        blocks[1].exit = Exit::Branch { taken: 1, not_taken: 2 };
+        blocks[2].insts = vec![instruction(&[Reg::V(1)], &[])];
+        link(&mut blocks);
+        let order = reverse_postorder(&blocks);
+        let (inn, out) = liveness(&blocks, &order);
+        assert_eq!((inn.clone(), out), reference(&blocks, &order));
+        assert!(contains(&inn[0], Reg::V(0)));
+        assert!(contains(&inn[0], Reg::Scc));
+        assert!(contains(&inn[1], Reg::V(0)));
+        assert!(!contains(&inn[1], Reg::V(1)));
+        assert!(contains(&inn[2], Reg::V(1)));
+    }
+
+    #[test]
+    #[ignore = "release microbenchmark"]
+    fn aurora_benchmark_liveness_worklist() {
+        use std::{hint::black_box, time::Instant};
+        for count in [16, 128, 1024] {
+            let blocks = graph(count, 42, false);
+            let order = reverse_postorder(&blocks);
+            assert_eq!(liveness(&blocks, &order), reference(&blocks, &order));
+            let mut samples = [Vec::new(), Vec::new()];
+            for trial in 0..12 {
+                for side in [trial % 2, 1 - trial % 2] {
+                    let start = Instant::now();
+                    for _ in 0..100 {
+                        let result = if side == 0 { reference(black_box(&blocks), black_box(&order)) }
+                                     else { liveness(black_box(&blocks), black_box(&order)) };
+                        black_box(result);
+                    }
+                    if trial != 0 { samples[side].push(start.elapsed().as_nanos() / 100); }
+                }
+            }
+            for sample in &mut samples { sample.sort_unstable(); }
+            println!("liveness {count} blocks full_scan={} ns dirty_rounds={} ns", samples[0][5], samples[1][5]);
+        }
+    }
 }

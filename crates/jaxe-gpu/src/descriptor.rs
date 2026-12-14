@@ -12,6 +12,7 @@ use crate::resource::{Memory, PAGEABLE_IIDS};
 
 pub(crate) mod host;
 pub(crate) mod stage;
+mod slots;
 
 /// Offline translation as on a host whose view heap ends in the null slot
 /// `null_slot`: the translator gets the two clamps the game sets from its

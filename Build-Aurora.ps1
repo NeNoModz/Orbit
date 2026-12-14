@@ -5,6 +5,8 @@ Get-Command cargo,cl.exe | Out-Null
 Remove-Item Env:AURORA_DETAIL,Env:AURORA_PACING,Env:JAXE_UPSCALER_BIAS -ErrorAction SilentlyContinue
 $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
 & .\aurora\Aurora.ps1 -Test
+cargo test --locked -p jaxe-shader --lib --features host
+if($LASTEXITCODE){throw 'Shader translator tests failed'}
 cargo test --locked -p jaxe-pipeline --lib aurora
 if($LASTEXITCODE){throw "Cache tests failed"}
 cargo test --locked -p jaxe-gpu --lib aurora

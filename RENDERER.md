@@ -272,3 +272,19 @@ against this build using Edge detail, identical warmed settings, and the
 same native/gameplay measurements. Compare against Aurora 0.24 as well
 for the overall release decision. A shader-only reduction in work is
 insufficient evidence of higher game FPS or equal smoothness.
+
+
+## Shader translation and core backend review
+
+The [focused review](docs/Renderer-Translation-Review.md) records the
+translation pipeline, graphics backend findings, language choices and CPU
+probe results. The experiment changes register-liveness scheduling, dynamic
+descriptor occupancy/search and subresource range updates. It preserves
+the current DXIL lowering, wave behavior, vendor SDK paths and GPU resource
+retirement contracts. The full translator library tests now run in the
+Windows build, alongside the descriptor and layout regressions.
+
+The changed IR source no longer uses the old upstream cache exemption.
+Expect shader translation warmup for the new build. Capture steady-state
+comparisons only after both baseline and candidate caches are warm. These
+CPU changes have no demonstrated RX 7800 XT gameplay FPS gain yet.

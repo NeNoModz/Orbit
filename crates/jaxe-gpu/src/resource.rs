@@ -1181,6 +1181,45 @@ struct Layouts {
     each: Vec<u32>,
 }
 
+impl Layouts {
+    // Keep submission-time updates consistent with recording-time range
+    // queries in barriers::subresource_in_range, including oversized
+    // counts. Raw u32 addition can wrap a valid range before clamping it.
+    fn stated(&mut self, shape: [u32; 3], sub: [u32; 6], layout: u32) {
+        let [mips, slices, planes] = shape;
+        let Some(total) = mips.checked_mul(slices).and_then(|n| n.checked_mul(planes)) else { return };
+        if total == 0 { return; }
+        if sub[1] == 0 && sub[0] == u32::MAX {
+            self.all = layout;
+            self.each.clear();
+            return;
+        }
+        if self.each.is_empty() {
+            if self.all == layout {
+                return;
+            }
+            self.each = vec![self.all; total as usize];
+        }
+        if sub[1] == 0 {
+            if let Some(l) = self.each.get_mut(sub[0] as usize) {
+                *l = layout;
+            }
+        } else {
+            for plane in sub[4]..sub[4].saturating_add(sub[5]).min(planes) {
+                for slice in sub[2]..sub[2].saturating_add(sub[3]).min(slices) {
+                    for mip in sub[0]..sub[0].saturating_add(sub[1]).min(mips) {
+                        self.each[(mip + slice * mips + plane * mips * slices) as usize] = layout;
+                    }
+                }
+            }
+        }
+        if self.each.iter().all(|&l| l == layout) {
+            self.all = layout;
+            self.each.clear();
+        }
+    }
+}
+
 /// What a title texture has on the host: its host copy and, for a depth
 /// texture shaders also write, the colour twin.
 pub(crate) type Made = (std::sync::Arc<HostTexture>, Option<std::sync::Arc<Twin>>);
@@ -1954,36 +1993,7 @@ impl HostTexture {
     /// A barrier of the title's in a list now submitted leaves the
     /// subresources `sub` (a barrier's range) in host layout `layout`.
     pub(crate) fn stated(&self, sub: [u32; 6], layout: u32) {
-        let [mips, slices, planes] = self.shape;
-        let mut layouts = self.layouts.lock().unwrap_or_else(|e| e.into_inner());
-        if sub[1] == 0 && sub[0] == u32::MAX {
-            layouts.all = layout;
-            layouts.each.clear();
-            return;
-        }
-        if layouts.each.is_empty() {
-            if layouts.all == layout {
-                return;
-            }
-            layouts.each = vec![layouts.all; (mips * slices * planes) as usize];
-        }
-        if sub[1] == 0 {
-            if let Some(l) = layouts.each.get_mut(sub[0] as usize) {
-                *l = layout;
-            }
-        } else {
-            for plane in sub[4]..(sub[4] + sub[5]).min(planes) {
-                for slice in sub[2]..(sub[2] + sub[3]).min(slices) {
-                    for mip in sub[0]..(sub[0] + sub[1]).min(mips) {
-                        layouts.each[(mip + slice * mips + plane * mips * slices) as usize] = layout;
-                    }
-                }
-            }
-        }
-        if layouts.each.iter().all(|&l| l == layout) {
-            layouts.all = layout;
-            layouts.each.clear();
-        }
+        self.layouts.lock().unwrap_or_else(|e| e.into_inner()).stated(self.shape, sub, layout);
     }
 
     /// Its mips, array slices and planes.
@@ -3421,3 +3431,44 @@ static RESOURCE_FUNCTIONS: Table<32> = {
     f[14] = heap_properties as *const (); // 0x70
     Table(f)
 };
+
+#[cfg(test)]
+mod aurora_subresource_layout_tests {
+    use super::Layouts;
+
+    #[test]
+    fn aurora_submission_layouts_match_recording_range_queries() {
+        let shape = [4, 3, 2];
+        let mut actual = Layouts { all: 17, each: Vec::new() };
+        let mut expected = [17; 24];
+        let values = [0, 1, 3, u32::MAX];
+        // Repeated updates also cover expansion from a whole-texture
+        // layout and transitions back to a single compact layout.
+        for a in values { for b in values { for c in values {
+            for d in values { for e in values { for f in values {
+                let sub = [a, b, c, d, e, f];
+                let layout = if a == 0 { 5 } else { 9 };
+                actual.stated(shape, sub, layout);
+                for (i, target) in expected.iter_mut().enumerate() {
+                    if crate::barriers::subresource_in_range(shape, sub, i as u32) { *target = layout; }
+                }
+                for (i, &target) in expected.iter().enumerate() {
+                    assert_eq!(actual.each.get(i).copied().unwrap_or(actual.all), target, "range={sub:?} index={i}");
+                }
+            }}}
+        }}}
+        actual.stated(shape, crate::barriers::WHOLE, 12);
+        assert!(actual.each.is_empty());
+        assert_eq!(actual.all, 12);
+    }
+
+    #[test]
+    fn aurora_large_mip_slice_plane_counts_do_not_wrap() {
+        let mut layouts = Layouts { all: 1, each: Vec::new() };
+        layouts.stated([4, 3, 2], [3, u32::MAX, 2, u32::MAX, 1, u32::MAX], 8);
+        assert_eq!(layouts.each[23], 8);
+        assert!(layouts.each[..23].iter().all(|&v| v == 1));
+        layouts.stated([u32::MAX; 3], [0, 1, 0, 1, 0, 1], 9);
+        assert_eq!(layouts.each[23], 8);
+    }
+}

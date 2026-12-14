@@ -362,3 +362,11 @@ horizontal/vertical detail is now continuous to avoid amplifying rounding
 changes. The shader reads fewer source texels and uses a small amount of
 shared GPU memory plus a group barrier. Actual GPU cost remains hardware
 dependent. Natural retains the previous direct-sampling path for comparisons.
+
+
+The experimental translator/backend review build also updates register
+liveness analysis and descriptor allocation, including a fix for a free
+range missed at the search cursor. Subresource layout counts are clamped
+without overflow. Shader translations will warm again because the IR
+source changes its cache identity. Preserve your existing cache and let
+the new build finish warming before measuring a repeatable route.
