@@ -9,6 +9,8 @@ New-Item -ItemType Directory -Force target | Out-Null
 & .\aurora\Aurora.ps1 -Test
 cargo test --locked -p jaxe-shader --lib --features host
 if($LASTEXITCODE){throw 'Shader translator tests failed'}
+cargo test --locked -p jaxe-shader --lib --release --features host aurora_benchmark_cached_dominators -- --ignored --nocapture
+if($LASTEXITCODE){throw 'Shader optimizer comparison failed'}
 cargo test --locked -p jaxe-pipeline --lib aurora
 if($LASTEXITCODE){throw "Cache tests failed"}
 cargo test --locked -p jaxe-gpu --lib aurora

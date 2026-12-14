@@ -14,11 +14,11 @@ def smoothstep(lo, hi, value):
     return t*t*(3.0-2.0*t)
 
 
-def clarify(rgb, nearby, strength=0.65, hdr=False, directional=False):
+def clarify(rgb, nearby, strength=0.65, hdr=False, directional=False, maximum=65504.0):
     y = sum(a*b for a, b in zip(rgb, (0.2126, 0.7152, 0.0722)))
     low, high = min(nearby), max(nearby)
     floor = 0.004 if hdr else 0.035
-    contrast = (high-low)/((abs(high)+abs(low) if directional else high+low)+floor)
+    contrast = (high-low)/(abs(high)+abs(low)+floor)
     weight = smoothstep(0.018, 0.085, contrast)*(1-0.75*smoothstep(0.48, 0.95, contrast))
     left, right, up, down = nearby
     base = y - sum(nearby)*0.25
@@ -35,10 +35,35 @@ def clarify(rgb, nearby, strength=0.65, hdr=False, directional=False):
     gain = 1+strength*weight*delta/max(y, floor)
     if not hdr:
         gain = min(gain, 1/max(max(rgb), 0.001))
+    else:
+        gain = min(gain, max(1.0, maximum/max(max(abs(c) for c in rgb), 0.001)))
     return tuple(c*gain for c in rgb)
 
 
 class DirectionalClarity(TestCase):
+    def test_natural_signed_hdr_denominator_cannot_cancel(self):
+        for directional in (False, True):
+            for neighbors in [(-0.004, 0, -0.004, 0), (-0.1, 0.096, -0.1, 0.096)]:
+                out = clarify((0.1,)*3, neighbors, hdr=True, directional=directional)
+                self.assertTrue(all(math.isfinite(c) for c in out))
+
+    def test_hdr_amplification_stays_representable_and_bypass_keeps_peaks(self):
+        for maximum, source in [(65504., (65504.,)*3), (64512., (65024.,65024.,64512.)), (1., (1.,)*3)]:
+            for directional in (False, True):
+                for strength in (0., .35, .65, 1.):
+                    out = clarify(source, (maximum*.5,maximum,maximum*.5,maximum),
+                                  strength, True, directional, maximum)
+                    self.assertTrue(all(math.isfinite(c) for c in out))
+                    self.assertTrue(all(o <= max(c, maximum) for c, o in zip(source, out)))
+                    if strength == 0.: self.assertEqual(out, source)
+
+    def test_colored_highlights_cannot_overflow_a_channel(self):
+        for maximum in (65504., 64512., 1.):
+            for rgb in [(maximum, maximum*.3, maximum*.2), (-maximum, maximum, maximum*.5)]:
+                for directional in (False, True):
+                    out = clarify(rgb, (maximum, 0., 0., 0.), 1., True, directional, maximum)
+                    self.assertLessEqual(max(abs(c) for c in out), maximum)
+
     def test_soft_edge_improves_contrast_in_both_axes(self):
         rgb = (0.45,)*3
         # A dark-side transition with stronger horizontal than vertical change.

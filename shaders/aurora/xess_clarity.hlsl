@@ -4,6 +4,7 @@ cbuffer Settings : register(b0) {
     uint2 extent;
     float amount;
     uint linearHDR;
+    float maximumValue;
 };
 Texture2D<float4> scene : register(t0);
 RWTexture2D<float4> destination : register(u0);
@@ -20,13 +21,9 @@ float3 clarify(float3 rgb, float4 nearby, float strength, bool hdr) {
     // Make the change proportional to local contrast. Reject flat areas
     // and very dark noise, and ease off on high contrast silhouettes.
     float floorY = hdr ? 0.004 : 0.035;
-#ifdef AURORA_DIRECTIONAL
     // Scene-referred reconstruction can contain signed values. Keep the
     // denominator positive even if the opposing neighbors cancel.
     float contrast = (high - low) / (abs(high) + abs(low) + floorY);
-#else
-    float contrast = (high - low) / (high + low + floorY);
-#endif
     float weight = smoothstep(0.018, 0.085, contrast)
                  * (1.0 - 0.75 * smoothstep(0.48, 0.95, contrast));
 
@@ -61,6 +58,13 @@ float3 clarify(float3 rgb, float4 nearby, float strength, bool hdr) {
     if (!hdr) {
         float peak = max(rgb.r, max(rgb.g, rgb.b));
         gain = min(gain, rcp(max(peak, 0.001)));
+    } else {
+        // Restrict amplification to the destination's finite channel
+        // range. Preserve valid source peaks when a packed format's
+        // channels have different limits, including at strength zero.
+        float peakMagnitude = max(abs(rgb.r), max(abs(rgb.g), abs(rgb.b)));
+        float allowedGain = max(1.0, maximumValue / max(peakMagnitude, 0.001));
+        gain = min(gain, allowedGain);
     }
     return rgb * gain;
 }

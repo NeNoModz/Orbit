@@ -123,6 +123,17 @@ fn compatible(desc: &D3D12_RESOURCE_DESC, size: [u32; 2]) -> bool {
         )
 }
 
+fn maximum_value(format: DXGI_FORMAT) -> f32 {
+    match format {
+        DXGI_FORMAT_R16G16B16A16_FLOAT => 65504.0,
+        // Blue has fewer mantissa bits than red/green. A single gain
+        // bounded by the smallest channel limit preserves RGB ratios.
+        DXGI_FORMAT_R11G11B10_FLOAT => 64512.0,
+        DXGI_FORMAT_R10G10B10A2_UNORM | DXGI_FORMAT_R8G8B8A8_UNORM => 1.0,
+        _ => unreachable!("clarity output passed compatible()"),
+    }
+}
+
 impl Filter {
     pub(crate) fn new(device: &ID3D12Device, hdr: bool) -> Option<Self> {
         let (name, strength, directional) = requested()?;
@@ -141,7 +152,7 @@ impl Filter {
 
     fn build(device: &ID3D12Device, strength: f32, hdr: bool, directional: bool) -> windows::core::Result<Self> {
         let code = if directional { DIRECTIONAL_CODE } else { CODE };
-        let (root, views) = Pass::bindings(device, 4)?;
+        let (root, views) = Pass::bindings(device, 8)?;
         // SAFETY: the embedded DXIL and borrowed root signature outlive creation.
         let pipeline = unsafe {
             device.CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -327,6 +338,8 @@ impl Prepared<'_> {
             height,
             filter.strength.to_bits(),
             u32::from(filter.hdr),
+            maximum_value(self.surface.format).to_bits(),
+            0, 0, 0,
         ];
         let [read, restore] = barriers::around(
             self.input(),
@@ -347,7 +360,7 @@ impl Prepared<'_> {
             cmd.SetDescriptorHeaps(&[Some(filter.views.clone())]);
             cmd.SetComputeRootSignature(&filter.root);
             cmd.SetPipelineState(&filter.pipeline);
-            cmd.SetComputeRoot32BitConstants(0, 4, args.as_ptr().cast(), 0);
+            cmd.SetComputeRoot32BitConstants(0, args.len() as u32, args.as_ptr().cast(), 0);
             cmd.SetComputeRootDescriptorTable(1, self.table);
             cmd.Dispatch(width.div_ceil(8), height.div_ceil(8), 1);
         }
@@ -369,6 +382,15 @@ impl Prepared<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aurora_clarity_destination_limits_are_finite_and_cover_supported_formats() {
+        assert_eq!(maximum_value(DXGI_FORMAT_R16G16B16A16_FLOAT), 65504.0);
+        assert_eq!(maximum_value(DXGI_FORMAT_R11G11B10_FLOAT), 64512.0);
+        for format in [DXGI_FORMAT_R10G10B10A2_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM] {
+            assert_eq!(maximum_value(format), 1.0);
+        }
+    }
 
     #[test]
     fn aurora_clarity_disabled_until_selected() {

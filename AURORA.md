@@ -433,3 +433,27 @@ launcher, checks that benchmark commands are absent, and exercises Play
 with a stand-in engine. Build and package checks do not establish a gameplay
 FPS gain or hardware smoothness result. Compare R7 with R6 using the same
 warmed route and graphics settings, with the F9 display hidden on both runs.
+
+## R8 • Shader correctness and translation work
+
+R8 reuses the optimizer's dominance analysis while control-flow edges stay
+unchanged. Branch pruning and AMD-specific edge rewrites invalidate that
+analysis. Differential tests compare emitted bitcode with R7's rebuilding
+schedule, including loops, pruned branches and AMD/non-AMD paths. The CPU
+probe reports synthetic optimizer time; it does not measure gameplay FPS.
+
+XeSS clarity now keeps its contrast denominator positive for signed HDR
+in every preset. HDR amplification is bounded by the destination's finite
+channel range, with one gain for RGB and unchanged alpha. Original valid
+packed-format peaks are preserved at zero strength. The change introduces
+no history textures or new texture bindings. The original SDK upscaling,
+frame-generation inputs, FSR path and R7's F9/F10 behavior are retained.
+
+Compiled-shader tests cover every supported clarity format, format rounding,
+colored and signed HDR extrema, zero-strength identity, alpha, partial
+groups and full 4K images. See [the shader review](docs/R8-Shaders.md).
+
+The translator source revision changes its cache key. Expect shader warmup
+on the first launch; do not delete caches manually. Compare warmed runs with
+the same settings. Real game shader-corpus coverage, hardware driver behavior,
+motion quality and a performance advantage over Jaxe remain unverified.

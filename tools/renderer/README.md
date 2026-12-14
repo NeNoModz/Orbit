@@ -124,8 +124,18 @@ This compiles three shaders with production optimization flags, runs them
 on D3D12 WARP and checks the complete images against a CPU model and each
 other. Tests include partial thread groups and full 4K images. Output is
 kept in `target/clarity-test`. The debug layer is checked when available.
-It uses float RGBA textures and measures correctness only. Use the hardware
-comparison procedure for production formats, real motion, FPS and smoothness.
+It measures correctness only. Use the hardware comparison procedure for
+driver behavior, real motion, FPS and smoothness.
+
+R8 extends this fixture to the runtime's RGBA16F, R11G11B10F, RGB10A2 and
+RGBA8 textures alongside the float32 reference format. Input and CPU-reference
+output are quantized to the tested format. CPU/GPU comparison allows format
+rounding; the shared/direct directional outputs must also match as encoded
+texture bytes. Cases cover signed near-zero HDR, colored peaks at storage
+limits, zero-strength identity, alpha preservation and partial groups.
+Every format also runs a full 4K random SDR and HDR image. The format-specific
+finite-range gain limit is supplied through the same constant layout used by
+the runtime. These are software-device correctness checks, not GPU timings.
 
 The Edge detail reference in this test uses the current continuous
 correction with direct texture reads. Candidate 2's earlier sign decision

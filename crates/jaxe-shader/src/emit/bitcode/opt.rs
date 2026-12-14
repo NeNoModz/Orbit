@@ -336,6 +336,11 @@ struct Tree {
     preds: Vec<Vec<usize>>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static DOMINATOR_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The comparison that holds exactly when `p` does not (floats 0-15,
 /// integers 32-41).
 fn opposite(p: u8) -> u8 {
@@ -461,19 +466,26 @@ pub(super) fn effect(f: &Func) -> Effect {
 impl Module {
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub(crate) fn optimise(&mut self, passes: u32) {
-        if passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
+        if !self.blocks.is_empty() && passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
             // Values merged in one round can make two joins the same in
             // the next (a loop's registers that only go round), and a
             // branch that goes one way leaves blocks with one way in.
+            let mut tree = None;
             for _ in 0..4 {
-                let mut changed = self.merge(passes);
+                // Merge changes values and branch conditions, not edges.
+                // Keep this analysis until a pass actually changes the CFG.
+                let current = tree.get_or_insert_with(|| self.dominator_tree());
+                let mut changed = self.merge(passes, current);
+                let mut edges_changed = false;
                 // (AMD only: the `amd_repeated_tests` revision, `emit::key`.)
                 if passes & FACTS != 0 && crate::emit::lower::host_is_amd() {
-                    changed |= self.thread();
+                    edges_changed |= self.thread(current);
                 }
                 if passes & FOLD != 0 {
-                    changed |= self.prune();
+                    edges_changed |= self.prune();
                 }
+                changed |= edges_changed;
+                if edges_changed { tree = None; }
                 if !changed {
                     break;
                 }
@@ -509,6 +521,8 @@ impl Module {
     }
 
     fn dominator_tree(&self) -> Tree {
+        #[cfg(test)]
+        DOMINATOR_BUILDS.with(|n| n.set(n.get() + 1));
         let n = self.blocks.len();
         let succs = |b: usize| successors(self.blocks[b].term);
         // Reverse postorder, as `write` lays the blocks out.
@@ -994,7 +1008,7 @@ impl Module {
 
     /// [`FOLD`], [`REUSE`], [`FACTS`], [`LOADS`] and [`FIXED`]: one walk over the
     /// dominator tree. Returns whether anything changed.
-    fn merge(&mut self, passes: u32) -> bool {
+    fn merge(&mut self, passes: u32, tree: &Tree) -> bool {
         if self.blocks.is_empty() {
             return false;
         }
@@ -1007,7 +1021,6 @@ impl Module {
             a != 0 && b != 0 && a != b
         };
         let effects = self.effects();
-        let tree = self.dominator_tree();
         let fixed = (passes & FIXED != 0).then(|| (!self.stores_to_buffers(), self.fixed_funcs()));
         let mut repl: Vec<Option<V>> = vec![None; self.insts.len()];
         let mut changed = false;
@@ -1257,11 +1270,10 @@ impl Module {
     /// the side taken has no joins, and the block's values are read
     /// nowhere but below its other side, which only the block leads to.
     /// Returns whether a way changed.
-    fn thread(&mut self) -> bool {
+    fn thread(&mut self, tree: &Tree) -> bool {
         if self.blocks.len() < 2 {
             return false;
         }
-        let tree = self.dominator_tree();
         let mut number = vec![usize::MAX; self.blocks.len()];
         for (k, &b) in tree.order.iter().enumerate() {
             number[b] = k;
@@ -1765,6 +1777,160 @@ mod tests {
 
     use super::*;
 
+    // Frozen R7 scheduling: rebuild independently before every merge and
+    // AMD threading pass. Transformations themselves are unchanged.
+    fn optimise_rebuilding(m: &mut Module, passes: u32, amd: bool) {
+        if passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
+            for _ in 0..4 {
+                let mut changed = if m.blocks.is_empty() { false } else {
+                    let tree = m.dominator_tree();
+                    m.merge(passes, &tree)
+                };
+                if passes & FACTS != 0 && amd && m.blocks.len() >= 2 {
+                    let tree = m.dominator_tree();
+                    changed |= m.thread(&tree);
+                }
+                if passes & FOLD != 0 { changed |= m.prune(); }
+                if !changed { break; }
+            }
+        }
+        if passes & DEAD != 0 { m.drop_dead(); }
+    }
+
+    fn bytes_after_cleanup(m: &mut Module) -> Vec<u8> {
+        m.single_latches();
+        m.write()
+    }
+
+    #[test]
+    fn aurora_cached_dominators_match_rebuilding_optimizer() {
+        let mut totals = [0usize; 2];
+        for amd in [false, true] {
+            crate::emit::lower::TEST_HOST_AMD.set(Some(amd));
+            for passes in [0, DEAD, FOLD, REUSE, FACTS, FOLD | FACTS, LOADS | FIXED, ALL] {
+                for seed in 0..128 {
+                    let mut candidate = build_random_module(seed);
+                    let mut reference = build_random_module(seed);
+                    DOMINATOR_BUILDS.set(0);
+                    candidate.optimise(passes);
+                    let cached = DOMINATOR_BUILDS.get();
+                    DOMINATOR_BUILDS.set(0);
+                    optimise_rebuilding(&mut reference, passes, amd);
+                    let rebuilding = DOMINATOR_BUILDS.get();
+                    assert!(cached <= rebuilding, "seed={seed} passes={passes} amd={amd}");
+                    totals[0] += cached;
+                    totals[1] += rebuilding;
+                    assert_eq!(candidate.usage(), reference.usage());
+                    assert_eq!(bytes_after_cleanup(&mut candidate), bytes_after_cleanup(&mut reference),
+                        "different emitted bitcode: seed={seed} passes={passes} amd={amd}");
+                }
+            }
+        }
+        crate::emit::lower::TEST_HOST_AMD.set(None);
+        assert!(totals[0] < totals[1]);
+        println!("DOMINATORS cached={} rebuilding={} cases=2048", totals[0], totals[1]);
+    }
+
+    #[test]
+    fn aurora_cached_dominators_handle_empty_and_amd_edge_rewrites() {
+        for amd in [false, true] {
+            crate::emit::lower::TEST_HOST_AMD.set(Some(amd));
+            let mut empty = Module::default();
+            empty.optimise(ALL);
+            assert!(empty.blocks.is_empty());
+            for repeated in [false, true] {
+                for passes in [FACTS, FOLD | FACTS, ALL] {
+                    let (mut candidate, _) = super::thread_tests::searches(repeated);
+                    let (mut reference, _) = super::thread_tests::searches(repeated);
+                    candidate.optimise(passes);
+                    optimise_rebuilding(&mut reference, passes, amd);
+                    assert_eq!(format!("{:?}", candidate.blocks), format!("{:?}", reference.blocks));
+                    assert_eq!(format!("{:?}", candidate.insts), format!("{:?}", reference.insts));
+                }
+            }
+        }
+        crate::emit::lower::TEST_HOST_AMD.set(None);
+    }
+
+    fn build_cfg_module(seed: u64, groups: usize, prune: bool) -> Module {
+        let mut m = Module::default();
+        let void = m.void();let i32t = m.int(32);
+        let main = m.func_ty(void, vec![]);m.ptr(main);m.function("main", main, None, true);
+        let source_ty = m.func_ty(i32t, vec![i32t, i32t]);m.ptr(source_ty);
+        let source = m.function("dx.op.threadId.i32", source_ty, Some(Attr::ReadNone), false);
+        let sink_ty = m.func_ty(void, vec![i32t]);m.ptr(sink_ty);
+        let sink = m.function("dx.op.sink", sink_ty, Some(Attr::NoUnwind), false);
+        let mut block = m.new_block();
+        let zero = m.i32(0);let one = m.i32(1);let opcode = m.i32(93);
+        let mut value = m.call(block, source, vec![opcode, zero]);
+        for g in 0..groups {
+            let left = m.new_block();let right = m.new_block();let join = m.new_block();
+            let limit = m.i32((seed as u32).wrapping_add(g as u32));
+            let test = if prune && g%3 == 0 { m.bool(true) } else { m.cmp(block, pred::IULT, value, limit) };
+            m.terminate(block, Term::CondBr(test, left, right));
+            let a = m.bin(left, Bin::Add, value, one);
+            let b = m.bin(right, Bin::Sub, value, one);
+            m.terminate(left, Term::Br(join));m.terminate(right, Term::Br(join));
+            let phi = m.phi(join, i32t);m.set_phi(phi, vec![(a,left),(b,right)]);
+            value = m.bin(join, Bin::Add, phi, zero);
+            block = join;
+        }
+        m.call(block, sink, vec![value]);m.terminate(block, Term::Ret);
+        m
+    }
+
+    #[test]
+    fn aurora_cached_dominators_match_large_and_pruned_graphs() {
+        for amd in [false, true] {
+            crate::emit::lower::TEST_HOST_AMD.set(Some(amd));
+            for groups in [0, 1, 32, 128] { for prune in [false, true] { for seed in 0..8 {
+                let mut candidate = build_cfg_module(seed, groups, prune);
+                let mut reference = build_cfg_module(seed, groups, prune);
+                candidate.optimise(ALL);optimise_rebuilding(&mut reference, ALL, amd);
+                assert_eq!(bytes_after_cleanup(&mut candidate), bytes_after_cleanup(&mut reference));
+            }}}
+        }
+        crate::emit::lower::TEST_HOST_AMD.set(None);
+    }
+
+    #[test]
+    #[ignore = "release shader translation CPU microbenchmark"]
+    fn aurora_benchmark_cached_dominators() {
+        use std::{hint::black_box, time::Instant};
+        for amd in [false, true] {
+            crate::emit::lower::TEST_HOST_AMD.set(Some(amd));
+            for (scenario, groups, prune, count) in [("mixed",0,false,128),("chain32",32,false,32),("chain128",128,false,16),("pruned64",64,true,32)] {
+                let mut samples: [Vec<f64>; 2] = std::array::from_fn(|_| Vec::new());
+                for trial in 0..12 {
+                    let mut inputs: [Vec<Module>; 2] = std::array::from_fn(|_| (0..count).map(|seed| {
+                        if scenario == "mixed" { build_random_module(seed) } else { build_cfg_module(seed,groups,prune) }
+                    }).collect());
+                    for side in [trial % 2, 1 - trial % 2] {
+                        let start = Instant::now();
+                        for m in black_box(&mut inputs[side]) {
+                            if side == 0 { m.optimise(ALL); }
+                            else { optimise_rebuilding(m, ALL, amd); }
+                        }
+                        let ns = start.elapsed().as_nanos() as f64 / inputs[side].len() as f64;
+                        if trial != 0 { samples[side].push(ns); }
+                    }
+                    let [candidate, reference] = &mut inputs;
+                    for (a, b) in candidate.iter_mut().zip(reference) {
+                        assert_eq!(a.usage(), b.usage());
+                        assert_eq!(bytes_after_cleanup(a), bytes_after_cleanup(b));
+                    }
+                }
+                for (side, values) in samples.iter_mut().enumerate() {
+                    values.sort_by(f64::total_cmp);
+                    println!("SHADER_OPT scenario={scenario} amd={amd} implementation={} median_ns={:.1} min_ns={:.1} max_ns={:.1}",
+                        ["cached", "rebuilding"][side], values[values.len()/2], values[0], values[values.len()-1]);
+                }
+            }
+        }
+        crate::emit::lower::TEST_HOST_AMD.set(None);
+        println!("LIMIT synthetic CPU optimizer timing; excludes GPU execution, game FPS and real shader-corpus coverage");
+    }
+
     #[derive(Debug, Clone, PartialEq, Eq, Hash)]
     enum RefKey {
         Bin(u8, V, V),
@@ -2239,7 +2405,7 @@ mod thread_tests {
     /// whether it is -1, and the "found" side tests `count == 0` again (or, without
     /// `second_on_same_test`, another value). Returns the module and the blocks (skip, body,
     /// work, exit).
-    fn searches(second_on_same_test: bool) -> (Module, [usize; 4]) {
+    pub(super) fn searches(second_on_same_test: bool) -> (Module, [usize; 4]) {
         let mut m = Module::default();
         let i32t = m.int(32);
         let tid_ty = m.func_ty(i32t, vec![i32t, i32t]);

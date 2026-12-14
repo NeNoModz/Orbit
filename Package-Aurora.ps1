@@ -14,6 +14,7 @@ Copy-Item aurora/aurora-sky.png,aurora/Aurora.ps1,release/GamePath.ps1,LICENSE,A
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/jaxe.ps1"
 New-Item -ItemType Directory -Path "$out/docs" | Out-Null
 Copy-Item docs/Aurora-0.14-Preview.png "$out/docs/"
+Copy-Item docs/R8-Shaders.md "$out/docs/"
 & ./aurora/Build-Launcher.ps1 -Folder $out
 Copy-Item crates/jaxe-gpu/d3d12ma/LICENSE.txt "$notice/D3D12MA.txt"
 Copy-Item crates/jaxe-gpu/d3d12ma/NOTICES.txt "$notice/D3D12MA-NOTICES.txt"
