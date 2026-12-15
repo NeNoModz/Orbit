@@ -19,6 +19,8 @@ jobs:
       - name: Numerical renderer tests
         shell: powershell
         run: python -m unittest discover -s tools/renderer -p "test_*.py"
+      - name: Offline flight range and submission comparison
+        run: cargo test --manifest-path tools/orbit-order-diff/Cargo.toml --release --locked --offline -- --nocapture
       - name: Compare compiled clarity shaders on WARP
         shell: cmd
         run: |

@@ -22,6 +22,9 @@ use windows::core::{Interface, PCWSTR, w};
 use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 
+#[cfg(feature = "orbit-live")]
+mod orbit_live_ranges;
+
 /// Resource states without the console's own bits (compression hints from
 /// bit 25 up), which the host rejects.
 pub(crate) fn pc_state(state: u32) -> u32 {
@@ -5995,6 +5998,10 @@ fn touches_other(
 fn join_ranges(ranges: &mut Vec<(usize, usize)>, more: impl IntoIterator<Item = (usize, usize)>) {
     ranges.extend(more.into_iter().filter(|r| r.0 < r.1));
     ranges.sort_unstable();
+    #[cfg(feature = "orbit-live")]
+    if crate::orbit_live::enabled() && orbit_live_ranges::written(ranges) {
+        return;
+    }
     let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
     for &(from, to) in ranges.iter() {
         match out.last_mut() {
@@ -6012,6 +6019,10 @@ fn join_copy_ranges(
 ) {
     ranges.extend(more.into_iter().filter(|r| r.1 < r.2));
     ranges.sort_unstable();
+    #[cfg(feature = "orbit-live")]
+    if crate::orbit_live::enabled() && orbit_live_ranges::owned(ranges) {
+        return;
+    }
     let mut out: Vec<(usize, usize, usize)> = Vec::with_capacity(ranges.len());
     for &(owner, from, to) in ranges.iter() {
         match out.last_mut() {

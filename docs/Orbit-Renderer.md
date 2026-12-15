@@ -259,6 +259,24 @@ Keep queue FIFO, signal order and unknown-heap conservatism. Never infer the gra
 final image or the title Present alone. Preserve the pacing and Reflex/Anti-Lag behavior.
 No unconditional sleeps, no batched Presents, no duplicate SDK histories.
 
+## Opt-in flight range storage trial
+
+On top of the held FIFO (ac35c02), Orbit reuses the existing sorted
+vectors for in-flight write and owner-specific range joins when capacity
+is at most 4,096 entries. Larger scratch and the default renderer use the
+original output allocation. This does not remove waits, merge queue work,
+share new resources or change how the host detects aliases.
+
+From the repository root, run
+`cargo test --manifest-path tools/orbit-order-diff/Cargo.toml --locked --release --offline -- --nocapture`.
+The offline test compares the actual folds against the baseline over 4,096
+synthetic snapshots. A generated replay derives waits from the resulting
+ranges (9 submits, 74 lists, 25 sync records) and must reject a deleted wait.
+These counts describe test input, not a captured title run. Compare with
+Orbit enabled on ac35c02 at matched settings, warmed caches and the same
+scene. Require pixel-identical output and no native FPS or pacing regression;
+neither speed nor visual parity is established by this replay.
+
 ## Acceptance gates (required for every milestone that changes output or execution)
 
 1. Features: all core features stay available: XeSS upscale (including clarity), FSR upscale,

@@ -88,6 +88,17 @@ New-Item -Type File -Path 'Fixture Game/game_scarlett_master.exe' | Out-Null
 & .\Aurora.ps1 -Test
 & .\Aurora.ps1 -Smoke
 if(!(Test-Path jaxe.ini.bak)){throw 'Profile backup missing'}
+# In this disposable verification copy only, satisfy the runtime checks
+# without fetching any vendor files. Never put fixtures in the artifact.
+$stubDir=New-Item -ItemType Directory -Path 'bin/D3D12'
+Add-Type -TypeDefinition @'
+[assembly:System.Reflection.AssemblyFileVersion("1.621.0.0")]
+public static class AuroraVersionFixture {}
+'@ -OutputAssembly (Join-Path $stubDir.FullName 'D3D12Core.dll') -OutputType Library
+$xeStub=New-Item -ItemType Directory -Path 'bin/xess'
+foreach($dll in 'libxess.dll','libxess_fg.dll','libxell.dll'){
+    [IO.File]::WriteAllText((Join-Path $xeStub.FullName $dll),'offline fixture')
+}
 powershell.exe -NoProfile -File .\jaxe.ps1 -NoGui -AuroraCheck
 if($LASTEXITCODE){throw 'First-run check failed'}
 
