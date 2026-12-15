@@ -1909,10 +1909,12 @@ fn entries_in(heap: &crate::descriptor::Heap, table: u64) -> u32 {
 /// kept.
 fn piece_constants(list: &HostList, address: u64, size: u32) -> Option<Constants> {
     let Some(from) = crate::pieces::readable_unwritten(address, u64::from(size), crate::pieces::Reader::Constants) else {
+        #[cfg(feature = "diagnostics")]
         crate::host::CARD_CONSTANTS[10].fetch_add(1, Ordering::Relaxed);
         return None;
     };
     let Some((buffer, offset, _, to)) = list.scratch_view(u64::from(size)) else {
+        #[cfg(feature = "diagnostics")]
         crate::host::CARD_CONSTANTS[11].fetch_add(1, Ordering::Relaxed);
         return None;
     };
@@ -1965,6 +1967,7 @@ fn table_constants(
         {
             if let Some(units) = host.heap_view(address, size) {
                 refresher.refresh(list, shadow, address, u64::from(size), Ask::sized(Who::TableCbv, u64::from(size)));
+                #[cfg(feature = "diagnostics")]
                 crate::host::CONSTANTS_IN_PLACE.fetch_add(1, Ordering::Relaxed);
                 #[cfg(feature = "diagnostics")]
                 drawstat::add(drawstat::CONSTANTS_OFF_256, u64::from(!address.is_multiple_of(256)));
@@ -1991,10 +1994,11 @@ fn table_constants(
     // into the list's constants buffer, a copy between two transitions
     // behind a wait for every earlier store; or, inside a piece no program
     // writes, read on the CPU from its system copy.
-    let on_card = |refresher: &mut MemoRefresher, shadow: &std::sync::Arc<crate::shadow::Shadow>, which: usize| {
+    let on_card = |refresher: &mut MemoRefresher, shadow: &std::sync::Arc<crate::shadow::Shadow>, _which: usize| {
         refresher.refresh(list, shadow, address, u64::from(size), Ask::sized(Who::TableCbv, u64::from(size)));
         let gpu = shadow.gpu(address);
         let reason = if !gpu.is_multiple_of(256) {
+            #[cfg(feature = "diagnostics")]
             if address.is_multiple_of(256) {
                 crate::host::CARD_CONSTANTS[7].fetch_add(1, Ordering::Relaxed);
             }
@@ -2002,19 +2006,24 @@ fn table_constants(
             // no copy on the card where no program writes the piece
             // ([`piece_constants`]).
             if shadow.pieces_buffer() {
+                #[cfg(feature = "diagnostics")]
                 crate::host::CARD_CONSTANTS[8].fetch_add(1, Ordering::Relaxed);
                 if let Some(at) = piece_constants(list, address, size) {
+                    #[cfg(feature = "diagnostics")]
                     crate::host::CARD_CONSTANTS[9].fetch_add(1, Ordering::Relaxed);
                     return Some(at);
                 }
             }
-            crate::host::CARD_CONSTANTS[which + 1].fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            crate::host::CARD_CONSTANTS[_which + 1].fetch_add(1, Ordering::Relaxed);
             "not on 256 bytes of the host buffer"
         } else if shadow.room(address) < u64::from(size).next_multiple_of(256) {
-            crate::host::CARD_CONSTANTS[which + 2].fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            crate::host::CARD_CONSTANTS[_which + 2].fetch_add(1, Ordering::Relaxed);
             "no room for the view in the host buffer"
         } else if let Some(offset) = shadow.offset_in(address).filter(|at| at.is_multiple_of(256)) {
-            crate::host::CARD_CONSTANTS[which].fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            crate::host::CARD_CONSTANTS[_which].fetch_add(1, Ordering::Relaxed);
             return Some(Constants::At(shadow.buffer.clone(), offset));
         } else {
             "not on 256 bytes of the host buffer's own bytes"
@@ -2457,6 +2466,7 @@ fn root_view_fast(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> 
     if shadow.owned() {
         refresher.refresh(list, shadow, address, len, ask);
         if let Some(gpu) = list.card_constants(shadow, address, len) {
+            #[cfg(feature = "diagnostics")]
             crate::host::CARD_CONSTANTS[6].fetch_add(1, Ordering::Relaxed);
             return (Some(gpu), false, false);
         }

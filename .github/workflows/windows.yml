@@ -1,9 +1,10 @@
-name: Aurora Windows build
+name: Aurora constant profiling removal experiment
 on:
+  push:
+    branches: [experiment/constant-profile-off]
   workflow_dispatch:
 permissions:
   contents: read
-  actions: read
 jobs:
   windows:
     runs-on: windows-2022
@@ -11,57 +12,49 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Test and build x64
+      - name: Build the ordinary release engine
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
-          powershell.exe -NoProfile -File .\Build-Aurora.ps1
+          mkdir target
+          cargo build --locked -p aurora --release --features orbit-live
+          if errorlevel 1 exit /b 1
+      - name: Check retained diagnostics counters
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked --release -p jaxe-gpu --features diagnostics
+          if errorlevel 1 exit /b 1
+      - name: Stage the drop-in engine and checksum
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory target/engine-test | Out-Null
+          Copy-Item target/release/aurora.exe target/engine-test/Aurora.exe
+          $hash = (Get-FileHash target/engine-test/Aurora.exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Aurora.exe" | Set-Content target/engine-test/SHA256SUMS.txt -Encoding ascii
+          "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content target/engine-test/SOURCE.txt -Encoding ascii
+          @'
+          Constant-view diagnostic counter removal, engine only.
+          Baseline: original installed package 0f48336.
+          Close the game, back up bin/Aurora.exe, replace only that executable.
+          Keep all launcher settings, XeSS FG and pacing unchanged for comparison.
+          No overrides are needed. CPU Present/SDK/audit overrides should be unset.
+          This removes only diagnostic counter writes from normal constant-view handling.
+          DirectFeed algorithm, resources, copies and synchronization remain the baseline.
+          No shader or pipeline cache-key changes are requested by this experiment.
+          Compare warm runs on the same route; revert to the backed-up engine if worse.
+          No native FPS gain has been established.
+          '@ | Set-Content target/engine-test/README.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0.24-Complete-Windows-x64
-          path: target/Aurora/
+          name: Aurora-0f48336-Constant-Profile-Off-Engine-x64
+          path: target/engine-test/
           if-no-files-found: error
-          retention-days: 30
-  verify:
-    needs: windows
-    runs-on: windows-2022
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
+      - uses: actions/upload-artifact@v4
         with:
-          persist-credentials: false
-          sparse-checkout: |
-            Test-Package.ps1
-            Test-GamePath.ps1
-          sparse-checkout-cone-mode: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: Aurora-0.24-Complete-Windows-x64
-          path: ${{ runner.temp }}/Fresh Orbit
-      - name: Check extracted archive without a previous installation
-        shell: powershell
-        run: ./Test-Package.ps1 -Folder "$env:RUNNER_TEMP\Fresh Orbit"
-  draft:
-    needs: verify
-    permissions:
-      actions: read
-      contents: write
-    runs-on: ubuntu-latest
-    steps:
-      - name: Stage verified Windows archive for owner
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          file=Aurora-0.24-Complete-Windows-x64.zip
-          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" > artifacts.json
-          id=$(jq -er '.artifacts[] | select(.name=="Aurora-0.24-Complete-Windows-x64") | .id' artifacts.json)
-          hash=$(jq -er '.artifacts[] | select(.name=="Aurora-0.24-Complete-Windows-x64") | .digest' artifacts.json)
-          gh api "repos/$GH_REPO/actions/artifacts/$id/zip" > "$file"
-          echo "${hash#sha256:}  $file" | sha256sum -c -
-          unzip -tq "$file"
-          gh release create "aurora-0.24-$GITHUB_RUN_ID" "$file" --draft --target "$GITHUB_SHA" --title "Aurora 0.24 Complete for Windows x64" --notes "Renderer and XeSS clarity test. Keep this build in draft. This includes 0.23 and reduces CPU setup work for presentation, texture copies and upscaling. No gameplay speedup has been verified. Try Graphics > XeSS clarity > Natural with XeSS upscaling and any driver sharpening off. Keep your existing streaming settings. Use Off to restore the original path. Trace GPU is optional and can lower FPS. One complete ZIP. Extract into a new folder and open Aurora.cmd. No earlier version or separate patch required. First play needs internet for the Microsoft D3D12 runtime. For upgrades, back up your installation and preserve aurora-settings.json, custom bindings.ini, jaxe.ini, data and shader-cache. SHA-256 ${hash#sha256:}"
+          name: Aurora-0f48336-Constant-Profile-Off-Symbols
+          path: target/release/aurora.pdb
+          if-no-files-found: warn
