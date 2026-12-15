@@ -6,7 +6,12 @@ GPL-3.0-or-later. Retain upstream notices and third-party terms.
 See UPSTREAM.md for the original project. No prior installation required.
 Extract the complete package and open Aurora.cmd. Use Browse to select the game directory.
 The game and optional mods are excluded. AMD FidelityFX and SDL are bundled with
-their terms. Microsoft Agility SDK downloads on first launch, Intel XeSS on demand.
+their terms. Microsoft Agility SDK is required. Intel XeSS is optional.
+Components shows local status, offered versions, publisher terms and paths
+for manual installation. Play asks before downloading missing runtimes.
+Decline Agility to cancel startup. Declining XeSS uses FSR for this run.
+No optional archive is enabled automatically. A verified hash is not a
+license or a promise of compatibility. Check publisher terms before use.
 No performance or image quality improvement has been verified on a GPU.
 
 ## Build on Windows

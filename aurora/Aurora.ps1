@@ -1,5 +1,6 @@
 param([switch]$Test,[switch]$Smoke)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Components.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
 function Update-Ini($lines,$values){
     $result = foreach($line in $lines){
@@ -114,6 +115,7 @@ $xaml=@'
     <RadioButton Style="{StaticResource Nav}" x:Name="imageNav" Content="Graphics" Tag="&#xE7F4;"/>
     <RadioButton Style="{StaticResource Nav}" x:Name="labNav" Content="Experiments" Tag="&#xE9D9;"/>
     <RadioButton Style="{StaticResource Nav}" x:Name="toolsNav" Content="Tools" Tag="&#xE90F;"/>
+    <RadioButton Style="{StaticResource Nav}" x:Name="componentsNav" Content="Components" Tag="&#xE896;"/>
    </StackPanel>
    <StackPanel VerticalAlignment="Bottom" Margin="26,0,18,24">
     <TextBlock Style="{StaticResource Caption}" Text="YOUR SYSTEM" Margin="0,0,0,13"/>
@@ -145,6 +147,7 @@ $xaml=@'
      <StackPanel x:Name="picture" Visibility="Collapsed"/>
      <StackPanel x:Name="lab" Visibility="Collapsed"/>
      <StackPanel x:Name="tools" Visibility="Collapsed"/>
+     <StackPanel x:Name="components" Visibility="Collapsed"/>
     </Grid>
    </ScrollViewer>
   </Grid>
@@ -186,6 +189,8 @@ foreach($name in 'surface','adapter','monitor','sky','minus','exitButton','dragA
     Set-Variable -Name $name -Value $f.FindName($name)
 }
 $quick=$f.FindName('home')
+$components=$f.FindName('components')
+$componentsNav=$f.FindName('componentsNav')
 $bounds=[Windows.SystemParameters]::WorkArea
 $scale=[math]::Min(1.0,[math]::Min(($bounds.Width-12)/1060,($bounds.Height-12)/568))
 $f.Width=[math]::Round(1060*$scale)
@@ -265,7 +270,7 @@ function ActionRow($title,$description,$action){
 Heading $quick 'QUICK SETTINGS'
 $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
 $mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality','4K Performance')
-$up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('FSR','XeSS')
+$up=Choice $quick 'Upscaler' 'XeSS requires Intel components. Review them in Components.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
@@ -295,8 +300,47 @@ $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clar
 $gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
 $xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
 $flags=[ordered]@{orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
-$pages=@($quick,$picture,$lab,$tools)
-$tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
+function Update-Components {
+    $components.Children.Clear()
+    Heading $components 'RUNTIMES AND OPTIONAL ADD-ONS'
+    foreach($item in Get-AuroraCatalog){
+        $state=Get-AuroraStatus $item $PSScriptRoot
+        $actions=[Windows.Controls.StackPanel]::new()
+        $button=[Windows.Controls.Button]::new()
+        $button.Content=if($state -like 'Present*'){'Update / repair'}elseif($item.Manual){'Get archive'}else{'Get'}
+        $button.MinWidth=140
+        $button.Height=35
+        $button.Tag=$item.Id
+        $button.Add_Click({
+            if(Get-AuroraRuntime $PSScriptRoot){[void][Windows.MessageBox]::Show('Close the game before installing components.');return}
+            try{
+                $f.Cursor=[Windows.Input.Cursors]::Wait
+                [void](Install-AuroraComponent $this.Tag $PSScriptRoot -Repair)
+            }catch{[void][Windows.MessageBox]::Show($_.Exception.Message)}
+            finally{$f.Cursor=$null; Update-Components}
+        })
+        [void]$actions.Children.Add($button)
+        $links=[Windows.Controls.StackPanel]::new()
+        $links.Orientation='Horizontal'
+        $links.HorizontalAlignment='Center'
+        foreach($kind in 'Source','Terms'){
+            $link=[Windows.Controls.Button]::new()
+            $link.Content=if($kind -eq 'Terms'){'License'}else{'Source'}
+            $link.Background='Transparent'
+            $link.Foreground=$f.Resources['Mint']
+            $link.Padding='6,5'
+            $link.Tag=$item.$kind
+            $link.ToolTip=$item.$kind
+            $link.Add_Click({Start-Process -FilePath $this.Tag})
+            [void]$links.Children.Add($link)
+        }
+        [void]$actions.Children.Add($links)
+        $message=@($item.Need,"$state  /  Offered: $($item.Version)",$item.Source,('Offline: '+($item.Files -join ', ')),$item.Manual) -ne ''
+        [void](Row $components $item.Title ($message -join [Environment]::NewLine) $actions)
+    }
+}
+$pages=@($quick,$picture,$lab,$tools,$components)
+$tabs=@($homeNav,$imageNav,$labNav,$toolsNav,$componentsNav)
 function Update-Picture {
     $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
     $xeClarity.IsEnabled=$up.SelectedItem -eq 'XeSS'
@@ -305,16 +349,17 @@ function Update-Picture {
     $streamLimit.IsEnabled=$consoleBox.SelectedItem -eq 'Series X'
     $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
     if($i -lt 0){return}
-    $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
-    $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools')[$i]
+    $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES','INSTALLATION')[$i]
+    $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools','Components')[$i]
     $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.','About 1080p to 4K. Reduces GPU load but may soften fine detail.')[$mode.SelectedIndex]
     $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
     $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160','~1080p   @arrow@   3840 x 2160')[$mode.SelectedIndex]
     $render=$render.Replace('@arrow@',[string][char]0x2192)
-    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.')[$i]
+    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.','Check the terms first. Offline paths are relative to Aurora.cmd.')[$i]
 }
 foreach($tab in $tabs){
     $tab.Add_Checked({
+        if($componentsNav.IsChecked){Update-Components}
         for($j=0;$j -lt $tabs.Length;$j++){
             $pages[$j].Visibility=if($tabs[$j].IsChecked){'Visible'}else{'Collapsed'}
         }

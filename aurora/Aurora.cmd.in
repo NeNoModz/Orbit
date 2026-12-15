@@ -6,7 +6,7 @@ set "CHECK="
 if /i "%~1"=="--check" set "CHECK=-Test"
 "%PS%" -NoProfile -Command ^
  "$ErrorActionPreference='Stop';" ^
- "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'};" ^
+ "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'; 'Components.ps1'='@COMPONENTS@'};" ^
  "if((Get-ExecutionPolicy) -eq 'AllSigned' -or (Get-ExecutionPolicy -Scope MachinePolicy) -eq 'Restricted' -or (Get-ExecutionPolicy -Scope UserPolicy) -eq 'Restricted'){Get-ExecutionPolicy -List | Out-Host; throw 'This policy does not allow unsigned launchers. Contact your administrator.'};" ^
  "$marked=@(foreach($name in $pins.Keys){" ^
  "$file=Get-Item -LiteralPath (Join-Path $env:ORBIT_DIR $name);" ^

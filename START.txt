@@ -29,11 +29,13 @@ other settings unchanged for comparison. See AURORA.md for test details.
 Open Aurora.cmd. Click Browse and choose the directory containing
 game_scarlett_master.exe. Your choices are saved on exit. Aurora can stay elsewhere.
 Keep MicrosoftGame.Config beside the EXE for the correct save location.
-First play needs internet for the Microsoft D3D12 runtime from NuGet.
-Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.
+Open Components to review required files, versions, terms and offline paths.
+Play needs Microsoft D3D12 Agility. XeSS needs Intel's SDK runtime files.
+Missing components prompt before downloading. Downloads are checked against
+the expected size and SHA-256. Optional archives require manual setup.
 AMD FidelityFX and SDL3 are included. See licenses. Install Microsoft's current
 Visual C++ x64 redistributable if Windows reports a missing VCRUNTIME DLL.
-Aurora.cmd checks the three script hashes before startup. If Windows marked
+Aurora.cmd checks the four script hashes before startup. If Windows marked
 them as downloads, review the listed paths. Type YES only if you trust the
 package. Enter cancels. This removes the download mark on those files only.
 A signed-only policy requires a signed build. Hashes do not verify authorship.

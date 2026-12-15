@@ -5,6 +5,8 @@ on:
     paths:
       - 'crates/orbit-launch/**'
       - 'aurora/Aurora.ps1'
+      - 'aurora/Components.ps1'
+      - 'Test-Components.ps1'
       - 'aurora/Write-PlayLauncher.ps1'
       - 'release/jaxe.ps1'
       - '.github/workflows/orbit-launch.yml'
@@ -20,5 +22,11 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt -p orbit-launch --check
+      - name: Offline consent, payload, and launch checks
+        shell: powershell
+        run: |
+          ./Test-GamePath.ps1
+          ./Test-Components.ps1
+          ./aurora/Aurora.ps1 -Test
       - run: cargo clippy --locked --release -p orbit-launch --all-targets -- -D warnings
       - run: cargo test --locked --release -p orbit-launch -- --nocapture

@@ -61,6 +61,45 @@ if(([regex]::Matches($text,[regex]::Escape($engine))).Count -ne 1 -or !$text.Con
     throw 'Play engine or process guard changed'
 }
 $text=$text.Replace('jaxe.exe','Aurora.exe').Replace($guard,'Get-AuroraRuntime $Root')
+# Route every reachable download through one catalog and consent dialog.
+# Remove old network helpers rather than leaving a second way to fetch.
+$tree=Parse-Launcher $text
+$redirect=@{
+    'Get-Agility'='Install-AuroraComponent agility $Root'
+    'Get-Xess'='Install-AuroraComponent xess $Root'
+    'Get-Anr'='Install-AuroraComponent anr $Root'
+    'Get-Radio'='Install-AuroraComponent radio $Root'
+    'Get-Vise'='Restore-ViseTree; Install-AuroraComponent vise $Root'
+    'Get-Sixm'='Install-AuroraComponent sixm $Root'
+    'Get-Kerosene'='Install-AuroraComponent kerosene $Root'
+}
+$changes=@()
+foreach($node in $tree.EndBlock.Statements){
+    $replace=$null
+    if($node -is [Management.Automation.Language.FunctionDefinitionAst]){
+        if($redirect.ContainsKey($node.Name)){
+            $replace="function $($node.Name) { $($redirect[$node.Name]) }"
+        }elseif($node.Name -eq 'Get-UltrawideMod'){
+            $node=$node.Body.EndBlock.Statements[0]
+            if(!$node.Extent.Text.Contains('Invoke-WebRequest')){throw 'Ultrawide download changed'}
+            $replace='if (!(Install-AuroraComponent ultrawide $Root)) { return $false }'
+        }elseif($node.Name -in 'Update-Vise','Update-Kerosene','Install-Update','Check-Update','Send-Report'){
+            $replace='# Removed from Play'
+        }
+    }elseif($node -is [Management.Automation.Language.AssignmentStatementAst] -and $node.Left.Extent.Text -in '$PinnedFetch','$ViseFetch'){
+        $replace='# Removed from Play'
+    }
+    if($null -ne $replace){$changes+=@{Start=$node.Extent.StartOffset;End=$node.Extent.EndOffset;Text=$replace}}
+}
+if($changes.Count -ne 15){throw "Unexpected Play network sections: $($changes.Count)"}
+foreach($edit in ($changes | Sort-Object { [int]$_.Start } -Descending)){
+    $text=$text.Remove($edit.Start,$edit.End-$edit.Start).Insert($edit.Start,$edit.Text)
+}
+$load=". (Join-Path `PSScriptRoot 'GamePath.ps1')"
+$text=$text.Replace($load,$load+"`r`n. (Join-Path `PSScriptRoot 'Components.ps1')")
+$text=$text.Replace("if (-not (Get-Agility)) { throw 'DirectX setup failed' }","if (!(Get-Command Get-AuroraCatalog)) { throw 'Missing catalog' }")
+$text=$text.Replace("if (-not (Get-Xess)) { throw 'Intel setup failed' }","if (@(Get-AuroraCatalog).Count -ne 12) { throw 'Incomplete catalog' }")
+if($text -match 'Invoke-WebRequest|Invoke-RestMethod|HttpClient|WebClient' -or !$text.Contains("'Components.ps1'") -or $text.Contains("throw 'Intel setup failed'")){throw 'Unexpected network path in Play'}
 $null=Parse-Launcher $text
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
 Write-Output "Wrote play-only runtime $Destination ($($text.Length) characters)"

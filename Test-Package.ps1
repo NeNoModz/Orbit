@@ -2,6 +2,7 @@ param([Parameter(Mandatory)][string]$Folder,[switch]$ArchiveOnly)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
+if(!(Test-Path -LiteralPath Components.ps1 -PathType Leaf)){throw 'No component manager'}
 foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/Aurora.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
     if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw "Missing package file $required"}
 }
@@ -61,7 +62,7 @@ if($ArchiveOnly){return}
 if(Test-Path jaxe.ini){throw 'Run this only in a fresh disposable copy'}
 # Test download markings on disposable copies, never on user files.
 $case=New-Item -ItemType Directory -Path 'Launcher test & files'
-$names='Aurora.ps1','GamePath.ps1','jaxe.ps1'
+$names='Aurora.ps1','GamePath.ps1','jaxe.ps1','Components.ps1'
 Copy-Item Aurora.cmd -Destination $case.FullName
 foreach($name in $names){
     $file=Join-Path $case.FullName $name
@@ -73,9 +74,9 @@ try {
     function Count-Marks {
         @(foreach($name in $names){Get-Item -LiteralPath $name -Stream Zone.Identifier -ErrorAction SilentlyContinue}).Count
     }
-    if((Count-Marks) -ne 3){throw 'Test streams missing'}
+    if((Count-Marks) -ne $names.Count){throw 'Test streams missing'}
     'NO' | & .\Aurora.cmd --check
-    if(!$LASTEXITCODE -or (Count-Marks) -ne 3){throw 'Cancel changed download marks'}
+    if(!$LASTEXITCODE -or (Count-Marks) -ne $names.Count){throw 'Cancel changed download marks'}
     'YES' | & .\Aurora.cmd --check
     if($LASTEXITCODE -or (Count-Marks) -ne 0){throw 'Approved startup failed'}
     & .\Aurora.cmd --check
@@ -100,8 +101,14 @@ if($LASTEXITCODE){throw 'First-run check failed'}
 # the stand-in engine, which records its arguments without loading a game.
 $playTest=New-Item -ItemType Directory -Path 'Play verification'
 $testBin=New-Item -ItemType Directory -Path (Join-Path $playTest.FullName 'bin')
-Copy-Item jaxe.ini,jaxe.ps1,GamePath.ps1 -Destination $playTest.FullName
-Copy-Item bin/D3D12 -Recurse -Destination $testBin.FullName
+Copy-Item jaxe.ini,jaxe.ps1,GamePath.ps1,Components.ps1 -Destination $playTest.FullName
+# The process probe does not use D3D12. A local metadata fixture tests
+# detection without downloading a vendor SDK or accepting terms in CI.
+$stubDir=New-Item -ItemType Directory -Path (Join-Path $testBin.FullName 'D3D12')
+Add-Type -TypeDefinition @'
+[assembly:System.Reflection.AssemblyFileVersion("1.621.0.0")]
+public static class AuroraVersionFixture {}
+'@ -OutputAssembly (Join-Path $stubDir.FullName 'D3D12Core.dll') -OutputType Library
 Add-Type -TypeDefinition @'
 using System.IO;
 public static class EngineProbe {
