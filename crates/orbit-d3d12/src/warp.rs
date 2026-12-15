@@ -1,0 +1,461 @@
+//! A private, fixed-workload backend. No arbitrary user-provided handles,
+//! shaders, resource ranges or command streams cross this FFI boundary.
+
+mod pipeline;
+use crate::fixture::{self, Call, INPUT, OUTPUT, WORD};
+use orbit_renderer::executor::{Device, Executor};
+use orbit_renderer::state::{Barrier, Compiled, Layout, Op, Span};
+use orbit_renderer::timeline::{Lane, Point};
+use std::mem::ManuallyDrop;
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, RECT};
+use windows::Win32::Graphics::Direct3D::{
+    D3D_FEATURE_LEVEL_11_0, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST,
+};
+use windows::Win32::Graphics::Direct3D12::*;
+use windows::Win32::Graphics::Dxgi::{Common::*, CreateDXGIFactory2, IDXGIAdapter, IDXGIFactory4};
+use windows::core::{Error, Interface, Result};
+
+struct Queue {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    kind: D3D12_COMMAND_LIST_TYPE,
+}
+
+impl Queue {
+    fn new(device: &ID3D12Device, kind: D3D12_COMMAND_LIST_TYPE) -> Result<Self> {
+        let desc = D3D12_COMMAND_QUEUE_DESC {
+            Type: kind,
+            ..Default::default()
+        };
+        // SAFETY: valid queue type; both objects are created on this device.
+        unsafe {
+            Ok(Self {
+                queue: device.CreateCommandQueue(&desc)?,
+                fence: device.CreateFence(0, D3D12_FENCE_FLAG_NONE)?,
+                kind,
+            })
+        }
+    }
+}
+
+struct Pair {
+    lane: Lane,
+    allocator: ID3D12CommandAllocator,
+    list: ID3D12GraphicsCommandList,
+}
+
+struct Warp {
+    device: ID3D12Device,
+    graphics: Queue,
+    copy: Queue,
+    upload: ID3D12Resource,
+    input: ID3D12Resource,
+    output: ID3D12Resource,
+    readback: ID3D12Resource,
+    rtv: ID3D12DescriptorHeap,
+    root: ID3D12RootSignature,
+    pipeline: ID3D12PipelineState,
+    calls: Vec<Call>,
+}
+
+fn resource(
+    device: &ID3D12Device,
+    heap: D3D12_HEAP_TYPE,
+    state: D3D12_RESOURCE_STATES,
+    texture: bool,
+) -> Result<ID3D12Resource> {
+    let properties = D3D12_HEAP_PROPERTIES {
+        Type: heap,
+        CreationNodeMask: 1,
+        VisibleNodeMask: 1,
+        ..Default::default()
+    };
+    let mut desc = D3D12_RESOURCE_DESC {
+        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+        Width: 256,
+        Height: 1,
+        DepthOrArraySize: 1,
+        MipLevels: 1,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+        ..Default::default()
+    };
+    if texture {
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+        desc.Width = 1;
+        desc.Format = DXGI_FORMAT_R32_UINT;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+    }
+    let mut object = None;
+    // SAFETY: descriptors and out storage live through creation. Only the
+    // default heap uses a texture. Upload/readback buffers never transition.
+    unsafe {
+        device.CreateCommittedResource(
+            &properties,
+            D3D12_HEAP_FLAG_NONE,
+            &desc,
+            state,
+            None,
+            &mut object,
+        )?;
+    }
+    object.ok_or_else(|| E_FAIL.into())
+}
+
+fn native(layout: Layout) -> Result<D3D12_RESOURCE_STATES> {
+    Ok(match layout {
+        Layout::Common => D3D12_RESOURCE_STATE_COMMON,
+        Layout::CopyDest => D3D12_RESOURCE_STATE_COPY_DEST,
+        Layout::CopySource => D3D12_RESOURCE_STATE_COPY_SOURCE,
+        Layout::ShaderRead => D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+        Layout::RenderTarget => D3D12_RESOURCE_STATE_RENDER_TARGET,
+        _ => return Err(E_INVALIDARG.into()),
+    })
+}
+
+impl Warp {
+    fn new() -> Result<Self> {
+        let mut device = None;
+        // SAFETY: request the Microsoft software adapter with a typed COM
+        // out parameter. No hardware or swap chain is required.
+        unsafe {
+            let factory: IDXGIFactory4 = CreateDXGIFactory2(Default::default())?;
+            let adapter: IDXGIAdapter = factory.EnumWarpAdapter()?;
+            D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
+        }
+        let device: ID3D12Device = device.ok_or_else(|| Error::from(E_FAIL))?;
+        let upload = resource(
+            &device,
+            D3D12_HEAP_TYPE_UPLOAD,
+            D3D12_RESOURCE_STATE_GENERIC_READ,
+            false,
+        )?;
+        let input = resource(
+            &device,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COMMON,
+            false,
+        )?;
+        let output = resource(
+            &device,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COMMON,
+            true,
+        )?;
+        let readback = resource(
+            &device,
+            D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            false,
+        )?;
+        let desc = D3D12_DESCRIPTOR_HEAP_DESC {
+            Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+            NumDescriptors: 1,
+            ..Default::default()
+        };
+        // SAFETY: first 4 bytes of the 256-byte upload buffer before GPU use;
+        // the heap has one RTV, retained alongside its matching 1x1 texture.
+        let rtv = unsafe {
+            let mut mapped = std::ptr::null_mut();
+            upload.Map(0, Some(&D3D12_RANGE::default()), Some(&mut mapped))?;
+            mapped.cast::<u32>().write_unaligned(WORD);
+            upload.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 4 }));
+            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&desc)?;
+            device.CreateRenderTargetView(&output, None, heap.GetCPUDescriptorHandleForHeapStart());
+            heap
+        };
+        let (root, pipeline) = pipeline::make(&device)?;
+        Ok(Self {
+            graphics: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_DIRECT)?,
+            copy: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_COPY)?,
+            device,
+            upload,
+            input,
+            output,
+            readback,
+            rtv,
+            root,
+            pipeline,
+            calls: vec![],
+        })
+    }
+
+    fn queue(&self, lane: Lane) -> Result<&Queue> {
+        match lane {
+            Lane::Graphics => Ok(&self.graphics),
+            Lane::Copy => Ok(&self.copy),
+            Lane::Compute => Err(E_INVALIDARG.into()),
+        }
+    }
+
+    fn transition(&mut self, pair: &Pair, span: Span, before: Layout, after: Layout) -> Result<()> {
+        if span.range != (0, 1) {
+            return Err(E_INVALIDARG.into());
+        }
+        let object = match span.id {
+            INPUT => &self.input,
+            OUTPUT => &self.output,
+            _ => return Err(E_INVALIDARG.into()),
+        };
+        let from = native(before)?;
+        let to = native(after)?;
+        let mut barrier = D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                Transition: ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
+                    pResource: ManuallyDrop::new(Some(object.clone())),
+                    Subresource: 0,
+                    StateBefore: from,
+                    StateAfter: to,
+                }),
+            },
+            ..Default::default()
+        };
+        // SAFETY: active union arm is Transition. Record exactly one barrier
+        // then release its cloned ref. The original resource stays on Warp.
+        unsafe {
+            pair.list.ResourceBarrier(std::slice::from_ref(&barrier));
+            let transition = &mut barrier.Anonymous.Transition;
+            ManuallyDrop::drop(&mut transition.pResource);
+        }
+        self.calls
+            .push(Call::Transition(pair.lane, span.id, before, after));
+        Ok(())
+    }
+
+    fn draw(&mut self, list: &ID3D12GraphicsCommandList) {
+        let viewport = D3D12_VIEWPORT {
+            Width: 1.,
+            Height: 1.,
+            MaxDepth: 1.,
+            ..Default::default()
+        };
+        let rect = RECT {
+            left: 0,
+            top: 0,
+            right: 1,
+            bottom: 1,
+        };
+        // SAFETY: matching PSO, pixel-visible t0 root SRV and integer RTV.
+        // All referenced objects remain owned through both queue completions.
+        unsafe {
+            list.SetPipelineState(&self.pipeline);
+            list.SetGraphicsRootSignature(&self.root);
+            list.SetGraphicsRootShaderResourceView(0, self.input.GetGPUVirtualAddress());
+            list.RSSetViewports(&[viewport]);
+            list.RSSetScissorRects(&[rect]);
+            list.OMSetRenderTargets(
+                1,
+                Some(&self.rtv.GetCPUDescriptorHandleForHeapStart()),
+                false,
+                None,
+            );
+            list.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            list.DrawInstanced(3, 1, 0, 0);
+        }
+        self.calls.push(Call::Draw);
+    }
+
+    fn copy_out(&mut self, list: &ID3D12GraphicsCommandList) {
+        let mut src = D3D12_TEXTURE_COPY_LOCATION {
+            pResource: ManuallyDrop::new(Some(self.output.clone())),
+            Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                SubresourceIndex: 0,
+            },
+        };
+        let mut dst = D3D12_TEXTURE_COPY_LOCATION {
+            pResource: ManuallyDrop::new(Some(self.readback.clone())),
+            Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                    Offset: 0,
+                    Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                        Format: DXGI_FORMAT_R32_UINT,
+                        Width: 1,
+                        Height: 1,
+                        Depth: 1,
+                        RowPitch: 256,
+                    },
+                },
+            },
+        };
+        // SAFETY: exact texture format, aligned offset and 256-byte row in
+        // the readback buffer. Balance descriptor clones after recording.
+        unsafe {
+            list.CopyTextureRegion(&dst, 0, 0, 0, &src, None);
+            ManuallyDrop::drop(&mut src.pResource);
+            ManuallyDrop::drop(&mut dst.pResource);
+        }
+        self.calls.push(Call::Readback);
+    }
+
+    fn wait_for(&self, point: Point) -> Result<()> {
+        let fence = &self.queue(point.lane())?.fence;
+        let start = Instant::now();
+        loop {
+            // SAFETY: immutable query of this lane's live fence.
+            let value = unsafe { fence.GetCompletedValue() };
+            if value == u64::MAX {
+                return Err(Error::new(E_FAIL, "WARP device removed"));
+            }
+            if value >= point.value() {
+                return Ok(());
+            }
+            if start.elapsed() > Duration::from_secs(15) {
+                return Err(Error::new(E_FAIL, "WARP completion timeout"));
+            }
+            std::thread::yield_now();
+        }
+    }
+
+    fn pixel(&self) -> Result<u32> {
+        let mut mapped = std::ptr::null_mut();
+        // SAFETY: called only after observed copy completion. Read four bytes
+        // from the first row and finish the mapping without writing.
+        unsafe {
+            self.readback.Map(
+                0,
+                Some(&D3D12_RANGE { Begin: 0, End: 4 }),
+                Some(&mut mapped),
+            )?;
+            let word = mapped.cast::<u32>().read_unaligned();
+            self.readback.Unmap(0, Some(&D3D12_RANGE::default()));
+            Ok(word)
+        }
+    }
+}
+
+impl Device for Warp {
+    type Recording = Pair;
+    type Error = Error;
+    fn create(&mut self, lane: Lane) -> Result<Pair> {
+        let kind = self.queue(lane)?.kind;
+        // SAFETY: allocator and list share device and queue type. Close the
+        // initially open, empty list before its first lease reset.
+        unsafe {
+            let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(kind)?;
+            let list: ID3D12GraphicsCommandList =
+                self.device.CreateCommandList(0, kind, &allocator, None)?;
+            list.Close()?;
+            Ok(Pair {
+                lane,
+                allocator,
+                list,
+            })
+        }
+    }
+    fn submit(&mut self, pair: &mut Pair, pass: &Compiled) -> Result<()> {
+        let lane = pair.lane;
+        let list = &pair.list;
+        // SAFETY: executor only leases new or completed recordings on this lane.
+        unsafe {
+            pair.allocator.Reset()?;
+            list.Reset(&pair.allocator, None)?;
+        }
+        for wait in &pass.boundary.waits {
+            let producer = self.queue(wait.lane())?;
+            // SAFETY: executor checked this exact point was already signalled.
+            unsafe {
+                self.queue(lane)?
+                    .queue
+                    .Wait(&producer.fence, wait.value())?;
+            }
+            self.calls.push(Call::Wait(lane, wait.lane(), wait.value()));
+        }
+        for &op in &pass.operations {
+            match op {
+                Op::Barrier(Barrier::Transition {
+                    span,
+                    before,
+                    after,
+                }) => self.transition(pair, span, before, after)?,
+                Op::Access {
+                    usage,
+                    layout: Layout::CopyDest,
+                } if usage.resource == INPUT && lane == Lane::Copy => {
+                    // SAFETY: copy the initialized word between distinct buffers.
+                    unsafe {
+                        list.CopyBufferRegion(&self.input, 0, &self.upload, 0, 4);
+                    }
+                    self.calls.push(Call::Upload);
+                }
+                Op::Access {
+                    usage,
+                    layout: Layout::ShaderRead,
+                } if usage.resource == INPUT && lane == Lane::Graphics => {}
+                Op::Access {
+                    usage,
+                    layout: Layout::RenderTarget,
+                } if usage.resource == OUTPUT && lane == Lane::Graphics => self.draw(list),
+                Op::Access {
+                    usage,
+                    layout: Layout::CopySource,
+                } if usage.resource == OUTPUT && lane == Lane::Copy => self.copy_out(list),
+                _ => return Err(E_INVALIDARG.into()),
+            }
+        }
+        let value = pass.boundary.signal.value();
+        // SAFETY: close one matching list; the executor retains its recording
+        // through observed completion, including uncertain failure paths.
+        unsafe {
+            list.Close()?;
+            self.queue(lane)?
+                .queue
+                .ExecuteCommandLists(&[Some(list.cast()?)]);
+            self.calls.push(Call::Execute(lane));
+            let q = self.queue(lane)?;
+            q.queue.Signal(&q.fence, value)?;
+        }
+        self.calls.push(Call::Signal(lane, value));
+        Ok(())
+    }
+}
+
+/// Run one isolated WARP submission trace and compare both API call order and
+/// the shader result to the mock. Run in a short-lived smoke-test process:
+/// on uncertain GPU failure the in-flight session is quarantined until exit.
+pub fn warp_smoke() -> std::result::Result<(), String> {
+    let (expected, word) = fixture::reference();
+    let (mut ledger, passes) = fixture::workload();
+    let device = Warp::new().map_err(|e| format!("WARP setup: {e:?}"))?;
+    let mut executor = ManuallyDrop::new(Executor::new(device, &ledger));
+    let points =
+        fixture::replay(&mut executor, &ledger, &passes).map_err(|e| format!("submit: {e:?}"))?;
+    for point in points {
+        executor
+            .device()
+            .wait_for(point)
+            .map_err(|e| format!("poll {point:?}: {e:?}"))?;
+        ledger
+            .observe(point)
+            .map_err(|e| format!("observe: {e:?}"))?;
+        executor.collect(&ledger);
+    }
+    if executor.pending() != 0 {
+        return Err("unfinished WARP leases".into());
+    }
+    let executor = ManuallyDrop::into_inner(executor);
+    let actual = executor.device();
+    if actual.calls != expected {
+        return Err(format!(
+            "trace mismatch: {:?} != {expected:?}",
+            actual.calls
+        ));
+    }
+    let pixel = actual.pixel().map_err(|e| format!("map: {e:?}"))?;
+    if pixel != word {
+        return Err(format!("pixel mismatch: {pixel:#x} != {word:#x}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn warp_matches_mock_trace_and_pixel() {
+    warp_smoke().unwrap();
+}

@@ -23,15 +23,17 @@ notices.
    immutable list parts and resolve them per submission. No renderer hook or device calls.
 3. Physical queue ledger, multi-domain retirement and hybrid resource-state compiler
    (implemented for normalized device-free fixtures). No native barrier emission.
-4. Shadow plan beside the legacy renderer: an adapter records the live submission stream
+4. Device executor (synthetic subset): safe lane-specific leases in the core. A separate
+   Windows adapter tests an upload, draw and readback against a mock trace.
+5. Shadow plan beside the legacy renderer: an adapter records the live submission stream
    and compares the Orbit plan with what the legacy host did, with no second
    submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
-5. Orbit presenter through a legacy executor: ordinary presenter first, then XeFG, then
+6. Orbit presenter through a legacy executor: ordinary presenter first, then XeFG, then
    paced FSR/DLSS frame generation, each separately. One pacer per session.
-6. Own execution: command-list and descriptor leases, physical queues, upload and
+7. Own full title execution: command-list and descriptor leases, physical queues, upload and
    readback scheduling, barrier emission, swap chain, frame slots, pacing and
    retirement.
-7. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
+8. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
    image and cadence gates (see `docs/CPU-Batch-AB.md` for the measurement procedure).
 
 ## Recording and replay
@@ -115,6 +117,29 @@ semantics, not native queue capabilities, sync masks, device layout encodings or
 presentation. A live adapter must validate those and restore imported resources
 around owned passes. Full snapshot copying is a reference implementation, not a
 measured production hot path. The acceptance gates below still apply.
+
+## Executor smoke test
+
+`executor::Executor` owns a device, one recording pool per physical lane and all
+submitted recordings. Each recording carries its own queue point plus any additional
+retirement holds. Observation and collection are separate. No collection on a
+stopped session, no use of unsent producers and no reset based on frame index.
+The caller supplies the compiler's unmodified boundaries in submission order and
+must drain the device before teardown. There is no implicit synchronization in Drop.
+
+`cargo test --locked -p orbit-renderer -p orbit-d3d12` exercises the synthetic
+mock on all platforms. On Windows it also runs `warp_matches_mock_trace_and_pixel`.
+The WARP backend uses a copy queue to upload 0x1234abcd, a direct queue with a
+one-pixel R32_UINT render target and a shader that XORs the low 16 bits, then
+the copy queue to read back 0x12345432. Compare the ordered API call trace
+(waits, single-subresource transitions, work, executes and signals) and the
+actual readback word. This is instrumentation at the call site, not a GPU capture.
+
+The narrowly scoped Windows FFI lives only in `orbit-d3d12`. This short-lived test
+quarantines a failed session until process exit if completion is uncertain.
+No game, swap chain, title workload, frame generation or presenter is involved.
+Cross-checking MSVC types does not prove WARP ran; require the Windows test
+result. A successful smoke test is not a visual or performance parity result.
 
 ## Rules carried over
 
