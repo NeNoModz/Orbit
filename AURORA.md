@@ -24,8 +24,10 @@ The script tests and packages the game layer in target/Aurora. Use a clean direc
 ## Run
 
 Aurora.cmd opens the custom launcher. Play saves the last configuration to jaxe.ini.bak and hands off to
-jaxe.ps1 -NoGui. The custom UI exits. Upstream launcher behavior, including any downloads,
-settings synchronization and save management, still applies. To restore, close both programs
+jaxe.ps1 -NoGui by default. The custom UI exits. Downloads require consent.
+For experimental native startup use Aurora.cmd --native. Rust starts Aurora.exe only
+after checking the plan against the same PowerShell preparation pass. Otherwise
+the script can start it instead. To restore settings, close both programs
 and copy the backup over jaxe.ini. Check the in-game settings after launching.
 The 1080p benchmark uses an independent preset and disables both experiments.
 

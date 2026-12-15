@@ -10,6 +10,10 @@ With the game closed, copy your 0.22 or 0.23 aurora-settings.json, jaxe.ini,
 data, shader-cache and any customized bindings.ini into this new folder.
 Keep the new launcher files and bin folder. Play starts bin\Aurora.exe.
 Check any driver or overlay profiles tied to the previous executable name.
+AMD profiles keyed to jaxe.exe do not carry over. Set them up for Aurora.exe.
+Use Aurora.cmd for ordinary Play. To test native game startup only, run
+Aurora.cmd --native from a command prompt. It still needs Windows PowerShell
+and may fall back to it. Never restart before checking for a running game.
 
 To test the Series X slowdown, keep the same settings including frame
 generation. Enable Experiments > Streaming headroom and use Play.

@@ -26,6 +26,13 @@ an inventory and test specification, not evidence that a native launch ran.
 
 ## Download decisions
 
+The following is the upstream baseline, not the shipped download policy.
+Generated Play uses aurora/Components.ps1 and requires consent before
+downloads. Existing usable files need no download. Optional manual archives
+are not automatically enabled. See [native trial](Aurora-Launcher.md#native-trial)
+for the opt-in process owner. Both paths target bin/Aurora.exe, recognize
+the old process, and preserve jaxe.ini, data and cache locations.
+
 These are the configured origins in release/jaxe.ps1, not instructions to
 fetch them. Preserve the source hash constants and cached-file checks.
 Exercise offline and failed verification with fixtures, never by executing
