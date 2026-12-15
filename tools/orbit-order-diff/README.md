@@ -44,3 +44,16 @@ Exit 0 means matching ordered evidence, 1 reports the first differing line, and
 2 indicates unreadable, malformed, empty or incomplete evidence. This checks
 structural order only. It does not compare resource uses, shader bytes, actual
 fence completion, timing, visual quality or feature retention.
+
+## Optional synthetic route replay
+
+Run `cargo run --locked --offline --example routes` or
+`cargo test --locked --offline --all-targets` in this directory. This example
+is separate from the order CLI and every product build. It emits expected
+logical checkpoints, not GPU commands, observed traces or SDK results.
+Inputs assume a supported windowed configuration, available resources,
+successful generation, and a single immutable panel state across shows.
+The Intel case models application calls only, not proxy-internal shows.
+An arrival strictly before a queued deadline preempts it in this fixture;
+equal timestamps take the scheduled show first. The model does not predict
+actual scheduling races, validate vendor support or exercise color conversion.
