@@ -14623,7 +14623,7 @@ impl Host {
     ) -> Option<bool> {
         use crate::aurora_present::{Stage, Trace};
         let _zone = jaxe_tracy::zone!("present: copy and Present");
-        let mut trace = Trace::start(crate::cardzones::times());
+        let mut trace = Trace::start(crate::cardzones::times() || crate::aurora_present::cpu_trace_enabled());
         // SAFETY: a live resource.
         let desc = unsafe { shown.texture.GetDesc() };
         let Some(viewed) = swap_format(desc.Format) else {

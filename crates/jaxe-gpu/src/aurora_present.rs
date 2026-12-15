@@ -3,6 +3,15 @@
 //! driver waits. No fences, extra SDK calls or per-frame log messages.
 use std::time::{Duration, Instant};
 
+/// CPU wall-time tracing independent of GPU capture instrumentation.
+/// Latched once per process; disabled in ordinary Play unless explicitly requested.
+pub(crate) fn cpu_trace_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        std::env::var_os("JAXE_PRESENT_CPU_TRACE").is_some_and(|value| value == "1")
+    });
+    *ENABLED
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Stage {
     Acquire,
