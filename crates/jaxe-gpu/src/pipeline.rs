@@ -422,12 +422,28 @@ fn translate(container: &[u8], quad_masked: bool) -> Result<Translated, String> 
     Ok(native_half(host, programs))
 }
 
-/// [`Translated`] of `host` and the console programs of its container.
-fn native_half(host: jaxe_shader::emit::HostShader, programs: Vec<jaxe_shader::NativeProgram>) -> Translated {
-    use jaxe_shader::HwStage;
+/// Legacy independent scans for buffer, by-address and image writes.
+fn legacy_writes(programs: &[jaxe_shader::NativeProgram]) -> (bool, bool, bool) {
     let stores = programs.is_empty() || programs.iter().any(stores);
     let stores_by_address = programs.is_empty() || programs.iter().any(stores_by_address);
     let stores_images = programs.is_empty() || programs.iter().any(stores_images);
+    (stores, stores_by_address, stores_images)
+}
+
+#[cfg(feature = "orbit-live")]
+mod orbit_live_writes;
+
+/// Preserve the existing host translation and native binding metadata.
+fn native_half(host: jaxe_shader::emit::HostShader, programs: Vec<jaxe_shader::NativeProgram>) -> Translated {
+    use jaxe_shader::HwStage;
+    #[cfg(feature = "orbit-live")]
+    let (stores, stores_by_address, stores_images) = if crate::orbit_live::enabled() {
+        orbit_live_writes::classify(&programs)
+    } else {
+        legacy_writes(&programs)
+    };
+    #[cfg(not(feature = "orbit-live"))]
+    let (stores, stores_by_address, stores_images) = legacy_writes(&programs);
     let threads = programs.iter().find_map(|p| match p.io {
         jaxe_shader::native::StageIo::Cs(cs) => Some(cs.threads),
         _ => None,
@@ -478,10 +494,14 @@ pub(crate) fn is_builder(this: This) -> bool {
 /// count: neither reaches a buffer's host copy. After upstream #413,
 /// which leaves scalar-memory stores out and counts image stores.
 fn stores(program: &jaxe_shader::NativeProgram) -> bool {
-    use jaxe_shader::gfx10::{Encoding, decode};
-    let Ok(code) = decode(&program.code) else {
+    let Ok(code) = jaxe_shader::gfx10::decode(&program.code) else {
         return true;
     };
+    decoded_stores(&code)
+}
+
+fn decoded_stores(code: &[jaxe_shader::gfx10::Instruction]) -> bool {
+    use jaxe_shader::gfx10::Encoding;
     code.iter().any(|i| {
         let name = i.name();
         match i.encoding {
@@ -502,10 +522,14 @@ fn stores(program: &jaxe_shader::NativeProgram) -> bool {
 /// access: an image store or atomic, or code that does not decode. With
 /// [`stores`] these are all of a program's unordered-access writes.
 fn stores_images(program: &jaxe_shader::NativeProgram) -> bool {
-    use jaxe_shader::gfx10::{Encoding, decode};
-    let Ok(code) = decode(&program.code) else {
+    let Ok(code) = jaxe_shader::gfx10::decode(&program.code) else {
         return true;
     };
+    decoded_images(&code)
+}
+
+fn decoded_images(code: &[jaxe_shader::gfx10::Instruction]) -> bool {
+    use jaxe_shader::gfx10::Encoding;
     code.iter().any(|i| {
         matches!(i.encoding, Encoding::Mimg) && i.name().is_none_or(|n| n.contains("store") || n.contains("atomic"))
     })
@@ -517,10 +541,14 @@ fn stores_images(program: &jaxe_shader::NativeProgram) -> bool {
 /// address and stores only through its views writes no copy of title
 /// memory by address.
 fn stores_by_address(program: &jaxe_shader::NativeProgram) -> bool {
-    use jaxe_shader::gfx10::{Encoding, decode};
-    let Ok(code) = decode(&program.code) else {
+    let Ok(code) = jaxe_shader::gfx10::decode(&program.code) else {
         return true;
     };
+    decoded_address(&code)
+}
+
+fn decoded_address(code: &[jaxe_shader::gfx10::Instruction]) -> bool {
+    use jaxe_shader::gfx10::Encoding;
     code.iter().any(|i| {
         let name = i.name();
         match i.encoding {

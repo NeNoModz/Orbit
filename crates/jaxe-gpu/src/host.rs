@@ -15077,7 +15077,11 @@ impl Host {
             // JAXE_NO_TEARING=1 only: for 240Hz+ DSC monitors that show "No Signal" on Alt+Enter. Turning it off
             // on its own whenever the swap chain was larger than the monitor (07.1) did so for nearly everyone
             // (the title's 4K picture on 1080p/1440p screens): composed presents, less smooth at the same fps.
-            TEARING.store(!no_tearing && asked.is_ok() && tearing.as_bool(), Ordering::Relaxed);
+            let supported = asked.is_ok() && tearing.as_bool();
+            let policy = (BUFFERS, !no_tearing && supported);
+            #[cfg(feature = "orbit-live")]
+            let policy = crate::orbit_live::window([width, height], supported, no_tearing).unwrap_or(policy);
+            TEARING.store(policy.1, Ordering::Relaxed);
             let desc = DXGI_SWAP_CHAIN_DESC1 {
                 Width: width,
                 Height: height,
@@ -15087,7 +15091,7 @@ impl Host {
                     Quality: 0,
                 },
                 BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                BufferCount: BUFFERS,
+                BufferCount: policy.0,
                 SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
                 Flags: swap_chain_flags().0 as u32,
                 ..Default::default()

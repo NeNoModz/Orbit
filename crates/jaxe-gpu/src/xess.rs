@@ -211,6 +211,8 @@ pub(crate) struct Context {
     flags: u32,
     max_render: [u32; 2],
     runtime: Mutex<Option<Arc<Runtime>>>,
+    #[cfg(feature = "orbit-live")]
+    orbit: bool,
 }
 
 static EVALUATED: AtomicU64 = AtomicU64::new(0);
@@ -219,7 +221,11 @@ static FAILED: AtomicU64 = AtomicU64::new(0);
 /// The context for the title's FidelityFX creation flags and largest render size; XeSS itself is made at the first
 /// dispatch, for its output size.
 pub(crate) fn create(flags: u32, max_render: [u32; 2]) -> Context {
-    Context { flags, max_render, runtime: Mutex::new(None) }
+    Context {
+        flags, max_render, runtime: Mutex::new(None),
+        #[cfg(feature = "orbit-live")]
+        orbit: crate::orbit_live::enabled(),
+    }
 }
 
 /// Makes and initialises XeSS for `output`: the quality mode whose input range holds the largest render size.
@@ -375,12 +381,36 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
                 .filter(|(b, _)| s & b != 0)
                 .fold(0, |a, (_, l)| a | l)
         };
-        let moved: smallvec::SmallVec<[(usize, u32, u32); 4]> = used
-            .into_iter()
-            .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some() && states[i] & needs(i) == 0)
-            .map(|i| (i, legacy(states[i]), legacy(needs(i))))
-            .collect();
-        for &(i, from, to) in &moved {
+        let hosted = |i: usize| !named[i].is_null() && crate::resource::host_side(named[i]).is_some();
+        let original = || -> smallvec::SmallVec<[(usize, u32, u32); 4]> {
+            used.into_iter()
+                .filter(|&i| hosted(i) && states[i] & needs(i) == 0)
+                .map(|i| (i, legacy(states[i]), legacy(needs(i))))
+                .collect()
+        };
+        #[cfg(feature = "orbit-live")]
+        let plan = ctx.orbit.then(|| {
+            use orbit_renderer::reconstruction::{Inputs, Temporary};
+            Temporary::plan(
+                Inputs::ColorDepthMotion,
+                |i| hosted(i).then_some(states[i]),
+                (COMPUTE_READ, legacy(COMPUTE_READ)),
+                (UNORDERED, legacy(UNORDERED)),
+                legacy,
+            )
+        });
+        #[cfg(feature = "orbit-live")]
+        let old;
+        #[cfg(feature = "orbit-live")]
+        let moved = if let Some(p) = &plan {
+            p.pairs()
+        } else {
+            old = original();
+            old.as_slice()
+        };
+        #[cfg(not(feature = "orbit-live"))]
+        let moved = &original()[..];
+        for &(i, from, to) in moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);
         }
         let host: [Option<&ID3D12Resource>; 4] = [
@@ -427,7 +457,7 @@ pub(crate) fn dispatch(ctx: &Context, desc: *const u8, title_list: This) -> u32 
                 tracing::warn!("XeSS: a dispatch recorded nothing; a resource the title named has no host copy (said once)");
             }
         }
-        for &(i, from, to) in &moved {
+        for &(i, from, to) in moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, to, from);
         }
         let Some(result) = result else { return };

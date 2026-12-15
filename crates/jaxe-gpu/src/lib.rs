@@ -34,6 +34,8 @@ mod sparse;
 pub mod cardmem;
 mod aurora_memory;
 mod aurora_present;
+#[cfg(feature = "orbit-live")]
+mod orbit_live;
 mod aurora_rt;
 mod aurora_sync;
 mod hostmem;
