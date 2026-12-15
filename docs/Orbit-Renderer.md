@@ -19,9 +19,22 @@ notices.
 Stock builds do not include this bridge. A Windows developer build can opt in
 with `cargo build --locked -p jaxe --features orbit-live` and the exact
 process environment value `ORBIT_RENDERER=orbit` before starting that binary
-directly or through its launcher. Unset the variable and restart to roll back.
-Unknown values and missing selections use jaxe. The environment is read once;
-do not toggle it within a running session. There is no new persisted setting.
+directly. For the release test package use Experiments > Orbit renderer
+(experimental). The launcher saves this setting, defaults to off, and forces
+jaxe on benchmark routes. Switch it off (or unset the variable for direct
+launches) and restart to roll back. Unknown values and missing selections use
+jaxe. The environment is read once; do not toggle it within a running session.
+
+**Playtest note, 4859174:** One user reported equal or better image quality and
+frame rate, intact smoothness, much shorter cold compilation and no observed
+issues with Orbit enabled. This is an unmeasured anecdote pending logs and
+matched captures, not a parity result. It predates the queue change below.
+
+Opt-in queues use a FIFO ring for work held behind memory or fence waits.
+Removing the front no longer shifts every remaining record. The readiness
+checks, next-run producer stamps, per-queue locks, submission calls and
+forced release at Present are unchanged. Compare mixed waits, repeated
+executions, signals, frame tails and release times on hardware before promotion.
 
 The first live decision is the windowed flip policy: three buffers and
 capability-checked tearing respecting the existing no-tearing override. Implicit
