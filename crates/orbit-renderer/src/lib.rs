@@ -10,9 +10,11 @@
 
 #![forbid(unsafe_code)]
 
+pub mod binding;
 pub mod contract;
 pub mod executor;
 pub mod packet;
+pub mod pipeline;
 pub mod plan;
 pub mod retirement;
 pub mod state;
