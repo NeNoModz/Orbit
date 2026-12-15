@@ -37,21 +37,18 @@ impl Preferences {
             ("FrameRate", ["30", "60", "Uncapped"][self.index("rate", 3)]),
             (
                 "Resolution",
-                if self.index("mode", 5) == 1 {
-                    "1440p"
-                } else {
-                    "4K"
-                },
+                ["4K", "1440p", "1080p", "936p", "720p"][self.index("resolution", 5)],
             ),
             (
                 "UpscaleQuality",
                 [
-                    "Quality",
                     "Native",
-                    "Balanced",
                     "Ultra Quality",
+                    "Quality",
+                    "Balanced",
                     "Performance",
-                ][self.index("mode", 5)],
+                    "Ultra Performance",
+                ][self.index("mode", 6)],
             ),
             ("D_lod_scale", ["Profile", "1.5"][self.index("distance", 2)]),
             (

@@ -22,8 +22,8 @@ F9 cycles the performance display; F10 opens the in-game settings.
 Hide F9 for performance comparisons. R7 excludes the launcher's benchmark,
 GPU tracing and capture-comparison tools. See AURORA.md for details.
 
-For more GPU headroom, choose 4K Performance in Quick Settings. Try
-4K Balanced if foliage or distant signs look soft. Quality stays the default.
+For more GPU headroom, choose Resolution 3840x2160 and Render resolution Performance. Try
+Balanced if foliage or distant signs look soft. Quality stays the default.
 
 In Graphics, Aurora output defaults to Original. Try Highlights for
 bright skies and reflections. Restart via Play to switch. Leave all

@@ -372,6 +372,7 @@ foreach($tab in $tabs){
 foreach($control in @($resolution,$mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
 $reset.Add_Click({
     foreach($control in $choices.Values){$control.SelectedIndex=0}
+    $mode.SelectedIndex=2
     foreach($control in $flags.Values){$control.IsChecked=$false}
     $homeNav.IsChecked=$true
 })

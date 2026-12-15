@@ -71,7 +71,8 @@ function Show-Msg {}
 function Get-PnpDevice([switch]$PresentOnly){if($data.Dualsense){[pscustomobject]@{InstanceId='USB\VID_054C&PID_0CE6'}}}
 
 $options=@{
-    mode=@('4K Quality','1440p AA','4K Balanced','4K Ultra Quality','4K Performance')
+    resolution=@('3840x2160','2560x1440','1920x1080','1664x936','1280x720')
+    mode=@('Native','Ultra Quality','Quality','Balanced','Performance','Ultra Performance')
     up=@('FSR','XeSS');fg=@('Off','XeSS 2x','FSR 2x');rate=@('30','60','Uncapped')
     console=@('Series X','Series S');clarity=@('Original','Crisp','Soft','Off')
     af=@('Profile','8x','16x','4x');distance=@('Profile','1.5');reflection=@('Profile','High')
