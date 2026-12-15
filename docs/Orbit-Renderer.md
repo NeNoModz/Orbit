@@ -38,6 +38,13 @@ set conservatively reports all writes. The shader output is not rewritten
 by this optimization. Differential instruction tests do not establish
 actual first-use timings or whole-title coverage.
 
+The opt-in overlay path keeps upload references inline for the settings,
+performance and progress panels. It changes neither rasterization nor command
+order. Both the ordinary/Intel proxy path and the paced FSR/NGX path continue
+to use their original retirement records and screenshot ordering. The
+remaining outer retirement allocation is not removed. No new work is added
+to the hidden-panel path.
+
 ## Milestones
 
 1. Contract and planner (done here): `Frame`, `Command`, `Use`, `ResourceId` with
