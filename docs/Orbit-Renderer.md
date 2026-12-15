@@ -21,8 +21,8 @@ notices.
    subresource overlap. Runs without a GPU.
 2. Ordered packet IR (implemented, synthetic replay only): `packet` and `stream` record
    immutable list parts and resolve them per submission. No renderer hook or device calls.
-3. Queue timelines, retirement predicates and a state compiler (pending). Model physical
-   completion separately from title fences and CPU landing before emitting GPU work.
+3. Physical queue ledger and multi-domain retirement (implemented, simulation only).
+   The resource-state compiler and automatic dependency derivation are still pending.
 4. Shadow plan beside the legacy renderer: an adapter records the live submission stream
    and compares the Orbit plan with what the legacy host did, with no second
    submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
@@ -56,6 +56,34 @@ is not a completion stamp. No wait is actually performed by replay.
 transcript, including repeated execution, rebinding, reset, logical queues and ID reuse.
 `Frame` and `plan` remain independent test fixtures, not a lossy conversion target for
 explicit cuts. Synthetic parity is not evidence of live image, feature or timing parity.
+
+## Physical progress and retirement
+
+Keep one `timeline::Ledger` and one `Stream` per session, with a unique ledger epoch
+after any reset. Map logical queues to physical lanes before calling `issue`. Supply
+the actual producer points for each boundary. A later signal on the same producer
+can cover earlier ones; equal values from different lanes are unrelated. Same-lane
+work uses FIFO. Pending title gates are not physical signals and must remain held.
+The simulator does not infer resource hazards or interpret title wait predicates.
+
+Use `observe` only for independently observed queue completions. A missing producer
+observation blocks the consumer observation until retried. For every submission,
+call `register_landing` in order with **all final producer points**, not a bottom
+mark before copyback. The adapter is responsible for completeness of this list.
+Check `can_land` before reading GPU results, then call `landed` only after CPU
+writeback. Queue completion alone does not establish CPU visibility.
+
+`retirement::RetireAfter` requires every listed queue point, CPU landing, dedicated
+generation fence and displayed frame. Keep recorded and SDK-owned leases separate.
+An absent domain means it is not needed. Display tickets are for committed shows,
+not predictions. Require contiguous actual display evidence; a skipped or cancelled
+ticket blocks advancement rather than counting as shown. A live executor will need
+a separate safe cancellation path. Neither Present return nor timeout proves display.
+
+`cargo test -p orbit-renderer --test retirement` checks every subset of the six
+domains against every completion mask, seeded multi-value interleavings, stale
+epochs and explicit CPU visibility. These tests validate supplied evidence, not a
+device's execution or the completeness of a future adapter's dependency declarations.
 
 ## Rules carried over
 

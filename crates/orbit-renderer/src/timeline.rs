@@ -61,6 +61,7 @@ struct Track {
 pub struct Ledger {
     epoch: u64,
     tracks: [Track; 3],
+    pub(crate) progress: crate::retirement::Progress,
 }
 
 impl Ledger {
@@ -70,6 +71,7 @@ impl Ledger {
         Self {
             epoch,
             tracks: Default::default(),
+            progress: Default::default(),
         }
     }
 
@@ -77,7 +79,7 @@ impl Ledger {
         self.epoch
     }
 
-    fn validate(&self, point: Point) -> Result<(), TimelineError> {
+    pub(crate) fn validate(&self, point: Point) -> Result<(), TimelineError> {
         if point.epoch != self.epoch {
             return Err(TimelineError::ForeignEpoch);
         }
