@@ -1,14 +1,13 @@
-//! The compatibility adapter owns the single preparation pass. It blocks
-//! before spawning. Only an explicit "fallback" permits it to start a child.
-//! A broken pipe after a successful native spawn must never start a second game.
+//! The prepared compatibility process sends exactly one private frame.
+//! It may launch instead only on definite pre-spawn failure.
 #![forbid(unsafe_code)]
 
 use orbit_launch::{Fields, Observations, OptiInstall, Plan, Play};
 use std::env;
 use std::fs::OpenOptions;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitCode, Stdio};
 
 #[derive(Default)]
 struct Request {
@@ -159,81 +158,67 @@ fn start(plan: &Plan, stamp: &str) -> io::Result<()> {
     game.spawn().map(|_| ())
 }
 
-fn run(root: &Path, powershell: &Path) -> io::Result<()> {
-    let mut prep = Command::new(powershell)
-        .current_dir(root)
-        .args([
-            "-NoProfile",
-            "-File",
-            r".\jaxe.ps1",
-            "-NoGui",
-            "-AuroraPrepare",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()?;
-    let mut output = BufReader::new(prep.stdout.take().unwrap());
-    let mut input = prep.stdin.take().unwrap();
-    let mut request = None;
-    let mut size = 0_usize;
-    let mut began = false;
-    let mut finished = false;
-    let mut native = false;
-    // Drain through EOF, including messages emitted after the fallback.
-    // Do not copy profile data, paths or environment values to the console.
-    for line in (&mut output).lines() {
-        let line = line?;
-        if finished {
-            continue;
-        }
-        if !began {
-            if line == "AURORA_PLAN_V1" {
-                began = true;
-                request = Some(Request::default());
-            }
-            continue;
-        }
-        if line == "AURORA_READY" {
-            finished = true;
-            if let Some((plan, stamp)) = request.take().and_then(|r| r.validated(root.to_str()?)) {
-                native = start(&plan, &stamp).is_ok();
-            }
-            writeln!(input, "{}", if native { "started" } else { "fallback" })?;
-            input.flush()?;
-        } else {
-            size = size.saturating_add(line.len());
-            if size > 2 * 1024 * 1024 || request.as_mut().and_then(|r| r.add(&line)).is_none() {
-                request = None;
-            }
-        }
+// Only these explicit rejection codes allow the caller to launch instead.
+// No logging, printing or other fallible work after a successful spawn.
+const INVALID: u8 = 20;
+const MISMATCH: u8 = 21;
+const SPAWN_FAILED: u8 = 22;
+
+fn request(input: impl Read) -> Option<Request> {
+    const MAX: u64 = 2 * 1024 * 1024;
+    let mut frame = String::new();
+    input.take(MAX + 1).read_to_string(&mut frame).ok()?;
+    if frame.len() as u64 > MAX {
+        return None;
     }
-    if !prep.wait()?.success() || !finished {
-        return Err(io::Error::other("Aurora preparation did not complete"));
+    let mut lines = frame.lines();
+    if lines.next()? != "AURORA_PLAN_V2" || lines.next_back()? != "AURORA_READY" {
+        return None;
     }
-    println!(
-        "Aurora launch owner: {}",
-        if native { "native" } else { "PowerShell" }
-    );
-    Ok(())
+    let mut fields = Request::default();
+    for line in lines {
+        fields.add(line)?;
+    }
+    Some(fields)
 }
 
-fn main() -> io::Result<()> {
+fn main() -> ExitCode {
     if env::args_os().nth(1).as_deref() != Some(std::ffi::OsStr::new("--play")) {
-        return Err(io::Error::other("Open Aurora.cmd --native and select Play"));
+        eprintln!("Open Aurora.cmd --native and select Play.");
+        #[cfg(windows)]
+        if let Some(system) = env::var_os("SystemRoot") {
+            let _ = Command::new(Path::new(&system).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+                .args(["-NoProfile", "-Command", "Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show('Open Aurora.cmd --native and select Play. This helper is not the window.', 'Aurora')"])
+                .status();
+        }
+        return ExitCode::FAILURE;
     }
-    let launcher = env::current_exe()?;
-    let powershell =
-        env::var_os("SystemRoot").ok_or_else(|| io::Error::other("Windows required"))?;
-    run(
-        launcher.parent().unwrap(),
-        &Path::new(&powershell).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
-    )
+    let Some(fields) = request(io::stdin().lock()) else {
+        return ExitCode::from(INVALID);
+    };
+    let plan = env::current_exe()
+        .ok()
+        .and_then(|exe| fields.validated(exe.parent()?.to_str()?));
+    let Some((plan, stamp)) = plan else {
+        return ExitCode::from(MISMATCH);
+    };
+    match start(&plan, &stamp) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::from(SPAWN_FAILED),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_complete_private_frames_are_accepted() {
+        let valid = b"AURORA_PLAN_V2\r\ncfg:41:42\r\nAURORA_READY\r\n";
+        assert_eq!(request(&valid[..]).unwrap().settings["A"], "B");
+        assert!(request(&valid[..20]).is_none());
+        assert!(request(&b"noise\nAURORA_PLAN_V2\nAURORA_READY"[..]).is_none());
+        assert!(request(&b"AURORA_PLAN_V2\nAURORA_READY\nextra"[..]).is_none());
+    }
     #[test]
     fn framing_rejects_duplicates_and_malformed_fields() {
         let mut r = Request::default();

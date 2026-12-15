@@ -29,14 +29,17 @@ the existing window and Play runtime are in use.
 
 ## Native trial
 
-On Play the native launcher runs the same headless preparation script once.
-That script still handles consent, settings, caches, saves, logs and backups.
-It pauses before starting the game and sends observations and the expected plan
-over pipes. Rust recomputes the plan and checks the root, executable, command,
+On Play the window runs the same headless preparation script once, as for
+ordinary Play. It handles consent, settings, caches, saves, logs and backups.
+Only at the final handoff does it start the verified native helper, sending
+one plan through private standard input without parsing console output.
+Rust recomputes the plan and checks the root, executable, command,
 arguments, JAXE_* environment, game and Opti settings and timestamp format.
-On agreement Rust launches the game. A mismatch or failed native spawn
-explicitly releases the waiting script to launch instead. A disconnected
-pipe is not permission to retry. Check for an existing game before restarting.
+On agreement Rust launches the game. An unavailable helper, plan mismatch
+or definite spawn failure displays a warning and returns the same prepared
+launch to PowerShell. Check logs/native-play.log for the launch owner.
+A lost acknowledgement after sending the plan is not permission to retry.
+Check for an existing game before restarting.
 For normal use close the launcher and open Aurora.cmd without arguments.
 
 ## Play contract and migration gates
