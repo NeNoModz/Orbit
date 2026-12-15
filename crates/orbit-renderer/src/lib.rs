@@ -14,6 +14,7 @@ pub mod contract;
 pub mod packet;
 pub mod plan;
 pub mod retirement;
+pub mod state;
 pub mod stream;
 pub mod timeline;
 
