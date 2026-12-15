@@ -1,62 +1,27 @@
-name: Aurora XeLL frame handoff audit
+name: XeLL lifecycle offline checks
 on:
   push:
-    branches: [experiment/xell-frame-audit]
+    branches: [experiment/xell-lifecycle]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  windows:
+  lifecycle:
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Test frame handoffs and Present tracing, then build the engine
-        shell: cmd
-        run: |
-          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
-          if errorlevel 1 exit /b 1
-          mkdir target
-          rustc --edition 2024 --test -O crates/jaxe-gpu/src/aurora_present.rs -o target/present-tests.exe
-          if errorlevel 1 exit /b 1
-          target\present-tests.exe
-          if errorlevel 1 exit /b 1
-          rustc --edition 2024 --test -O crates/jaxe-gpu/src/xell_frames.rs -o target/frame-tests.exe
-          if errorlevel 1 exit /b 1
-          target\frame-tests.exe
-          if errorlevel 1 exit /b 1
-          cargo build --locked -p aurora --release --features orbit-live
-          if errorlevel 1 exit /b 1
-      - name: Stage the drop-in engine and checksum
+      - name: Test candidate SDK lifecycle and observed frame handoffs
         shell: pwsh
         run: |
-          New-Item -ItemType Directory target/engine-test | Out-Null
-          Copy-Item target/release/aurora.exe target/engine-test/Aurora.exe
-          $hash = (Get-FileHash target/engine-test/Aurora.exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Aurora.exe" | Set-Content target/engine-test/SHA256SUMS.txt -Encoding ascii
-          "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content target/engine-test/SOURCE.txt -Encoding ascii
-          @'
-          XeLL frame handoff audit, engine only.
-          Source baseline: original installed package 0f48336.
-          Close the game, back up bin/Aurora.exe, replace only that executable.
-          Keep all launcher settings, XeSS FG and pacing unchanged for comparison.
-          In launcher Extra set JAXE_PRESENT_CPU_TRACE=1;JAXE_XELL_FRAME_AUDIT=1 for one diagnostic drive.
-          Remove that override and restart when finished.
-          Logs split CPU time across acquisition, XeLL sleep, tagging, submission and Present.
-          No GPU timestamp queries or capture patch are enabled.
-          No shader or pipeline cache-key changes are requested by this experiment.
-          Compare warm runs on the same route; revert to the backed-up engine if worse.
-          No native FPS gain has been established.
-          '@ | Set-Content target/engine-test/README.txt -Encoding ascii
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Aurora-0f48336-XeLL-Frame-Audit-Engine-x64
-          path: target/engine-test/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Aurora-0f48336-XeLL-Frame-Audit-Symbols
-          path: target/release/aurora.pdb
-          if-no-files-found: warn
+          New-Item -ItemType Directory -Force target | Out-Null
+          rustc --edition 2024 --test -O crates/jaxe-gpu/src/xell_lifecycle.rs -o target/lifecycle-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & target/lifecycle-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustc --edition 2024 --test -O crates/jaxe-gpu/src/xell_frames.rs -o target/frame-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & target/frame-tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
