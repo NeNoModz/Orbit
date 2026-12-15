@@ -240,6 +240,8 @@ mod tests {
 
     #[test]
     fn valid_evidence_reports_first_difference_even_with_same_counts() {
+        // Autocrlf checkouts must still mutate the multiline event pair.
+        let lf = GOLDEN.replace("\r\n", "\n");
         for (before, after) in [
             ("list 7 1 0", "list 7 2 0"),
             ("Compute 2", "Compute 3"),
@@ -253,7 +255,8 @@ mod tests {
                 "present 1\nend-submit\nsubmit 3 Copy 0\nobserve 2",
             ),
         ] {
-            let mut changed = GOLDEN.replacen(before, after, 1);
+            let mut changed = lf.replacen(before, after, 1);
+            assert_ne!(changed, lf, "fixture did not contain {before:?}");
             if after.contains("submit 3") {
                 changed = changed.replace("finish 2", "finish 3");
             }
@@ -262,7 +265,7 @@ mod tests {
                 Err(Difference::Mismatch { .. })
             ));
         }
-        assert_eq!(compare(GOLDEN, &GOLDEN.replace('\n', "\r\n")), Ok(13));
+        assert_eq!(compare(&lf, &lf.replace('\n', "\r\n")), Ok(13));
     }
 
     #[test]
