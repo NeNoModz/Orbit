@@ -12,6 +12,7 @@
 
 pub mod binding;
 pub mod contract;
+pub mod copy_batch;
 pub mod executor;
 pub mod packet;
 pub mod pipeline;

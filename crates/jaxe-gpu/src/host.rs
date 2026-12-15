@@ -24,6 +24,12 @@ use crate::hostmem::Pool;
 
 #[cfg(feature = "orbit-live")]
 mod orbit_live_ranges;
+#[cfg(feature = "orbit-live")]
+mod orbit_live_batch;
+#[cfg(feature = "orbit-live")]
+pub(crate) use orbit_live_batch::Pair as CopyPair;
+#[cfg(not(feature = "orbit-live"))]
+pub(crate) enum CopyPair {}
 
 /// Resource states without the console's own bits (compression hints from
 /// bit 25 up), which the host rejects.
@@ -7351,13 +7357,20 @@ impl Host {
     /// behind every compute flight the card may still run: the layer copies
     /// it back behind its writers, and no rule of the title's read so far
     /// orders a CPU write into it against that.
-    fn small_send(&self, number: u64) {
+    // True only if the one following heapfeed drain already happened here.
+    fn small_send(&self, number: u64) -> bool {
         let _zone = jaxe_tracy::zone!("small_send");
         let owned = if crate::shadow::owned_sends_waiting() { crate::shadow::owned_sends(number) } else { Vec::new() };
         if owned.is_empty() {
-            return;
+            return false;
         }
         let (owned, up): (Vec<_>, Vec<_>) = owned.into_iter().partition(|send| send.copy.readback().is_some());
+        #[cfg(feature = "orbit-live")]
+        let pair = owned.is_empty() && !up.is_empty() && up.len() <= 8
+            && orbit_live_batch::enabled() && crate::heapfeed::queued()
+            && up.iter().all(|s| s.copy.uploaded() && !s.copy.fed() && s.len != 0);
+        #[cfg(not(feature = "orbit-live"))]
+        let pair = false;
         if !up.is_empty() {
             let copies: Vec<CopyUp> = up
                 .iter()
@@ -7370,7 +7383,12 @@ impl Host {
                     len: send.len,
                 })
                 .collect();
-            self.copy_send(number, &copies);
+            if !pair {
+                self.copy_send(number, &copies, None);
+            } else {
+                #[cfg(feature = "orbit-live")]
+                self.send_upload_pair(number, &copies);
+            }
             // Until this submission has finished (it is counted started),
             // whose queue runs behind the copies: the copies they go into,
             // and the upload buffers of their own (an arena's piece is kept
@@ -7383,7 +7401,7 @@ impl Host {
             }
         }
         if owned.is_empty() {
-            return;
+            return pair;
         }
         self.graphics_send(crate::queues::SEND_READBACK, |t| owned.iter().any(|send| t.names(std::sync::Arc::as_ptr(&send.copy) as usize)));
         let Some((lease, list)) = self.small_list() else {
@@ -7423,6 +7441,23 @@ impl Host {
             held.push(send.copy);
         }
         keep_small(number, (lease, list), held);
+        false
+    }
+
+    // Exactly the two adjacent packets of submit's SmallSend window.
+    // Object uploads use copyheaps/committed storage (Shadow::uploaded_copy);
+    // the fed heap owns a separate allocation (Shadow::fed_copy). Both read
+    // immutable staging. A taken buffer, readback, or unknown domain never
+    // enters this window. No calls may be inserted between these drains.
+    #[cfg(feature = "orbit-live")]
+    #[inline(never)]
+    fn send_upload_pair(&self, number: u64, copies: &[CopyUp]) {
+        let mut ledger = CopyPair::default();
+        // copies_behind_queues runs before the first packet. Heap-only
+        // sends do not emit a wait; behind_copies still runs after both.
+        self.copy_send(number, copies, Some(&mut ledger));
+        crate::heapfeed::send(self, number, Some(&mut ledger));
+        ledger.submit(self, number);
     }
 
     /// A list of the copy queue's for [`Host::copy_send`], open on one of
@@ -7531,6 +7566,7 @@ impl Host {
         number: u64,
         count: usize,
         same_dest: bool,
+        pair: Option<&mut CopyPair>,
         get: impl Fn(usize) -> (CopyClass, &'a T, &'a ID3D12Resource, u64, u64, u64),
         to_res: impl Fn(&'a T) -> &'a ID3D12Resource,
     ) {
@@ -7543,6 +7579,7 @@ impl Host {
             self.copies_behind_queues();
         }
         COPY_STATS[0].fetch_add(1, Ordering::Relaxed);
+        let immediate = pair.is_none();
         if count == 1 {
             COPY_STATS[1].fetch_add(1, Ordering::Relaxed);
             let t_rec = std::time::Instant::now();
@@ -7565,9 +7602,17 @@ impl Host {
             };
             let rec_us = t_rec.elapsed().as_micros() as u64;
             let t_exec = std::time::Instant::now();
-            // SAFETY: closed list of our own on `self.copy_queue`.
-            crate::submitzones::host(|| unsafe { self.copy_queue.ExecuteCommandLists(&[Some(cmd)]) });
-            keep_copy(number, (lease, list));
+            if immediate {
+                // SAFETY: closed list of our own on `self.copy_queue`.
+                crate::submitzones::host(|| unsafe { self.copy_queue.ExecuteCommandLists(&[Some(cmd)]) });
+                keep_copy(number, (lease, list));
+            } else {
+                #[cfg(feature = "orbit-live")]
+                if let Some(pair) = pair {
+                    lease.closed();
+                    pair.record(self, number, class, std::iter::once(Some(cmd)), std::iter::once((lease, list)));
+                }
+            }
             let exec_us = t_exec.elapsed().as_micros() as u64;
             COPY_STATS[3].fetch_add(1, Ordering::Relaxed);
             COPY_STATS[4].fetch_add(1, Ordering::Relaxed);
@@ -7577,7 +7622,9 @@ impl Host {
             COPY_COUNTS[2 * class as usize].fetch_add(1, Ordering::Relaxed);
             COPY_COUNTS[2 * class as usize + 1].fetch_add(len, Ordering::Relaxed);
             COPY_COUNTS[COPY_LIST_COUNT].fetch_add(1, Ordering::Relaxed);
-            COPIES_UNSIGNALLED.store(true, Ordering::Relaxed);
+            if immediate {
+                COPIES_UNSIGNALLED.store(true, Ordering::Relaxed);
+            }
             return;
         }
         COPY_STATS[2].fetch_add(count as u64, Ordering::Relaxed);
@@ -7675,13 +7722,18 @@ impl Host {
                             let rec_us = t_rec.elapsed().as_micros() as u64;
                             let t_exec = std::time::Instant::now();
                             if !exec_lists.is_empty() {
-                                // SAFETY: closed lists of our own on `self.copy_queue`, submitted in run order.
-                                crate::submitzones::host(|| unsafe { self.copy_queue.ExecuteCommandLists(exec_lists) });
-                                exec_lists.clear();
-                                {
+                                if immediate {
+                                    // SAFETY: closed lists of our own on `self.copy_queue`, submitted in run order.
+                                    crate::submitzones::host(|| unsafe { self.copy_queue.ExecuteCommandLists(exec_lists) });
+                                    exec_lists.clear();
                                     let mut pool = COPY_LISTS.lock().unwrap_or_else(|e| e.into_inner());
                                     for (lease, list) in closed_lists.drain(..) {
                                         pool.push_back((number, Some(lease), list));
+                                    }
+                                } else {
+                                    #[cfg(feature = "orbit-live")]
+                                    if let Some(pair) = pair {
+                                        pair.record(self, number, get(0).0, exec_lists.drain(..), closed_lists.drain(..));
                                     }
                                 }
                                 let mut total_bytes = 0u64;
@@ -7697,7 +7749,9 @@ impl Host {
                                 COPY_STATS[7].fetch_add(t_exec.elapsed().as_micros() as u64, Ordering::Relaxed);
                                 COPY_STATS[8].fetch_add(total_bytes, Ordering::Relaxed);
                                 COPY_COUNTS[COPY_LIST_COUNT].fetch_add(num_runs as u64, Ordering::Relaxed);
-                                COPIES_UNSIGNALLED.store(true, Ordering::Relaxed);
+                                if immediate {
+                                    COPIES_UNSIGNALLED.store(true, Ordering::Relaxed);
+                                }
                             }
                             reused.clear();
                         });
@@ -7713,12 +7767,14 @@ impl Host {
         class: CopyClass,
         to: &ID3D12Resource,
         copies: &[(&ID3D12Resource, u64, u64, u64)],
+        pair: Option<&mut CopyPair>,
     ) {
         let _zone = jaxe_tracy::zone!("copy_send_same");
         self.copy_send_raw(
             number,
             copies.len(),
             true,
+            pair,
             |i| {
                 let (from, offset, at, len) = copies[i];
                 (class, to, from, offset, at, len)
@@ -7740,12 +7796,13 @@ impl Host {
     /// are used again once submission `number` has finished; what they read
     /// and write (the upload buffers and the destinations) is the caller's
     /// to keep until then.
-    pub(crate) fn copy_send(&self, number: u64, copies: &[CopyUp]) {
+    fn copy_send(&self, number: u64, copies: &[CopyUp], pair: Option<&mut CopyPair>) {
         let _zone = jaxe_tracy::zone!("copy_send");
         self.copy_send_raw(
             number,
             copies.len(),
             false,
+            pair,
             |i| {
                 let c = &copies[i];
                 (c.class, &c.to, &c.from, c.offset, c.at, c.len)
@@ -7813,7 +7870,7 @@ impl Host {
         }
         crate::sparse::send(self);
         self.copies_behind_tiles();
-        self.copy_send(number, &copies);
+        self.copy_send(number, &copies, None);
         crate::pieces::sent(&copies);
         // Until this submission has finished (it is counted started), whose
         // queue runs behind the copies: the upload memory, and the buffer
@@ -10677,16 +10734,14 @@ impl Host {
         // (`crate::shadow::owned_sends`): up ahead of everything.
         crate::submitzones::to(crate::submitzones::Place::SmallSend);
         let ts0 = std::time::Instant::now();
-        if crate::shadow::owned_sends_waiting() {
-            self.small_send(this_submission);
-        }
+        let fed = crate::shadow::owned_sends_waiting() && self.small_send(this_submission);
         SMALL_PARTS[0].fetch_add(ts0.elapsed().as_micros() as u64, Ordering::Relaxed);
         // The fed heap's copies (`crate::heapfeed`), whichever threads
         // queued them: to the copy queue, and this submission's lists behind
         // them where they are sent ([`Host::behind_copies`]).
         let ts1 = std::time::Instant::now();
-        if crate::heapfeed::queued() {
-            crate::heapfeed::send(self, this_submission);
+        if !fed && crate::heapfeed::queued() {
+            crate::heapfeed::send(self, this_submission, None);
         }
         SMALL_PARTS[1].fetch_add(ts1.elapsed().as_micros() as u64, Ordering::Relaxed);
         // Tile mappings of reserved buffers (`crate::sparse`): the memory of

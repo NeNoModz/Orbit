@@ -277,6 +277,42 @@ Orbit enabled on ac35c02 at matched settings, warmed caches and the same
 scene. Require pixel-identical output and no native FPS or pacing regression;
 neither speed nor visual parity is established by this replay.
 
+## Experimental copy queue batching
+
+This child of b664187 changes only one upload window. The switch is read
+once per process. In Command Prompt, from the extracted package:
+
+    set "ORBIT_COPY_BATCH=1"
+    Aurora.cmd
+
+Also enable the Orbit renderer in Experiments and start Play. A first-use
+line `Orbit copy batch: adjacent object and fed heap uploads` in the engine
+log means an eligible pair was submitted. Without that line don't assume
+the route was exercised. To disable it, quit, run
+`set "ORBIT_COPY_BATCH=0"` in the launching prompt and restart. An unset
+variable, the standard renderer, diagnostics or GPU timing also disable it.
+
+The title queue remains unchanged. All graphics/compute send_groups
+boundaries carry signals and cannot be combined. Inside one locked
+submission the only candidate is adjacent buffer-object uploads (up to
+eight inputs, no readbacks or taken buffers) then the fed heap. Uploaded
+objects use committed buffers or copyheaps. The fed heap has a separate
+dedicated allocation. Both read staging bytes held for the submission.
+The first packet's copy queue wait precedes recording and the next packet
+emits no wait. The ledger can join two nonempty packets of up to sixteen
+lists total on that same queue and submission into one ExecuteCommandLists
+call. Otherwise it retains the separate calls. List ordering, upload
+regions, copy-run splits, lease retirement fence and behind_copies remain
+unchanged. Never extend the window over another operation, including a
+mark, memory predicate, external wait, label, readback or signal.
+
+The offline order test above also covers 1,024 generated ledgers and
+boundary-adjacent negatives. It compares flattened list and cut identities,
+not D3D12 execution or hardware times. Compare on vs off with Orbit enabled
+in both, fixed camera, game state and warmed caches. Require matching pixels,
+all features, native FPS and pacing before any promotion. No measured
+speedup is claimed; larger batches may delay the first copy.
+
 ## Acceptance gates (required for every milestone that changes output or execution)
 
 1. Features: all core features stay available: XeSS upscale (including clarity), FSR upscale,

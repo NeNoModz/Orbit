@@ -1718,7 +1718,7 @@ pub(crate) fn take_send_profile() -> [u64; 4] {
     std::array::from_fn(|i| SEND_STATS[i].swap(0, Ordering::Relaxed))
 }
 
-pub(crate) fn send(host: &crate::host::Host, number: u64) {
+pub(crate) fn send(host: &crate::host::Host, number: u64, pair: Option<&mut crate::host::CopyPair>) {
     thread_local! {
         static SEND_QUEUED: std::cell::RefCell<Vec<Queued>> = const { std::cell::RefCell::new(Vec::new()) };
         static SEND_SLICES: std::cell::RefCell<Vec<(&'static ID3D12Resource, u64, u64, u64)>> =
@@ -1758,7 +1758,7 @@ pub(crate) fn send(host: &crate::host::Host, number: u64) {
                 let r: &'static ID3D12Resource = unsafe { &*std::ptr::from_ref(&q.buffer) };
                 (r, q.offset, q.at, q.len)
             }));
-            host.copy_send_same(number, CopyClass::Heap, &buffer, slices);
+            host.copy_send_same(number, CopyClass::Heap, &buffer, slices, pair);
             slices.clear();
         });
         // A buffer of its own is kept until this submission has finished (its
