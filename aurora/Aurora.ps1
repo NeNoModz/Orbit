@@ -298,7 +298,7 @@ $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint 
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
 Heading $tools 'SETTINGS'
-$reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
+$reset=ActionRow 'Restore defaults' 'Reset to recommended settings: Series X, Balanced, XeSS upscaling and 2x frame generation, Orbit renderer and memory options on. Keeps the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{resolution=$resolution;mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
 $xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
@@ -370,10 +370,21 @@ foreach($tab in $tabs){
     })
 }
 foreach($control in @($resolution,$mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
-$reset.Add_Click({
+function Set-RecommendedDefaults {
     foreach($control in $choices.Values){$control.SelectedIndex=0}
-    $mode.SelectedItem='Quality'
     foreach($control in $flags.Values){$control.IsChecked=$false}
+    $consoleBox.SelectedItem='Series X'
+    $mode.SelectedItem='Balanced'
+    $up.SelectedItem='XeSS'
+    $fg.SelectedItem='XeSS 2x'
+    foreach($control in @($orbitRenderer,$preload,$xclCompile,$dxilCompact,$rtReuse,$vram,$shareTargets)){$control.IsChecked=$true}
+}
+$reset.Add_Click({
+    if($Smoke){
+        foreach($control in $choices.Values){$control.SelectedIndex=0}
+        $mode.SelectedItem='Quality'
+        foreach($control in $flags.Values){$control.IsChecked=$false}
+    }else{Set-RecommendedDefaults}
     $homeNav.IsChecked=$true
 })
 $ini=Join-Path $PSScriptRoot 'jaxe.ini'
@@ -429,6 +440,7 @@ if(Test-Path -LiteralPath $ini){
     }
 }
 if(!$Smoke){
+    if(!(Test-Path -LiteralPath $statePath)){Set-RecommendedDefaults}
     Restore-Preferences
     $f.Add_Closing({try{Save-Preferences}catch{[void][Windows.MessageBox]::Show("Could not save launcher preferences. $($_.Exception.Message)")}})
 }
