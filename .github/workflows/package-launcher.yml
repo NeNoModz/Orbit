@@ -1,0 +1,62 @@
+name: Package verified engine with current launcher
+on:
+  push:
+    branches: [secondary-main]
+    paths: ['aurora/Aurora.ps1', '.github/workflows/package-launcher.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm compiled engine sources are unchanged
+        shell: powershell
+        run: |
+          $allowed=@('aurora/Aurora.ps1','START.txt','AURORA.md','crates/orbit-launch/tests/oracle.ps1','crates/orbit-launch/src/preferences.rs')
+          $changed=@(git diff --name-only 5b39a16c47c2c10946055ace2ab38435f2ceb887 HEAD)
+          if($LASTEXITCODE){throw 'Cannot compare engine source'}
+          foreach($file in $changed){
+            if($file -notin $allowed -and !$file.StartsWith('.github/workflows/')){throw "Engine rebuild required: $file"}
+          }
+      - uses: actions/download-artifact@v4
+        with:
+          name: Aurora-renderer-experiment-5b39a16c47c2c10946055ace2ab38435f2ceb887-Windows-x64
+          run-id: 49464812073
+          github-token: ${{ github.token }}
+          path: target/Aurora
+      - name: Verify base package and generate current launcher
+        shell: powershell
+        run: |
+          $out=Join-Path $PWD 'target/Aurora'
+          foreach($line in Get-Content "$out/SHA256SUMS.txt"){
+            if($line -notmatch '^([0-9a-f]{64})  (.+)$'){throw 'Malformed base manifest'}
+            if((Get-FileHash -LiteralPath (Join-Path $out $Matches[2])).Hash -ne $Matches[1]){throw 'Base archive mismatch'}
+          }
+          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,release/GamePath.ps1,START.txt,AURORA.md $out -Force
+          ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/jaxe.ps1"
+          ./aurora/Build-Launcher.ps1 -Folder $out
+          "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content "$out/SOURCE.txt"
+          'https://github.com/NeNoModz/Orbit/tree/5b39a16c47c2c10946055ace2ab38435f2ceb887' | Set-Content "$out/ENGINE_SOURCE.txt"
+          Remove-Item "$out/SHA256SUMS.txt"
+          Get-ChildItem $out -Recurse -File | ForEach-Object {
+            (Get-FileHash -LiteralPath $_.FullName).Hash+'  '+$_.FullName.Substring($out.Length+1)
+          } | Set-Content "$out/SHA256SUMS.txt" -Encoding UTF8
+      - name: Verify full package in a disposable copy
+        shell: powershell
+        run: |
+          $fresh=Join-Path $env:RUNNER_TEMP 'Fresh F10 Package'
+          Copy-Item target/Aurora $fresh -Recurse
+          ./Test-Package.ps1 -Folder $fresh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-secondary-main-${{ github.sha }}-Windows-x64
+          path: target/Aurora/
+          if-no-files-found: error
+          retention-days: 14
