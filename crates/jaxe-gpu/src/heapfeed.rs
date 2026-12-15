@@ -1951,7 +1951,7 @@ fn written_direct(address: usize, end: usize, event: Event, base: usize) {
     #[cfg(feature = "diagnostics")]
     let mut checked = if check_on() { Some(feed()) } else { None };
     let mut kept = 0;
-    for (a, b) in outside(from, to, &own) {
+    for (a, b) in crate::heapfeed_ranges::outside(from, to, &own) {
         #[cfg(feature = "diagnostics")]
         if let Some(Feed { model: Some(model), follow, .. }) = checked.as_deref_mut() {
             let beside = &mut model[a - hs..b - hs];
