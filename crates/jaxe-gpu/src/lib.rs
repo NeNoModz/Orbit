@@ -217,3 +217,6 @@ pub use watch::{
     title_memory_remapping,
     title_memory_view_again, title_memory_view_call, title_memory_view_cut, title_memory_view_short,
 };
+
+mod xell_frames;
+mod xell_audit;
