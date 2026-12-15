@@ -16,6 +16,18 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use super::{VIEW_TAG, View, view_at};
 use crate::host::host;
 
+/// Opt-in experiment: independent slots can be made in parallel.
+/// One partition preserves the prior path for A/B comparison. No shader key changes.
+fn descriptor_partitions() -> usize {
+    static PARTS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *PARTS.get_or_init(|| {
+        let on = std::env::var("AURORA_DESCRIPTOR_SHARDS").is_ok_and(|v| v == "1");
+        let parts = if on { 512 } else { 1 };
+        tracing::info!("Orbit descriptor record partitions: {parts} (same-slot writes remain serialized)");
+        parts
+    })
+}
+
 pub(crate) struct HostHeap {
     pub(crate) heap: ID3D12DescriptorHeap,
     cpu: usize,
@@ -38,9 +50,9 @@ pub(crate) struct HostHeap {
     /// The record (view index and generation) each slot was last made from
     /// ([`HostHeap::make_from`]). Its lock is held by every making from the
     /// read of the record to the end of its judgement.
-    made: Mutex<Vec<u64>>,
+    made: super::records::Records,
     /// Atomic mirror of `made` updated under `made`'s lock so unchanged slots
-    /// observed on draw paths bypass the heap-wide `made` mutex.
+    /// observed on draw paths bypass the slot's `made` mutex.
     made_fast: Box<[std::sync::atomic::AtomicU64]>,
     /// The host resource each slot views, held while the slot does: shaders
     /// index heaps directly, so a slot the title has not rewritten since it
@@ -467,7 +479,7 @@ impl HostHeap {
             dynamic_base,
             sampler,
             heap_view: Default::default(),
-            made: Mutex::new(vec![0; count as usize]),
+            made: super::records::Records::new(count as usize, descriptor_partitions()),
             made_fast: (0..count as usize).map(|_| std::sync::atomic::AtomicU64::new(0)).collect(),
             kept: (0..slots_end).map(|_| Mutex::new(None)).collect(),
             kept_flag: (0..slots_end).map(|_| std::sync::atomic::AtomicBool::new(false)).collect(),
@@ -1096,7 +1108,7 @@ impl HostHeap {
     /// then: the decision and the null are one step to every making.
     pub(crate) fn unmake_shown(&self, index: u32, handle: u64, texture: &ID3D12Resource) -> bool {
         use windows::core::Interface;
-        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+        let mut made = self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner());
         let shows = self.kept.get(index as usize).is_some_and(|k| {
             k.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|kept| kept.as_raw() == texture.as_raw())
         });
@@ -1125,14 +1137,14 @@ impl HostHeap {
     /// Runs `f`, a write of a slot's record, under the lock every making
     /// holds over its read of the record and its judgement
     /// (`super::event_record`).
-    pub(crate) fn apart<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _made = match self.made.try_lock() {
+    pub(crate) fn apart<R>(&self, index: u32, f: impl FnOnce() -> R) -> R {
+        let _made = match self.made.try_lock(index as usize) {
             Ok(made) => made,
             Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
             Err(std::sync::TryLockError::WouldBlock) => {
                 #[cfg(feature = "diagnostics")]
                 super::RECORDS[super::EVENT_WRITES_WAITED].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                self.made.lock().unwrap_or_else(|e| e.into_inner())
+                self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner())
             }
         };
         f()
@@ -1157,7 +1169,7 @@ impl HostHeap {
             if !candidate(fast.load(Relaxed)) {
                 continue;
             }
-            let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+            let mut made = self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner());
             let key = made[index];
             let superseded = candidate(key)
                 && self.kept[index]
@@ -1177,7 +1189,7 @@ impl HostHeap {
 
     /// Makes host slot `index` null again, as it is before its view is
     /// made: a null view of the kind it held.
-    fn unmake(&self, made: &mut [u64], index: u32) {
+    fn unmake(&self, made: &mut super::records::Guard<'_>, index: u32) {
         let Some(key) = made.get_mut(index as usize).map(std::mem::take) else {
             return;
         };
@@ -1642,20 +1654,20 @@ impl HostHeap {
             }
         }
         #[cfg(not(feature = "diagnostics"))]
-        let mut made = self.made.lock().unwrap_or_else(|e| e.into_inner());
+        let mut made = self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner());
         // For a draw, the wait is timed only when another thread holds
         // the lock.
         #[cfg(feature = "diagnostics")]
         let mut made = {
             let free = if for_draw {
                 drawstat::add(drawstat::LOOKED, 1);
-                self.made.try_lock().ok()
+                self.made.try_lock(index as usize).ok()
             } else {
                 None
             };
             free.unwrap_or_else(|| {
                 let _blocked = for_draw.then(|| drawstat::span(drawstat::LOCK_WAITS, drawstat::LOCK_T));
-                self.made.lock().unwrap_or_else(|e| e.into_inner())
+                self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner())
             })
         };
         let [tag, i, generation] = super::read_record::<3>(handle);
@@ -1935,7 +1947,7 @@ impl HostHeap {
     /// a slot never made or left null.
     #[cfg(feature = "diagnostics")]
     pub(crate) fn describe_slot(&self, index: u32) -> Option<String> {
-        let key = *self.made.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize)?;
+        let key = *self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner()).get(index as usize)?;
         if key == 0 {
             return Some("null".into());
         }
@@ -1971,7 +1983,7 @@ impl HostHeap {
         if self.sampler || index >= self.count || (end != 0 && index >= end) {
             return (0, 0, 0, 4);
         }
-        let made = self.made.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize).copied().unwrap_or(0);
+        let made = self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner()).get(index as usize).copied().unwrap_or(0);
         let kept = self
             .kept
             .get(index as usize)
@@ -2014,7 +2026,7 @@ impl HostHeap {
                 self.count
             );
         }
-        let made = self.made.lock().unwrap_or_else(|e| e.into_inner()).get(index as usize).copied().unwrap_or(0);
+        let made = self.made.lock(index as usize).unwrap_or_else(|e| e.into_inner()).get(index as usize).copied().unwrap_or(0);
         let kept = self.kept.get(index as usize).and_then(|k| k.lock().unwrap_or_else(|e| e.into_inner()).clone());
         let mut text = String::new();
         match &kept {

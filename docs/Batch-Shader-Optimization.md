@@ -121,3 +121,23 @@ differences that must be retained:
 
 Further submission work should identify an actual avoidable boundary and its
 cost before changing it. The captures do not support a promise to double FPS.
+
+
+## Identified events from the later marked capture
+
+`jaxe-gpu-capture-20261214-114837875.rgp` establishes these distinct targets:
+
+| Event | Native identity | API shader hash | Work duration | Resource metadata |
+| --- | --- | --- | ---: | --- |
+| 1416, indirect dispatch 193x1x1 | `915ed81ea580a276`, Gather_Classified_3 | `97A2CE3392E766F513589B3284D358A7` | 1.052336 ms | wave32, 144 VGPR, 100 SGPR, no scratch |
+| 2198, dispatch 240x68x1 | Unmapped | `02E48D024D0ECC40D5BDF751D2EA9FA1` | 1.478247 ms | wave64, 71 VGPR, 70 SGPR, no scratch |
+
+Neither is the original 2.2 ms spilling shader. A source-level mapping for that
+original shader remains outstanding. The identified 1416 shader can be included
+in future translation/output comparisons without more screenshots.
+
+See [the Yotikz source review and descriptor experiment](Yotikz-Renderer-Review.md)
+for the reviewed cross-cutting candidates. The descriptor experiment is a CPU
+backend change across shaders; it does not rewrite those shaders or establish
+a GPU-time saving. Native FPS is the primary comparison, with output correctness
+and recurring stalls checked alongside it.

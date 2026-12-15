@@ -2,6 +2,7 @@ name: Aurora renderer experiment
 on:
   push:
     branches:
+      - main
       - experiment/custom-renderer
       - experimental-two
   workflow_dispatch:

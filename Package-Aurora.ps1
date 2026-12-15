@@ -8,6 +8,7 @@ $fsr=Join-Path $bin fsr
 $notice=Join-Path $out licenses
 if(Test-Path $out){throw 'Move the previous target/Aurora package before rebuilding.'}
 New-Item -Type Directory -Path $fsr,$notice -Force | Out-Null
+Copy-Item aurora/Descriptor-Baseline.cmd,aurora/Descriptor-Candidate.cmd $out
 Copy-Item $Engine "$bin/jaxe.exe"
 Copy-Item $Shaders "$bin/shader-replace" -Recurse
 Copy-Item aurora/aurora-sky.png,aurora/Aurora.ps1,release/GamePath.ps1,LICENSE,AURORA.md,UPSTREAM.md,bindings.ini,START.txt $out
@@ -21,6 +22,7 @@ Copy-Item docs/Experimental-Two-XCL.md "$out/docs/"
 Copy-Item docs/XCL-Wave-Comparison.md "$out/docs/"
 Copy-Item docs/Compact-DXIL-Encoding.md "$out/docs/"
 Copy-Item docs/Paired-Wave64-Audit.md "$out/docs/"
+Copy-Item docs/Yotikz-Renderer-Review.md "$out/docs/"
 & ./aurora/Build-Launcher.ps1 -Folder $out
 Copy-Item crates/jaxe-gpu/d3d12ma/LICENSE.txt "$notice/D3D12MA.txt"
 Copy-Item crates/jaxe-gpu/d3d12ma/NOTICES.txt "$notice/D3D12MA-NOTICES.txt"

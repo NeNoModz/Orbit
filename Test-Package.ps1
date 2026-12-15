@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$Folder,[switch]$ArchiveOnly)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
-foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/jaxe.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
+foreach($required in 'Descriptor-Baseline.cmd','Descriptor-Candidate.cmd','docs/Yotikz-Renderer-Review.md','Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/jaxe.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
     if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw "Missing package file $required"}
 }
 foreach($variant in '','vignette/'){
