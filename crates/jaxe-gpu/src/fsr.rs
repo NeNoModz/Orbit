@@ -190,6 +190,8 @@ impl Drop for Runtime {
 /// The FSR side of a context the title made: the runtime's, if it made one.
 pub(crate) struct Context {
     runtime: Option<Arc<Runtime>>,
+    #[cfg(feature = "orbit-live")]
+    orbit: bool,
 }
 
 /// Since the start: contexts made and destroyed, and refused.
@@ -256,7 +258,11 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
             "FSR: the title's upscaler context was not made: {why}; its dispatches record nothing and the output keeps \
              what it had"
         );
-        (Context { runtime: None }, if result == ffx::OK { ffx::ERROR } else { result })
+        (Context {
+            runtime: None,
+            #[cfg(feature = "orbit-live")]
+            orbit: false,
+        }, if result == ffx::OK { ffx::ERROR } else { result })
     };
     let Some(api) = ffx::api() else { return refused("no FidelityFX runtime", ffx::ERROR) };
     let Some(mut backend) = ffx::backend() else { return refused("no host device", ffx::ERROR) };
@@ -322,7 +328,11 @@ pub(crate) fn create(desc: *const u8) -> (Context, u32) {
         "FSR: the title's upscaler context made"
     );
     *RUNNING.lock().unwrap_or_else(|e| e.into_inner()) = running;
-    (Context { runtime: Some(Arc::new(Runtime { context: Mutex::new(context) })) }, ffx::OK)
+    (Context {
+        runtime: Some(Arc::new(Runtime { context: Mutex::new(context) })),
+        #[cfg(feature = "orbit-live")]
+        orbit: crate::orbit_live::enabled(),
+    }, ffx::OK)
 }
 
 /// `ffxQuery` on an FSR context: the jitter phase count, jitter offset and
@@ -401,12 +411,37 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
         // Each resource stated as the title states it, where that holds
         // the runtime's use; else moved for the dispatch (module comment).
         let needs = |i: usize| if i == OUTPUT { ffx::STATE_UNORDERED_ACCESS } else { ffx::STATE_COMPUTE_READ };
-        let moved: smallvec::SmallVec<[(usize, u32, u32); 7]> = (0..7)
-            .filter(|&i| !named[i].is_null() && crate::resource::host_side(named[i]).is_some())
-            .filter(|&i| title.resources[i].state & needs(i) == 0)
-            .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
-            .collect();
-        for &(i, from, to) in &moved {
+        let hosted = |i: usize| !named[i].is_null() && crate::resource::host_side(named[i]).is_some();
+        let legacy = || -> smallvec::SmallVec<[(usize, u32, u32); 7]> {
+            (0..7)
+                .filter(|&i| hosted(i))
+                .filter(|&i| title.resources[i].state & needs(i) == 0)
+                .map(|i| (i, legacy_state(title.resources[i].state), legacy_state(needs(i))))
+                .collect()
+        };
+        #[cfg(feature = "orbit-live")]
+        let plan = ctx.orbit.then(|| {
+            use orbit_renderer::reconstruction::{Inputs, Temporary};
+            Temporary::plan(
+                Inputs::WithExposureAndMasks,
+                |i| hosted(i).then_some(title.resources[i].state),
+                (ffx::STATE_COMPUTE_READ, legacy_state(ffx::STATE_COMPUTE_READ)),
+                (ffx::STATE_UNORDERED_ACCESS, legacy_state(ffx::STATE_UNORDERED_ACCESS)),
+                legacy_state,
+            )
+        });
+        #[cfg(feature = "orbit-live")]
+        let old;
+        #[cfg(feature = "orbit-live")]
+        let moved = if let Some(p) = &plan {
+            p.pairs()
+        } else {
+            old = legacy();
+            old.as_slice()
+        };
+        #[cfg(not(feature = "orbit-live"))]
+        let moved = &legacy()[..];
+        for &(i, from, to) in moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, from, to);
         }
         let host: [_; 7] = std::array::from_fn(|i| match i {
@@ -420,7 +455,12 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
             d.header.next = std::ptr::null_mut();
             d.command_list = list.list.as_raw();
             for (i, resource) in d.resources.iter_mut().enumerate() {
-                let stated = if moved.iter().any(|m| m.0 == i) { needs(i) } else { title.resources[i].state };
+                let scan = || moved.iter().any(|m| m.0 == i);
+                #[cfg(feature = "orbit-live")]
+                let changed = plan.as_ref().map_or_else(scan, |p| p.changed(i));
+                #[cfg(not(feature = "orbit-live"))]
+                let changed = scan();
+                let stated = if changed { needs(i) } else { title.resources[i].state };
                 *resource = match host[i] {
                     Some(h) => ffx::resource(h, stated),
                     None => ffx::Resource::NONE,
@@ -444,7 +484,7 @@ pub(crate) fn dispatch(ctx: &Context, ctx_flags: u32, desc: *const u8, title_lis
                 );
             }
         }
-        for &(i, from, to) in &moved {
+        for &(i, from, to) in moved {
             crate::barriers::title_transition(list, named[i] as usize, u32::MAX, to, from);
         }
         let Some(result) = result else { return };

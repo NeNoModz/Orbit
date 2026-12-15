@@ -17,6 +17,7 @@ pub mod packet;
 pub mod pipeline;
 pub mod plan;
 pub mod presentation;
+pub mod reconstruction;
 pub mod retirement;
 pub mod state;
 pub mod stream;

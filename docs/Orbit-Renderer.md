@@ -45,6 +45,14 @@ to use their original retirement records and screenshot ordering. The
 remaining outer retirement allocation is not removed. No new work is added
 to the hidden-panel path.
 
+XeSS and FSR upscaling latch the same opt-in at context creation. Their
+temporary transition planner visits the original slots in order, performs
+the same potentially allocating host lookups, preserves each provider's
+state translation and returns the same ordered enter/restore pairs. FSR
+can use a seven-bit change mask instead of repeated scans. SDK dispatch,
+clarity, masks, alias handling, temporal capture and context/view lifetimes
+remain the existing implementation. No new frame-generation scheduler.
+
 ## Milestones
 
 1. Contract and planner (done here): `Frame`, `Command`, `Use`, `ResourceId` with
