@@ -34,4 +34,39 @@ try {
     foreach($dll in $xe.Files){Copy-Item -LiteralPath $file -Destination (Join-Path $root $dll)}
     if(!(Install-AuroraComponent xess $root) -or $network -or $prompts -ne 12){throw 'Installed XeSS must not prompt or download'}
     Write-Output 'Verified 12 component entries, offline detection, refusal, size and SHA-256 rejection.'
+
+    # Real zip handling with synthetic contents. No production URL or payload.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $payload=Join-Path $root 'payload'
+    [void][IO.Directory]::CreateDirectory($payload)
+    [IO.File]::WriteAllText("$payload\first",'new')
+    [IO.File]::WriteAllText("$payload\second",'second')
+    [IO.File]::WriteAllText("$payload\ignored",'not selected')
+    $fixtureZip=Join-Path $root 'fixture.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($payload,$fixtureZip)
+    $fixtureItem=[pscustomobject]@{
+        Id='fixture';Title='Fixture';Files=@('first.bin','second.bin')
+        Assets=@(@{Uri='fixture';Bytes=(Get-Item $fixtureZip).Length;Sha=(Get-FileHash $fixtureZip).Hash})
+        Extract=[ordered]@{first='first.bin';second='second.bin'}
+    }
+    function Get-AuroraCatalog { $fixtureItem }
+    function Request-AuroraConsent { $script:prompts++; $true }
+    function Invoke-WebRequest {
+        param($Uri,$OutFile,[switch]$UseBasicParsing,$TimeoutSec,$Headers,$ErrorAction)
+        if($Uri -ne 'fixture' -or $prompts -ne (13+$network)){throw 'Unapproved fixture request'}
+        $script:network++
+        Copy-Item -LiteralPath $fixtureZip -Destination $OutFile
+    }
+    function Show-AuroraComponentFailure($Message,$Title){$script:reported=$Message}
+    [IO.File]::WriteAllText("$root\first.bin",'old')
+    # Force the second file move to fail after the first file was replaced.
+    [void][IO.Directory]::CreateDirectory("$root\second.bin")
+    if(Install-AuroraComponent fixture $root){throw 'Partial install succeeded'}
+    if(!$reported -or [IO.File]::ReadAllText("$root\first.bin") -ne 'old'){throw "Rollback failed: $reported"}
+    [IO.Directory]::Delete("$root\second.bin")
+    if(!(Install-AuroraComponent fixture $root)){throw "Install failed: $reported"}
+    if([IO.File]::ReadAllText("$root\first.bin") -ne 'new' -or [IO.File]::ReadAllText("$root\second.bin") -ne 'second'){throw 'Wrong fixture contents'}
+    if(!(Install-AuroraComponent fixture $root -Repair) -or $network -ne 3 -or $prompts -ne 15){throw 'Explicit repair must confirm again'}
+    if((Test-Path "$root\ignored") -or (Get-ChildItem -LiteralPath $root -Filter '.aurora-component-*' -Force)){throw 'Unexpected fixture leftovers'}
+    Write-Output 'Verified accepted ZIP install, rollback after partial replace, repair consent and cleanup.'
 }finally{Remove-Item -LiteralPath $root -Recurse -Force}

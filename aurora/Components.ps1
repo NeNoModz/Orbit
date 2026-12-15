@@ -139,6 +139,10 @@ function Request-AuroraConsent($Component,$InstallRoot){
     }finally{$dialog.Dispose()}
 }
 
+function Show-AuroraComponentFailure($Message,$Title){
+    [void][Windows.Forms.MessageBox]::Show($Message,$Title,'OK','Warning')
+}
+
 function Install-AuroraComponent([string]$Id,[string]$InstallRoot,[switch]$Repair){
     $component=Get-AuroraCatalog | Where-Object Id -eq $Id
     if(!$component){throw "Unknown component: $Id"}
@@ -192,10 +196,10 @@ function Install-AuroraComponent([string]$Id,[string]$InstallRoot,[switch]$Repai
         try{
             for($i=$changed.Count-1;$i -ge 0;$i--){
                 $file=$changed[$i]
-                if($file.Backup){[IO.File]::Replace($file.Backup,$file.Path,$null)}else{[IO.File]::Delete($file.Path)}
+                if($file.Backup){[IO.File]::Replace($file.Backup,$file.Path,($file.Backup+'.discard'))}else{[IO.File]::Delete($file.Path)}
             }
         }catch{$failure+=" Restore original files from $scratch."; $scratch=$null}
-        [void][Windows.Forms.MessageBox]::Show($failure,$component.Title,'OK','Warning')
+        Show-AuroraComponentFailure $failure $component.Title
         return $false
     }finally{if($scratch -and [IO.Directory]::Exists($scratch)){Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue}}
 }
