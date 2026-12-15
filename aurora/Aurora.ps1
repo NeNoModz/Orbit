@@ -272,7 +272,7 @@ $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S us
 $resolution=Choice $quick 'Resolution' 'Output resolution, matching F10. Restart to apply.' @('3840x2160','2560x1440','1920x1080','1664x936','1280x720')
 $renderPresets=@('Native','Ultra Quality','Quality','Balanced','Performance','Ultra Performance')
 $mode=Choice $quick 'Render resolution' 'Render scale, matching F10.' $renderPresets
-$mode.SelectedIndex=2
+$mode.SelectedItem='Quality'
 $up=Choice $quick 'Upscaler' 'XeSS requires Intel components. Review them in Components.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
@@ -372,7 +372,7 @@ foreach($tab in $tabs){
 foreach($control in @($resolution,$mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
 $reset.Add_Click({
     foreach($control in $choices.Values){$control.SelectedIndex=0}
-    $mode.SelectedIndex=2
+    $mode.SelectedItem='Quality'
     foreach($control in $flags.Values){$control.IsChecked=$false}
     $homeNav.IsChecked=$true
 })
@@ -671,7 +671,7 @@ if($Smoke){
     $distance.SelectedIndex=0
     $reflection.SelectedIndex=0
     $rate.SelectedIndex=0
-    $mode.SelectedIndex=0
+    $mode.SelectedItem='Quality'
     $clarity.SelectedIndex=0
     $up.SelectedIndex=0
     Save-Profile
