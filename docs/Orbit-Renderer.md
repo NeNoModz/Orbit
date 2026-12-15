@@ -25,15 +25,18 @@ notices.
    (implemented for normalized device-free fixtures). No native barrier emission.
 4. Device executor (synthetic subset): safe lane-specific leases in the core. A separate
    Windows adapter tests an upload, draw and readback against a mock trace.
-5. Shadow plan beside the legacy renderer: an adapter records the live submission stream
+5. Neutral descriptor tables and pipeline leases: synthetic graphics binding and
+   shader translation through the external adapter, not live title conversion.
+6. Shadow plan beside the legacy renderer: an adapter records the live submission stream
    and compares the Orbit plan with what the legacy host did, with no second
    submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
-6. Orbit presenter through a legacy executor: ordinary presenter first, then XeFG, then
-   paced FSR/DLSS frame generation, each separately. One pacer per session.
-7. Own full title execution: command-list and descriptor leases, physical queues, upload and
+7. Presentation and overlays: port F10 settings and the F9 performance panel with
+   ordinary presentation first, then test XeFG and paced FSR/DLSS frame generation
+   separately. One pacer per session.
+8. Own full title execution: command-list and descriptor leases, physical queues, upload and
    readback scheduling, barrier emission, swap chain, frame slots, pacing and
    retirement.
-8. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
+9. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
    image and cadence gates (see `docs/CPU-Batch-AB.md` for the measurement procedure).
 
 ## Recording and replay
@@ -141,6 +144,45 @@ No game, swap chain, title workload, frame generation or presenter is involved.
 Cross-checking MSVC types does not prove WARP ran; require the Windows test
 result. A successful smoke test is not a visual or performance parity result.
 
+## Descriptor and pipeline boundary
+
+`binding::Heap` snapshots a validated, ordered layout at the adapter-selected
+observation point. It keeps nulls distinct from missing entries, preserves slot
+order across descriptor copies, and separates logical resource generations from
+backing versions. Resource views supply `packet::Bindings`; nulls and samplers
+do not invent resources. Metadata ownership alone does not pin GPU memory.
+
+`pipeline::PipelineCache` keys by exact translated stage bytes, binding layout
+and versioned fixed state. The adapter compiles the synthetic HLSL and owns the
+native root signature, PSO and heap. The WARP tests compare root SRV and
+shader-visible descriptor-table paths against the same trace and pixel; each
+creates its PSO cold, requires an exact cache hit and retains the returned lease
+after the test cache is gone. This is a device-local in-memory reference cache,
+not a persistent driver cache or a production compilation scheduler.
+
+Title shader conversion, descriptor ABI decoding, unknown heap tracking, native
+dynamic page reuse, preload and first-use timing require separate validation.
+Do not activate this test adapter for gameplay or infer faster draws from a cache hit.
+
+## Presentation and overlay port (required before cutover)
+
+Keep F10 settings input, focus, keyboard/controller navigation, rebinding, live
+changes, restart/reset actions and persistence in an outer adapter. Use
+`crates/jaxe-hle/src/settings/menu.rs` as the behavioral reference. Export a
+neutral menu snapshot and settings actions, not title or overlay objects. Route
+the HUD tab and F9 shortcut to the same state, including per-item visibility and
+the compact, full, FPS-only and hidden cycle. Preserve performance counters,
+log markers and settings round trips. Compare to `crates/jaxe-gpu/src/overlay.rs`
+and `crates/jaxe-gpu/src/overlay/perf.rs`.
+
+Composite pinned panel snapshots after the title interface, before user screenshots
+and outside temporal reconstruction. Keep diagnostic capture ordering distinct.
+Test toggling both panels during play, settings edits and save/reload, focus return,
+resize and display changes. Compare panel layout, legibility, HDR white level,
+screenshots, generated/kept frame stability and pacing with both panels hidden,
+separately open and together. Missing controls or extra input consumption block
+promotion even if the game image and timing otherwise match.
+
 ## Rules carried over
 
 Keep queue FIFO, signal order and unknown-heap conservatism. Never infer the graph from the
@@ -150,8 +192,8 @@ No unconditional sleeps, no batched Presents, no duplicate SDK histories.
 ## Acceptance gates (required for every milestone that changes output or execution)
 
 1. Features: all core features stay available: XeSS upscale (including clarity), FSR upscale,
-   frame generation (XeFG, FSR FG, DLSS/NGX FG), interface composition, HDR, overlay and
-   screenshots.
+   frame generation (XeFG, FSR FG, DLSS/NGX FG), interface composition, HDR, overlays
+   including the F10 settings menu and F9 performance panel, and screenshots.
 2. Image quality: same or better than the current jaxe-based path at matched settings.
    Pixel-identical where the work is unchanged; any difference must be shown to be an
    improvement, never a regression.
