@@ -41,6 +41,7 @@ try {
 }
 $build = & .\bin\jaxe.exe build-info | ConvertFrom-Json
 if($LASTEXITCODE -or $build.diagnostics -ne $false -or $build.bench -ne $false -or $build.tracy -ne $false){throw 'Instrumented executable in Play package'}
+if($build.orbitLive -ne $true -or $build.debugAssertions -ne $false){throw 'Expected a release executable with Orbit compatibility support'}
 $build | ConvertTo-Json -Compress | Write-Output
 $parseErrors=$null; $tokens=$null
 $runtimeAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'jaxe.ps1'),[ref]$tokens,[ref]$parseErrors)
@@ -48,6 +49,7 @@ if($parseErrors.Count){throw 'Packaged runtime did not parse'}
 $toolFunctions=@($runtimeAst.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in 'Start-Benchmark','Invoke-Tune','Measure-RunFps'},$true))
 if($toolFunctions.Count -or @($runtimeAst.ParamBlock.Parameters | Where-Object {$_.Name.VariablePath.UserPath -in 'Benchmark','Tune'}).Count){throw 'Benchmark tools in Play package'}
 $frontend=Get-Content -Raw Aurora.ps1
+if(!$frontend.Contains('Orbit renderer (experimental)')){throw 'Orbit renderer launcher switch missing'}
 if($frontend -match 'Trace a slowdown|Run benchmark|Compare captures|Measure-Capture'){throw 'Performance tools in Play frontend'}
 Write-Output 'Verified play-only launcher and release executable capabilities'
 if($ArchiveOnly){return}
@@ -100,17 +102,21 @@ using System.IO;
 public static class EngineProbe {
     public static void Main(string[] args) {
         File.WriteAllText("timing.txt", System.Environment.GetEnvironmentVariable("JAXE_CARD_TIMES") ?? "off");
+        File.WriteAllText("renderer.txt", System.Environment.GetEnvironmentVariable("ORBIT_RENDERER") ?? "unset");
         File.WriteAllLines("handoff.txt", args);
     }
 }
 '@ -OutputAssembly (Join-Path $testBin.FullName 'jaxe.exe') -OutputType ConsoleApplication
 $oldLimit = $env:AURORA_STREAM_LIMIT
 $oldTrace = $env:AURORA_TRACE_GPU
+$oldRenderer = $env:ORBIT_RENDERER
 Push-Location -LiteralPath $playTest.FullName
 try {
     $settings='data/00000001/settings.ini'
     $previous='data/00000001/launcher-wrote.ini'
     foreach($pass in 1,2){
+        $expectedRenderer = if($pass -eq 2){'orbit'}else{'jaxe'}
+        $env:ORBIT_RENDERER = $expectedRenderer
         $env:AURORA_STREAM_LIMIT = if($pass -eq 2){'1'}else{'0'}
         $env:AURORA_TRACE_GPU = if($pass -eq 2){'1'}else{'0'}
         if($pass -eq 2){
@@ -126,6 +132,7 @@ try {
         if($proc.ExitCode -ne 0){throw "Play $pass failed"}
         for($retry=0; $retry -lt 100 -and !(Test-Path handoff.txt); $retry++){Start-Sleep -Milliseconds 50}
         if(!(Test-Path handoff.txt)){throw "No engine handoff on Play $pass"}
+        if((Get-Content renderer.txt -Raw) -cne $expectedRenderer){throw "Renderer mismatch on Play $pass"}
         $expectedTiming = 'off'
         if((Get-Content timing.txt -Raw) -ne $expectedTiming){throw "Timing mismatch on Play $pass"}
         $arguments=Get-Content handoff.txt
@@ -138,4 +145,4 @@ try {
         if($pass -eq 2 -and (Get-Content $settings) -notcontains 'other_setting = keep'){throw 'Lost unrelated setting'}
         Write-Output "Play $pass reached the engine probe with expected settings"
     }
-} finally { $env:AURORA_STREAM_LIMIT = $oldLimit; $env:AURORA_TRACE_GPU = $oldTrace; Pop-Location }
+} finally { $env:AURORA_STREAM_LIMIT = $oldLimit; $env:AURORA_TRACE_GPU = $oldTrace; $env:ORBIT_RENDERER = $oldRenderer; Pop-Location }

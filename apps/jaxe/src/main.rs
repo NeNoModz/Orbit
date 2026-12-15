@@ -185,8 +185,9 @@ fn main() -> Result<()> {
     jaxe_core::i18n::initialize(cli.lang.as_deref());
     match cli.command {
         Command::BuildInfo => {
-            println!("{{\"version\":\"{}\",\"diagnostics\":{},\"bench\":{},\"tracy\":{}}}",
-                env!("CARGO_PKG_VERSION"), cfg!(feature = "diagnostics"), cfg!(feature = "bench"), jaxe_tracy::ON);
+            println!("{{\"version\":\"{}\",\"diagnostics\":{},\"bench\":{},\"tracy\":{},\"orbitLive\":{},\"debugAssertions\":{}}}",
+                env!("CARGO_PKG_VERSION"), cfg!(feature = "diagnostics"), cfg!(feature = "bench"), jaxe_tracy::ON,
+                cfg!(feature = "orbit-live"), cfg!(debug_assertions));
             Ok(())
         }
         Command::Inspect {

@@ -276,6 +276,7 @@ $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewi
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
 $reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
 Heading $lab 'EXPERIMENTAL SETTINGS'
+$orbitRenderer=SwitchRow 'Orbit renderer (experimental)' 'Try the Orbit compatibility path. Off uses jaxe. Restart the game to apply.'
 $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges for shimmer.'
 $pairedScene=SwitchRow 'XeSS paired output' 'Draw both SDR scene textures together. Requires XeSS 2x. Restart to apply.'
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
@@ -293,7 +294,7 @@ $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the ga
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
 $xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
-$flags=[ordered]@{gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
+$flags=[ordered]@{orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
@@ -421,6 +422,7 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark){
+    $env:ORBIT_RENDERER=if($orbitRenderer.IsChecked -and !$benchmark){'orbit'}else{'jaxe'}
     $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp','natural')[$xeClarity.SelectedIndex]}else{'off'}
     $env:AURORA_XESS_DIRECTIONAL=if($up.SelectedItem -eq 'XeSS' -and $xeClarity.SelectedItem -eq 'Edge detail' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_XEFG_PAIRED_SCENE=if($pairedScene.IsChecked -and $fg.SelectedItem -eq 'XeSS 2x' -and !$benchmark){'1'}else{'0'}
@@ -465,6 +467,17 @@ if($Smoke){
     $timingNames='AURORA_PACING','AURORA_FSR_CADENCE','AURORA_XEFG_PAIRED_SCENE','AURORA_XESS_CLARITY'
     $timingBefore=@{}
     foreach($name in $timingNames){$timingBefore[$name]=[Environment]::GetEnvironmentVariable($name)}
+    if($orbitRenderer.IsChecked -or $env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer must default off'}
+    $orbitRenderer.IsChecked=$true
+    Set-Experiments $false
+    if($env:ORBIT_RENDERER -cne 'orbit'){throw 'Orbit renderer switch failed'}
+    foreach($name in $timingNames){if([Environment]::GetEnvironmentVariable($name) -ne $timingBefore[$name]){throw "Orbit renderer changed $name"}}
+    Set-Experiments $true
+    if($env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer leaked into benchmark route'}
+    $orbitRenderer.IsChecked=$false
+    Set-Experiments $false
+    if($env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer remained active after disabling'}
+    Write-Output 'Verified Orbit renderer opt-in, legacy default and benchmark exclusion'
     $xclCompile.IsChecked=$true
     Set-Experiments $false
     if($env:AURORA_XCL_COMPILE -ne '1'){throw 'XCL compile lanes switch failed'}
@@ -603,13 +616,16 @@ if($Smoke){
     Save-Profile
     $mode.SelectedIndex=2
     $detail.IsChecked=$true
+    $orbitRenderer.IsChecked=$true
     Save-Preferences
     $xeClarity.SelectedIndex=0
     $outputMode.SelectedIndex=0
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
     $pairedScene.IsChecked=$false
+    $orbitRenderer.IsChecked=$false
     Restore-Preferences
+    if(!$orbitRenderer.IsChecked){throw 'Orbit renderer preference lost'}
     if(!$pairedScene.IsChecked){throw 'Paired output preference lost'}
     if($xeClarity.SelectedItem -ne 'Natural'){throw 'XeSS clarity preference lost'}
     if($outputMode.SelectedIndex -ne 1){throw 'Output preference lost'}
@@ -626,6 +642,7 @@ if($Smoke){
     if($xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity reset failed'}
     if($outputMode.SelectedIndex -ne 0){throw 'Output reset failed'}
     if($pairedScene.IsChecked){throw 'Paired output reset failed'}
+    if($orbitRenderer.IsChecked){throw 'Orbit renderer reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
     $mode.SelectedIndex=3
     if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}
