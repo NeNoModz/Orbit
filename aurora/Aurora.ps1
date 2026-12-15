@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Smoke,[switch]$NativePlay)
+param([switch]$Test,[switch]$Smoke)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Components.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
@@ -501,25 +501,9 @@ function Run-Aurora {
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         Set-Experiments $false
-        if($NativePlay){
-            $dir=Join-Path $PSScriptRoot 'logs'
-            [void][IO.Directory]::CreateDirectory($dir)
-            $script:nativeLog=Join-Path $dir 'native-play.log'
-            [IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' Starting PowerShell preparation.'+[Environment]::NewLine))
-            $prep=[Diagnostics.ProcessStartInfo]::new()
-            $prep.FileName="$PSHOME\powershell.exe"
-            $prep.WorkingDirectory=$PSScriptRoot
-            $prep.Arguments=$arguments+' -AuroraPrepare'
-            $prep.UseShellExecute=$false
-            $script:nativePrep=[Diagnostics.Process]::Start($prep)
-        }else{
-            Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
-        }
+        Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
         $f.Close()
     }catch{
-        if($NativePlay -and $script:nativeLog){
-            try{[IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' Window could not start preparation.'+[Environment]::NewLine))}catch{}
-        }
         [void][Windows.Forms.MessageBox]::Show($_.Exception.Message)
     }
 }
@@ -740,11 +724,3 @@ if($Smoke){
     return
 }
 [void]$f.ShowDialog()
-if($NativePlay -and $script:nativePrep){
-    $script:nativePrep.WaitForExit()
-    if($script:nativePrep.ExitCode -ne 0){
-        $message='Native Play preparation failed. Check for a running game before retrying with Aurora.cmd. See logs\native-play.log.'
-        try{[IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}catch{}
-        [void][Windows.Forms.MessageBox]::Show($message,'Aurora native Play','OK','Error')
-    }
-}

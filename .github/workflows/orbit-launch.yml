@@ -1,4 +1,4 @@
-name: Aurora Play plan comparison
+name: Aurora PowerShell Play comparison
 on:
   push:
     branches: [secondary-main, orbit/aurora-launcher, 'orbit/aurora-launcher/**']
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: cargo fmt -p orbit-launch -p aurora-launcher --check
+      - run: cargo fmt -p orbit-launch --check
       - name: Offline consent, payload, and launch checks
         shell: powershell
         run: |
@@ -38,13 +38,5 @@ jobs:
           New-Item -ItemType File "$root/Fixture Game/game_scarlett_master.exe" | Out-Null
           & "$root/Aurora.ps1" -Smoke
           if(!(Test-Path "$root/preview-componentsNav-100.png")){throw 'Missing Components preview'}
-      - run: cargo clippy --locked --release -p orbit-launch -p aurora-launcher --all-targets -- -D warnings
-      - run: cargo test --locked --release -p orbit-launch -p aurora-launcher -- --nocapture
-      - run: cargo build --locked --release -p aurora-launcher
-      - name: Verify actual native child and compatibility fallback offline
-        shell: powershell
-        run: |
-          $root=Join-Path $env:RUNNER_TEMP 'Offline Aurora'
-          Copy-Item target/release/aurora-launcher.exe "$root/Aurora-Launcher.exe"
-          ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$root/jaxe.ps1"
-          ./Test-NativePlay.ps1 -Folder $root
+      - run: cargo clippy --locked --release -p orbit-launch --all-targets -- -D warnings
+      - run: cargo test --locked --release -p orbit-launch -- --nocapture
