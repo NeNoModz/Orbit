@@ -5,6 +5,8 @@
 
 use std::collections::BTreeMap;
 mod picture;
+mod preferences;
+pub use preferences::Preferences;
 pub type Fields = BTreeMap<String, String>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

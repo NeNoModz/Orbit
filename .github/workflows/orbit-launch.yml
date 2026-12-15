@@ -1,0 +1,24 @@
+name: Aurora Play plan comparison
+on:
+  push:
+    branches: [orbit/aurora-launcher, 'orbit/aurora-launcher/**']
+    paths:
+      - 'crates/orbit-launch/**'
+      - 'aurora/Aurora.ps1'
+      - 'aurora/Write-PlayLauncher.ps1'
+      - 'release/jaxe.ps1'
+      - '.github/workflows/orbit-launch.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  planner:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt -p orbit-launch --check
+      - run: cargo clippy --locked --release -p orbit-launch --all-targets -- -D warnings
+      - run: cargo test --locked --release -p orbit-launch -- --nocapture
