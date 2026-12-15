@@ -16,6 +16,7 @@ pub mod executor;
 pub mod packet;
 pub mod pipeline;
 pub mod plan;
+pub mod presentation;
 pub mod retirement;
 pub mod state;
 pub mod stream;
