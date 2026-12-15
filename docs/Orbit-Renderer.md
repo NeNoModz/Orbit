@@ -35,3 +35,18 @@ notices.
 Keep queue FIFO, signal order and unknown-heap conservatism. Never infer the graph from the
 final image or the title Present alone. Preserve the pacing and Reflex/Anti-Lag behavior.
 No unconditional sleeps, no batched Presents, no duplicate SDK histories.
+
+## Acceptance gates (required for every milestone that changes output or execution)
+
+1. Features: all core features stay available: XeSS upscale (including clarity), FSR upscale,
+   frame generation (XeFG, FSR FG, DLSS/NGX FG), interface composition, HDR, overlay and
+   screenshots.
+2. Image quality: same or better than the current jaxe-based path at matched settings.
+   Pixel-identical where the work is unchanged; any difference must be shown to be an
+   improvement, never a regression.
+3. Performance: same or higher native FPS than the current path, with equal or better pacing
+   and tails (p95/p99, frame-to-frame change). A faster average with worse stutter fails.
+   Generated frames are never counted as a gain.
+
+Measurement: see `docs/CPU-Batch-AB.md` and the validation plan. A milestone that cannot show
+parity first is not promoted.
