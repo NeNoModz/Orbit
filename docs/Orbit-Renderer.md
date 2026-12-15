@@ -30,6 +30,14 @@ still share the existing host, not a second device or shadow submission.
 Orbit's synthetic D3D12 adapter is not linked to the title. CI builds both
 executables but does not launch a title or establish hardware parity.
 
+The live shader adapter retains the jaxe translator, cache identity, replacement
+rules and host binding metadata. In an opted-in session, write classification
+shares one native decode per visited program across the existing buffer,
+address and image predicates. The first decode failure or missing program
+set conservatively reports all writes. The shader output is not rewritten
+by this optimization. Differential instruction tests do not establish
+actual first-use timings or whole-title coverage.
+
 ## Milestones
 
 1. Contract and planner (done here): `Frame`, `Command`, `Use`, `ResourceId` with
