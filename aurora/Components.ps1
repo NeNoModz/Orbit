@@ -100,11 +100,43 @@ function Test-AuroraPayload($File,$Asset){
 
 function Request-AuroraConsent($Component,$InstallRoot){
     $size=[math]::Round(($Component.Assets | Measure-Object Bytes -Sum).Sum/1MB,1)
-    $targets=if($Component.Manual){$Component.Assets.Target}else{$Component.Files}
+    $targets=if($Component.Extract.Count){$Component.Extract.Values}else{$Component.Assets.Target}
     $summary=@($Component.Need,"Download $($Component.Version) ($size MiB) from:",$Component.Source,'', 'Review the publisher terms before accepting:', $Component.Terms,'',$Component.Manual,"Destination: $InstallRoot",($targets -join ', '),'','Only continue if you agree to the applicable terms. Replace these component files?') -join [Environment]::NewLine
     Add-Type -AssemblyName System.Windows.Forms
-    $answer=[Windows.Forms.MessageBox]::Show($summary,$Component.Title,'YesNo','Question','Button2')
-    return ($answer -eq 'Yes')
+    $dialog=[Windows.Forms.Form]::new()
+    try{
+        $dialog.Text="Aurora  /  $($Component.Title)"
+        $dialog.StartPosition='CenterScreen'
+        $dialog.ClientSize=[Drawing.Size]::new(620,450)
+        $dialog.FormBorderStyle='FixedDialog'
+        $dialog.MaximizeBox=$false
+        $body=[Windows.Forms.RichTextBox]::new()
+        $body.SetBounds(16,16,588,342)
+        $body.ReadOnly=$true
+        $body.BackColor=[Drawing.Color]::White
+        $body.DetectUrls=$true
+        $body.Text=$summary
+        $body.Add_LinkClicked({
+            param($sender,$eventArgs)
+            if($eventArgs.LinkText -in $Component.Source,$Component.Terms){Start-Process -FilePath $eventArgs.LinkText}
+        })
+        $accept=[Windows.Forms.CheckBox]::new()
+        $accept.SetBounds(16,365,580,32)
+        $accept.Text='I have reviewed the publisher information and agree to the applicable terms.'
+        $get=[Windows.Forms.Button]::new()
+        $get.SetBounds(470,404,134,32)
+        $get.Text='Download'
+        $get.Enabled=$false
+        $get.DialogResult='OK'
+        $accept.Add_CheckedChanged({$get.Enabled=$this.Checked})
+        $cancel=[Windows.Forms.Button]::new()
+        $cancel.SetBounds(326,404,134,32)
+        $cancel.Text='Cancel'
+        $cancel.DialogResult='Cancel'
+        $dialog.CancelButton=$cancel
+        $dialog.Controls.AddRange(@($body,$accept,$get,$cancel))
+        return ($dialog.ShowDialog() -eq 'OK' -and $accept.Checked)
+    }finally{$dialog.Dispose()}
 }
 
 function Install-AuroraComponent([string]$Id,[string]$InstallRoot,[switch]$Repair){

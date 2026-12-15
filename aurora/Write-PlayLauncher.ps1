@@ -95,8 +95,8 @@ if($changes.Count -ne 15){throw "Unexpected Play network sections: $($changes.Co
 foreach($edit in ($changes | Sort-Object { [int]$_.Start } -Descending)){
     $text=$text.Remove($edit.Start,$edit.End-$edit.Start).Insert($edit.Start,$edit.Text)
 }
-$load=". (Join-Path `PSScriptRoot 'GamePath.ps1')"
-$text=$text.Replace($load,$load+"`r`n. (Join-Path `PSScriptRoot 'Components.ps1')")
+$load='. (Join-Path $PSScriptRoot ''GamePath.ps1'')'
+$text=$text.Replace($load,$load+[Environment]::NewLine+'. (Join-Path $PSScriptRoot ''Components.ps1'')')
 $text=$text.Replace("if (-not (Get-Agility)) { throw 'DirectX setup failed' }","if (!(Get-Command Get-AuroraCatalog)) { throw 'Missing catalog' }")
 $text=$text.Replace("if (-not (Get-Xess)) { throw 'Intel setup failed' }","if (@(Get-AuroraCatalog).Count -ne 12) { throw 'Incomplete catalog' }")
 if($text -match 'Invoke-WebRequest|Invoke-RestMethod|HttpClient|WebClient' -or !$text.Contains("'Components.ps1'") -or $text.Contains("throw 'Intel setup failed'")){throw 'Unexpected network path in Play'}
