@@ -724,6 +724,9 @@ fn picture(place: Place, drawn: u64, look_of: impl FnOnce(&Panel) -> Option<Look
 
 pub(crate) use copy::record;
 
+#[cfg(feature = "orbit-live")]
+mod orbit_live_holds;
+
 /// The copy of the drawn panel into the back buffer (D3D12).
 mod copy {
     use std::sync::Mutex;
@@ -732,6 +735,11 @@ mod copy {
     use windows::Win32::Graphics::Dxgi::Common::*;
 
     use super::{Look, PLACES, Panel, Place, SLOTS, Texel, encode, picture, scale, size};
+
+    #[cfg(feature = "orbit-live")]
+    use super::orbit_live_holds::Holds;
+    #[cfg(not(feature = "orbit-live"))]
+    type Holds<T> = Vec<T>;
 
     /// A place's drawn panel: an upload buffer laid out as a texture of the
     /// back buffer's format, for one output, and the number of the panel in
@@ -789,17 +797,24 @@ mod copy {
         format: DXGI_FORMAT,
         width: u32,
         height: u32,
-    ) -> Option<Vec<ID3D12Resource>> {
+    ) -> Option<Holds<ID3D12Resource>> {
         let texel = texel(format)?;
         // A ten-bit HDR10 back buffer holds PQ, so the panel's SDR values
         // are placed at paper white instead of written as PQ codes.
         let texel = if crate::hdr::hdr_active() && texel == Texel::Rgb10a2 { Texel::Rgb10a2Pq } else { texel };
-        let buffers: Vec<ID3D12Resource> = PLACES
+        let copies = PLACES
             .iter()
             .filter(|&&place| SLOTS[place as usize].shown.load(std::sync::atomic::Ordering::Acquire))
-            .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place))
-            .collect();
-        (!buffers.is_empty()).then_some(buffers)
+            .filter_map(|&place| record_one(host, list, back, format, texel, width, height, place));
+        #[cfg(feature = "orbit-live")]
+        {
+            Holds::retain(copies, crate::orbit_live::enabled())
+        }
+        #[cfg(not(feature = "orbit-live"))]
+        {
+            let buffers: Vec<_> = copies.collect();
+            (!buffers.is_empty()).then_some(buffers)
+        }
     }
 
     /// [`record`] for the panel at `place`.

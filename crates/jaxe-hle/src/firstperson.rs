@@ -7,7 +7,7 @@
 //! on, the mode is kept at 2 from the selector's entry ([`selecting`]),
 //! which runs on the title's camera thread; switched off, the value found
 //! there is put back. A short black cut, as when the title changes view.
-//! The hook: `apps/jaxe` `hooks.rs` `first_person`.
+//! The hook: `apps/aurora` `hooks.rs` `first_person`.
 //!
 //! The view button (V, or the pad's View) cycles the title's camera
 //! distances and first person after them ([`view`]): when a press wraps the

@@ -13,7 +13,7 @@ foreach($file in 'gpu-capture-runtime.ps1','gpu-capture-launcher.ps1'){
 }
 if($Check){Write-Output 'GPU capture scripts and executable verified';return}
 Set-Location -LiteralPath $PSScriptRoot
-if(Get-Process -Name jaxe,jaxe-gpu-capture -ErrorAction SilentlyContinue){throw 'Close the game before starting a capture.'}
+if(Get-Process -Name Aurora,jaxe,jaxe-gpu-capture -ErrorAction SilentlyContinue){throw 'Close the game before starting a capture.'}
 if(!(Test-Path -LiteralPath 'jaxe.ini')){throw 'Open Aurora, select your normal settings, and use Play once before capturing.'}
 Write-Host 'GPU capture: launching with your saved Aurora settings.'
 Write-Host 'After loading: F7 marks STOPPED, F8 marks DRIVING. Hold each scene for at least 20 seconds.'

@@ -1077,6 +1077,68 @@ mod resolved_check {
     }
 }
 
+/// A stage's table offsets keyed by the full u8 root slot. Only the
+/// allocation survives a bind: the four validity words start empty.
+#[derive(Default)]
+struct TableOffsets {
+    values: Vec<u32>,
+    valid: [u64; 4],
+    failed: bool,
+}
+
+impl TableOffsets {
+    #[inline]
+    fn insert(&mut self, slot: u8, offset: u32) {
+        // The old list rejected a sentinel anywhere, even on a duplicate.
+        self.failed |= offset == u32::MAX;
+        let i = usize::from(slot);
+        let bit = 1u64 << (i % 64);
+        let word = &mut self.valid[i / 64];
+        if *word & bit != 0 {
+            return; // first match wins
+        }
+        if self.values.len() <= i {
+            self.values.resize(i + 1, 0);
+        }
+        self.values[i] = offset;
+        *word |= bit;
+    }
+
+    #[inline]
+    fn get(&self, root: RootType, slot: u8) -> Option<u32> {
+        let i = usize::from(slot);
+        if root == RootType::Table && self.valid[i / 64] & (1u64 << (i % 64)) != 0 {
+            Some(self.values[i])
+        } else {
+            None
+        }
+    }
+}
+
+#[test]
+fn aurora_table_offsets_match_first_lookup_and_reject_any_sentinel() {
+    let mut values = Vec::new();
+    for slots in [
+        &[(255, 0), (0, 18), (63, 4), (64, 5), (127, 6), (128, 7), (192, 8), (255, 9)][..],
+        &[(0, 2), (0, u32::MAX)],
+        &[(255, u32::MAX), (255, 1)],
+        &[],
+    ] {
+        let mut lookup = TableOffsets { values, ..Default::default() };
+        for &(slot, offset) in slots {
+            lookup.insert(slot, offset);
+        }
+        assert_eq!(lookup.failed, slots.iter().any(|m| m.1 == u32::MAX));
+        for slot in 0..=u8::MAX {
+            for root in [RootType::Table, RootType::Constants, RootType::Descriptor] {
+                let expected = slots.iter().find(|m| m.0 == slot && root == RootType::Table).map(|m| m.1);
+                assert_eq!(lookup.get(root, slot), expected);
+            }
+        }
+        values = lookup.values;
+    }
+}
+
 /// The temporaries of a bind, kept with the list's state so that a bind
 /// allocates none (a run's profile: heap allocation 6% of the recording
 /// threads' samples). Each is emptied where it is filled; what one holds
@@ -1087,7 +1149,7 @@ struct Scratch {
     values: Vec<u32>,
     /// The tables' user-data dwords of a stage that reads its tables
     /// through lists, by root parameter ([`State::table_lists`]).
-    made: Vec<(u8, u32)>,
+    made: Vec<u32>,
     /// [`State::memory_ready`]: the root views' addresses and the root
     /// constants.
     addresses: Vec<u64>,
@@ -3837,8 +3899,10 @@ impl State {
             crate::nullviews::begin();
             // A stage that reads a view descriptor through a table reads
             // its view tables through lists (`t<SLOT_TABLES>`).
-            let mut made = std::mem::take(&mut self.scratch.made);
-            made.clear();
+            let mut made = TableOffsets {
+                values: std::mem::take(&mut self.scratch.made),
+                ..Default::default()
+            };
             let list_view = if plan.lists {
                 let t_tl = rec_tsc();
                 let got = self.table_lists(list, t, plan, compute, &mut made);
@@ -3846,8 +3910,7 @@ impl State {
                 match got {
                     Some(view) => Some(view),
                     None => {
-                        made.clear();
-                        made.push((0, u32::MAX));
+                        made.failed = true;
                         None
                     }
                 }
@@ -3865,7 +3928,7 @@ impl State {
             #[cfg(feature = "diagnostics")]
             crate::nullviews::end(stage.shader.stage, &stage.shader.hash);
             STORES.set(true);
-            if made.iter().any(|m| m.1 == u32::MAX) {
+            if made.failed {
                 once!(
                     "draw: dropped, its tables' lists could not be made (a table nothing described, no scratch memory or \
                      no free slot)"
@@ -3916,11 +3979,8 @@ impl State {
                             self.host_word(compute, kind, u.slot, u.dword, memory.as_ref());
                         continue;
                     }
-                    let listed = made
-                        .iter()
-                        .find(|m| m.0 == u.slot && u.root == RootType::Table);
-                    values[u.index as usize] = match listed {
-                        Some(&(_, offset)) => offset,
+                    values[u.index as usize] = match made.get(u.root, u.slot) {
+                        Some(offset) => offset,
                         None => self.user_value(compute, u.slot, u.root, u.dword),
                     };
                 }
@@ -3930,7 +3990,7 @@ impl State {
                     self.scratch.values = v;
                 }
             }
-            self.scratch.made = made;
+            self.scratch.made = made.values;
             let _roots = TscAdd(&SC_STATS[2], rec_tsc());
             #[cfg(not(feature = "diagnostics"))]
             self.root_cache.sync((
@@ -5749,7 +5809,7 @@ impl State {
         t: &crate::pipeline::Translated,
         plan: &crate::pipeline::host::Plan,
         compute: bool,
-        made: &mut Vec<(u8, u32)>,
+        made: &mut TableOffsets,
     ) -> Option<D3D12_GPU_DESCRIPTOR_HANDLE> {
         let tt = rec_tsc();
         #[cfg(feature = "diagnostics")]
@@ -5797,7 +5857,7 @@ impl State {
         t: &crate::pipeline::Translated,
         plan: &crate::pipeline::host::Plan,
         compute: bool,
-        made: &mut Vec<(u8, u32)>,
+        made: &mut TableOffsets,
         (words, starts, selected): (&mut Vec<u32>, &mut Vec<Placed>, &mut Vec<u32>),
         cached_out: &mut Result<(), u8>,
     ) -> Option<D3D12_GPU_DESCRIPTOR_HANDLE> {
@@ -6168,7 +6228,9 @@ impl State {
             }
         };
         if !lone {
-            made.extend(starts.iter().map(|p| (p.slot, (p.offset * 8) as u32)));
+            for p in starts.iter() {
+                made.insert(p.slot, (p.offset * 8) as u32);
+            }
         }
         *cached_out = Err(noncache_reason);
         Some(host.gpu_handle(view))

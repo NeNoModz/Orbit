@@ -74,6 +74,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
+name = "aurora"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "clap",
+ "jaxe-coop",
+ "jaxe-coop-shell",
+ "jaxe-core",
+ "jaxe-game",
+ "jaxe-hle",
+ "jaxe-loader",
+ "jaxe-pe",
+ "jaxe-shader",
+ "jaxe-tracy",
+ "memchr",
+ "tracing",
+ "walkdir",
+ "windows-sys",
+]
+
+[[package]]
+name = "aurora-launcher"
+version = "0.1.0"
+dependencies = [
+ "orbit-launch",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -206,28 +235,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
 
 [[package]]
-name = "jaxe"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "clap",
- "jaxe-coop",
- "jaxe-coop-shell",
- "jaxe-core",
- "jaxe-game",
- "jaxe-hle",
- "jaxe-loader",
- "jaxe-pe",
- "jaxe-shader",
- "jaxe-tracy",
- "memchr",
- "tracing",
- "walkdir",
- "windows-sys",
-]
-
-[[package]]
 name = "jaxe-abi"
 version = "0.1.0"
 
@@ -292,6 +299,7 @@ dependencies = [
  "jaxe-pipeline",
  "jaxe-shader",
  "jaxe-tracy",
+ "orbit-renderer",
  "smallvec",
  "tracing",
  "windows",
@@ -456,6 +464,22 @@ name = "opus-pure"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ccd077a3f06e5fc42b04bb59f70d5fe0cdb2c119eef0e240af7e287180ee23ba"
+
+[[package]]
+name = "orbit-d3d12"
+version = "0.1.0"
+dependencies = [
+ "orbit-renderer",
+ "windows",
+]
+
+[[package]]
+name = "orbit-launch"
+version = "0.1.0"
+
+[[package]]
+name = "orbit-renderer"
+version = "0.1.0"
 
 [[package]]
 name = "pin-project-lite"

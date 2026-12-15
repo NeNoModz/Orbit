@@ -6,7 +6,12 @@ GPL-3.0-or-later. Retain upstream notices and third-party terms.
 See UPSTREAM.md for the original project. No prior installation required.
 Extract the complete package and open Aurora.cmd. Use Browse to select the game directory.
 The game and optional mods are excluded. AMD FidelityFX and SDL are bundled with
-their terms. Microsoft Agility SDK downloads on first launch, Intel XeSS on demand.
+their terms. Microsoft Agility SDK is required. Intel XeSS is optional.
+Components shows local status, offered versions, publisher terms and paths
+for manual installation. Play asks before downloading missing runtimes.
+Decline Agility to cancel startup. Declining XeSS uses FSR for this run.
+No optional archive is enabled automatically. A verified hash is not a
+license or a promise of compatibility. Check publisher terms before use.
 No performance or image quality improvement has been verified on a GPU.
 
 ## Build on Windows
@@ -19,8 +24,10 @@ The script tests and packages the game layer in target/Aurora. Use a clean direc
 ## Run
 
 Aurora.cmd opens the custom launcher. Play saves the last configuration to jaxe.ini.bak and hands off to
-jaxe.ps1 -NoGui. The custom UI exits. Upstream launcher behavior, including any downloads,
-settings synchronization and save management, still applies. To restore, close both programs
+jaxe.ps1 -NoGui by default. The custom UI exits. Downloads require consent.
+For experimental native startup use Aurora.cmd --native. Rust starts Aurora.exe only
+after checking the plan against the same PowerShell preparation pass. Otherwise
+the script can start it instead. To restore settings, close both programs
 and copy the backup over jaxe.ini. Check the in-game settings after launching.
 The 1080p benchmark uses an independent preset and disables both experiments.
 
@@ -196,8 +203,8 @@ including a second run after editing an existing graphics value.
 
 F10 uses Aurora Settings with the launcher palette and a mint focus stripe.
 The F9 display uses Aurora worker labels and version, and the pipeline
-banner uses the same accent. Only displayed names change. Keep bin/jaxe.exe,
-jaxe.ps1, jaxe.ini and the existing data and shader-cache paths in place.
+banner uses the same accent. The current package runs bin/Aurora.exe. Keep
+the packaged jaxe.ps1 compatibility script, jaxe.ini and existing data and shader-cache paths.
 
 The complete Windows x64 ZIP includes the launcher, engine, compiled shaders
 and overlay. No previous version or separate update is required. For a clean

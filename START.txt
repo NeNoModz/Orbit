@@ -8,7 +8,12 @@ driver sharpening first. Use Off to restore the original path. The filter
 uses additional GPU time and a temporary texture. Compare the same scene.
 With the game closed, copy your 0.22 or 0.23 aurora-settings.json, jaxe.ini,
 data, shader-cache and any customized bindings.ini into this new folder.
-Keep the new launcher files and bin folder.
+Keep the new launcher files and bin folder. Play starts bin\Aurora.exe.
+Check any driver or overlay profiles tied to the previous executable name.
+AMD profiles keyed to jaxe.exe do not carry over. Set them up for Aurora.exe.
+Use Aurora.cmd for ordinary Play. To test native game startup only, run
+Aurora.cmd --native from a command prompt. It still needs Windows PowerShell
+and may fall back to it. Never restart before checking for a running game.
 
 To test the Series X slowdown, keep the same settings including frame
 generation. Enable Experiments > Streaming headroom and use Play.
@@ -28,11 +33,13 @@ other settings unchanged for comparison. See AURORA.md for test details.
 Open Aurora.cmd. Click Browse and choose the directory containing
 game_scarlett_master.exe. Your choices are saved on exit. Aurora can stay elsewhere.
 Keep MicrosoftGame.Config beside the EXE for the correct save location.
-First play needs internet for the Microsoft D3D12 runtime from NuGet.
-Selecting XeSS downloads Intel's runtime. Downloads are SHA-256 checked.
+Open Components to review required files, versions, terms and offline paths.
+Play needs Microsoft D3D12 Agility. XeSS needs Intel's SDK runtime files.
+Missing components prompt before downloading. Downloads are checked against
+the expected size and SHA-256. Optional archives require manual setup.
 AMD FidelityFX and SDL3 are included. See licenses. Install Microsoft's current
 Visual C++ x64 redistributable if Windows reports a missing VCRUNTIME DLL.
-Aurora.cmd checks the three script hashes before startup. If Windows marked
+Aurora.cmd checks the four script hashes before startup. If Windows marked
 them as downloads, review the listed paths. Type YES only if you trust the
 package. Enter cancels. This removes the download mark on those files only.
 A signed-only policy requires a signed build. Hashes do not verify authorship.

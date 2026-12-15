@@ -1,0 +1,11 @@
+[package]
+name = "aurora-launcher"
+description = "Optional Aurora Play process owner with a checked PowerShell fallback"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+orbit-launch = { path = "../../crates/orbit-launch" }

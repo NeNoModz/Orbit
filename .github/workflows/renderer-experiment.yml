@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - main
+      - secondary-main
       - experiment/custom-renderer
       - experimental-two
   workflow_dispatch:
@@ -20,6 +21,8 @@ jobs:
       - name: Numerical renderer tests
         shell: powershell
         run: python -m unittest discover -s tools/renderer -p "test_*.py"
+      - name: Offline flight range and submission comparison
+        run: cargo test --manifest-path tools/orbit-order-diff/Cargo.toml --release --locked --offline -- --nocapture
       - name: Compare compiled clarity shaders on WARP
         shell: cmd
         run: |
@@ -32,7 +35,10 @@ jobs:
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
           powershell.exe -NoProfile -File .\Build-Aurora.ps1
+          if errorlevel 1 exit /b 1
+          cargo test --locked --release -p jaxe-gpu --features orbit-live --lib orbit_live -- --test-threads=1
       - name: Check diagnostics configuration
+        if: "!startsWith(github.ref, 'refs/heads/orbit/')"
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
@@ -51,12 +57,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Build and check one-click GPU capture patch
+        if: "!startsWith(github.ref, 'refs/heads/orbit/')"
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
           powershell.exe -NoProfile -File .\aurora\Build-GpuCapture.ps1 -Build
       - uses: actions/upload-artifact@v4
+        if: "!startsWith(github.ref, 'refs/heads/orbit/')"
         with:
           name: Aurora-GPU-Capture-${{ github.sha }}-Windows-x64
           path: target/GPU-Capture/

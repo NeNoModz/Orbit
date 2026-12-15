@@ -1,0 +1,1116 @@
+{
+  "metadata": {
+    "platform": "Windows-2022Server-10.0.20348-SP0",
+    "machine": "AMD64",
+    "cpu": "AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD",
+    "logical_cpus": 4,
+    "rust": "rustc 1.98.1 (48a229cea 2026-09-01)\nbinary: rustc\ncommit-hash: 48a229ceaefd4985c50990b14116b6d856af0985\ncommit-date: 2026-09-01\nhost: x86_64-pc-windows-msvc\nrelease: 1.98.1\nLLVM version: 22.1.8\n",
+    "cpp": [
+      "usage: cl [ option... ] filename... [ /link linkoption... ]",
+      "Microsoft (R) C/C++ Optimizing Compiler Version 19.44.35230 for x64",
+      "Copyright (C) Microsoft Corporation.  All rights reserved."
+    ],
+    "runs": 3,
+    "git_dirty": false,
+    "source_sha256": {
+      "tools\\renderer\\cpp-probe\\main.rs": "5ab98deac9f6e3de37639f3b1dd3ffa5e7a1f8cf300ae046ad9e08be26205d78",
+      "tools\\renderer\\cpp-probe\\descriptor_slots.cpp": "aa892ca88cde71896eb4be02723e59bd735bdb786b9ed5a6341d1669ae40a95a",
+      "tools\\renderer\\cpp-probe\\descriptor_slots.h": "bda45e58f0f7ff8ab1e0919a408ab48d7ea258b81bac463e4f43b34521c1c42a",
+      "tools\\renderer\\cpp-probe\\sanitizer_test.cpp": "45da147330e1a1a819f5d208c4c57ceaab2c5cec099ef866bf0567d0f893fa64",
+      "tools\\renderer\\cpp-probe\\run.py": "e5b617fdba5a5381b1a0bb0e276d55dd675f5b7806113e2246478758abf5af0e",
+      "crates\\jaxe-gpu\\src\\descriptor\\slots.rs": "0ce81bdf4ce8aa24272a9c8f736d6391f2c33f665914f8170ef6c335f4f1df1a"
+    },
+    "baseline_commit": "4df7d345e57f5bbac066f5ee9134b61dac40ee15",
+    "git_commit": "90a2052dbfa689f4e81658515cbaa2c7a6a16e4e",
+    "rust_flags": [
+      "--edition=2024",
+      "-Copt-level=3",
+      "-Ccodegen-units=1"
+    ],
+    "cpp_flags": [
+      "/std:c++20",
+      "/O2",
+      "/EHsc",
+      "/MD",
+      "/W4",
+      "/WX"
+    ],
+    "cpp_sanitizer_oracle": "not run",
+    "cpp_scalar_oracle": "passed (200000 seeded operations plus invalid requests)"
+  },
+  "summary": [
+    {
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "cpp_ffi_indices",
+      "median_of_run_medians_ns": 15.381,
+      "lowest_run_median_ns": 15.381,
+      "highest_run_median_ns": 15.381
+    },
+    {
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_buffered",
+      "median_of_run_medians_ns": 11.06,
+      "lowest_run_median_ns": 11.011,
+      "highest_run_median_ns": 11.06
+    },
+    {
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 9.155,
+      "lowest_run_median_ns": 9.155,
+      "highest_run_median_ns": 9.155
+    },
+    {
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "cpp_ffi_indices",
+      "median_of_run_medians_ns": 28.735,
+      "lowest_run_median_ns": 28.735,
+      "highest_run_median_ns": 28.931
+    },
+    {
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_buffered",
+      "median_of_run_medians_ns": 27.075,
+      "lowest_run_median_ns": 27.002,
+      "highest_run_median_ns": 27.1
+    },
+    {
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 21.167,
+      "lowest_run_median_ns": 21.143,
+      "highest_run_median_ns": 22.559
+    },
+    {
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "cpp_ffi_indices",
+      "median_of_run_medians_ns": 304.932,
+      "lowest_run_median_ns": 303.833,
+      "highest_run_median_ns": 314.258
+    },
+    {
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_buffered",
+      "median_of_run_medians_ns": 276.562,
+      "lowest_run_median_ns": 274.561,
+      "highest_run_median_ns": 277.002
+    },
+    {
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 232.397,
+      "lowest_run_median_ns": 232.373,
+      "highest_run_median_ns": 232.837
+    },
+    {
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "cpp_ffi_indices",
+      "median_of_run_medians_ns": 81.421,
+      "lowest_run_median_ns": 81.128,
+      "highest_run_median_ns": 85.254
+    },
+    {
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_buffered",
+      "median_of_run_medians_ns": 74.072,
+      "lowest_run_median_ns": 73.926,
+      "highest_run_median_ns": 76.123
+    },
+    {
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 61.475,
+      "lowest_run_median_ns": 61.377,
+      "highest_run_median_ns": 63.843
+    },
+    {
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 14044.531,
+      "lowest_run_median_ns": 14041.016,
+      "highest_run_median_ns": 14046.484
+    },
+    {
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 12357.812,
+      "lowest_run_median_ns": 12354.297,
+      "highest_run_median_ns": 12361.719
+    },
+    {
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 12368.359,
+      "lowest_run_median_ns": 12364.844,
+      "highest_run_median_ns": 12371.875
+    },
+    {
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 17.224,
+      "lowest_run_median_ns": 16.919,
+      "highest_run_median_ns": 17.282
+    },
+    {
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 13.968,
+      "lowest_run_median_ns": 13.947,
+      "highest_run_median_ns": 14.008
+    },
+    {
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 15.668,
+      "lowest_run_median_ns": 15.665,
+      "highest_run_median_ns": 15.674
+    },
+    {
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 79138.281,
+      "lowest_run_median_ns": 79097.656,
+      "highest_run_median_ns": 79209.375
+    },
+    {
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 69857.812,
+      "lowest_run_median_ns": 69849.219,
+      "highest_run_median_ns": 69930.859
+    },
+    {
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 69900.781,
+      "lowest_run_median_ns": 69837.891,
+      "highest_run_median_ns": 70033.594
+    },
+    {
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 12296.094,
+      "lowest_run_median_ns": 12294.922,
+      "highest_run_median_ns": 12300.391
+    },
+    {
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 10819.141,
+      "lowest_run_median_ns": 10816.797,
+      "highest_run_median_ns": 10819.922
+    },
+    {
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 10830.469,
+      "lowest_run_median_ns": 10827.734,
+      "highest_run_median_ns": 10836.719
+    },
+    {
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 9073.828,
+      "lowest_run_median_ns": 9070.703,
+      "highest_run_median_ns": 9077.344
+    },
+    {
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 9135.938,
+      "lowest_run_median_ns": 9126.562,
+      "highest_run_median_ns": 9137.891
+    },
+    {
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 9135.547,
+      "lowest_run_median_ns": 9130.859,
+      "highest_run_median_ns": 9137.109
+    },
+    {
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "cpp_ffi",
+      "median_of_run_medians_ns": 15057.812,
+      "lowest_run_median_ns": 15051.562,
+      "highest_run_median_ns": 15098.047
+    },
+    {
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_inline",
+      "median_of_run_medians_ns": 15160.156,
+      "lowest_run_median_ns": 15158.984,
+      "highest_run_median_ns": 15160.156
+    },
+    {
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_noinline",
+      "median_of_run_medians_ns": 15165.234,
+      "lowest_run_median_ns": 15153.125,
+      "highest_run_median_ns": 15167.969
+    }
+  ],
+  "correctness_checks_per_run": [
+    242494,
+    242494,
+    242494
+  ],
+  "measurements": [
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_inline",
+      "median_ns": 13.947,
+      "min_ns": 13.885,
+      "max_ns": 14.819
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_noinline",
+      "median_ns": 15.668,
+      "min_ns": 15.576,
+      "max_ns": 16.69
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "cpp_ffi",
+      "median_ns": 17.224,
+      "min_ns": 16.864,
+      "max_ns": 19.635
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_inline",
+      "median_ns": 15160.156,
+      "min_ns": 15147.266,
+      "max_ns": 15419.922
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_noinline",
+      "median_ns": 15167.969,
+      "min_ns": 15153.125,
+      "max_ns": 15381.25
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "cpp_ffi",
+      "median_ns": 15098.047,
+      "min_ns": 15041.016,
+      "max_ns": 15436.328
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_inline",
+      "median_ns": 69849.219,
+      "min_ns": 69754.688,
+      "max_ns": 74399.219
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_noinline",
+      "median_ns": 69900.781,
+      "min_ns": 69810.547,
+      "max_ns": 74531.25
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "cpp_ffi",
+      "median_ns": 79209.375,
+      "min_ns": 78994.141,
+      "max_ns": 84607.422
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_inline",
+      "median_ns": 9137.891,
+      "min_ns": 9126.562,
+      "max_ns": 9212.891
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_noinline",
+      "median_ns": 9137.109,
+      "min_ns": 9128.906,
+      "max_ns": 9510.156
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "cpp_ffi",
+      "median_ns": 9070.703,
+      "min_ns": 9065.234,
+      "max_ns": 9091.797
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_inline",
+      "median_ns": 12354.297,
+      "min_ns": 12351.172,
+      "max_ns": 12448.828
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_noinline",
+      "median_ns": 12371.875,
+      "min_ns": 12354.297,
+      "max_ns": 12466.406
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "cpp_ffi",
+      "median_ns": 14041.016,
+      "min_ns": 14034.766,
+      "max_ns": 14106.25
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_inline",
+      "median_ns": 10819.141,
+      "min_ns": 10815.625,
+      "max_ns": 10829.297
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_noinline",
+      "median_ns": 10830.469,
+      "min_ns": 10816.406,
+      "max_ns": 11332.422
+    },
+    {
+      "run": 1,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "cpp_ffi",
+      "median_ns": 12296.094,
+      "min_ns": 12284.766,
+      "max_ns": 12582.812
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_inline",
+      "median_ns": 9.155,
+      "min_ns": 9.131,
+      "max_ns": 9.18
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_buffered",
+      "median_ns": 11.011,
+      "min_ns": 10.986,
+      "max_ns": 11.011
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 15.381,
+      "min_ns": 15.356,
+      "max_ns": 15.43
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_inline",
+      "median_ns": 21.167,
+      "min_ns": 21.167,
+      "max_ns": 23.12
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_buffered",
+      "median_ns": 27.002,
+      "min_ns": 27.002,
+      "max_ns": 27.075
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 28.735,
+      "min_ns": 28.711,
+      "max_ns": 42.456
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_inline",
+      "median_ns": 61.475,
+      "min_ns": 61.475,
+      "max_ns": 62.402
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_buffered",
+      "median_ns": 73.926,
+      "min_ns": 73.901,
+      "max_ns": 74.805
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 85.254,
+      "min_ns": 84.546,
+      "max_ns": 85.498
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_inline",
+      "median_ns": 232.397,
+      "min_ns": 230.835,
+      "max_ns": 233.252
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_buffered",
+      "median_ns": 274.561,
+      "min_ns": 273.218,
+      "max_ns": 346.851
+    },
+    {
+      "run": 1,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 314.258,
+      "min_ns": 311.841,
+      "max_ns": 322.29
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_inline",
+      "median_ns": 14.008,
+      "min_ns": 13.931,
+      "max_ns": 14.108
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_noinline",
+      "median_ns": 15.674,
+      "min_ns": 15.625,
+      "max_ns": 15.948
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "cpp_ffi",
+      "median_ns": 16.919,
+      "min_ns": 16.898,
+      "max_ns": 18.64
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_inline",
+      "median_ns": 15160.156,
+      "min_ns": 15146.875,
+      "max_ns": 15289.844
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_noinline",
+      "median_ns": 15153.125,
+      "min_ns": 15151.172,
+      "max_ns": 15299.609
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "cpp_ffi",
+      "median_ns": 15051.562,
+      "min_ns": 15041.797,
+      "max_ns": 15319.141
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_inline",
+      "median_ns": 69857.812,
+      "min_ns": 69800,
+      "max_ns": 70398.438
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_noinline",
+      "median_ns": 70033.594,
+      "min_ns": 69794.922,
+      "max_ns": 70659.375
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "cpp_ffi",
+      "median_ns": 79097.656,
+      "min_ns": 78995.312,
+      "max_ns": 79902.344
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_inline",
+      "median_ns": 9126.562,
+      "min_ns": 9125,
+      "max_ns": 9192.578
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_noinline",
+      "median_ns": 9130.859,
+      "min_ns": 9128.906,
+      "max_ns": 9360.547
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "cpp_ffi",
+      "median_ns": 9077.344,
+      "min_ns": 9064.844,
+      "max_ns": 9357.812
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_inline",
+      "median_ns": 12357.812,
+      "min_ns": 12351.172,
+      "max_ns": 12698.047
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_noinline",
+      "median_ns": 12364.844,
+      "min_ns": 12353.906,
+      "max_ns": 12456.25
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "cpp_ffi",
+      "median_ns": 14046.484,
+      "min_ns": 14034.375,
+      "max_ns": 14135.547
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_inline",
+      "median_ns": 10819.922,
+      "min_ns": 10815.234,
+      "max_ns": 11128.125
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_noinline",
+      "median_ns": 10827.734,
+      "min_ns": 10817.188,
+      "max_ns": 11035.938
+    },
+    {
+      "run": 2,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "cpp_ffi",
+      "median_ns": 12300.391,
+      "min_ns": 12285.938,
+      "max_ns": 12532.031
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_inline",
+      "median_ns": 9.155,
+      "min_ns": 9.155,
+      "max_ns": 9.326
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_buffered",
+      "median_ns": 11.06,
+      "min_ns": 11.011,
+      "max_ns": 11.157
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 15.381,
+      "min_ns": 15.356,
+      "max_ns": 15.405
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_inline",
+      "median_ns": 22.559,
+      "min_ns": 22.534,
+      "max_ns": 22.778
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_buffered",
+      "median_ns": 27.1,
+      "min_ns": 27.075,
+      "max_ns": 29.004
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 28.931,
+      "min_ns": 28.906,
+      "max_ns": 29.199
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_inline",
+      "median_ns": 63.843,
+      "min_ns": 63.843,
+      "max_ns": 64.6
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_buffered",
+      "median_ns": 76.123,
+      "min_ns": 73.218,
+      "max_ns": 92.041
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 81.421,
+      "min_ns": 80.835,
+      "max_ns": 81.86
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_inline",
+      "median_ns": 232.373,
+      "min_ns": 230.737,
+      "max_ns": 246.46
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_buffered",
+      "median_ns": 276.562,
+      "min_ns": 276.001,
+      "max_ns": 277.051
+    },
+    {
+      "run": 2,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 304.932,
+      "min_ns": 304.199,
+      "max_ns": 323.267
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_inline",
+      "median_ns": 13.968,
+      "min_ns": 13.947,
+      "max_ns": 14.218
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "rust_noinline",
+      "median_ns": 15.665,
+      "min_ns": 15.604,
+      "max_ns": 15.787
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "empty",
+      "implementation": "cpp_ffi",
+      "median_ns": 17.282,
+      "min_ns": 17.249,
+      "max_ns": 19.104
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_inline",
+      "median_ns": 15158.984,
+      "min_ns": 15146.484,
+      "max_ns": 15423.047
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "rust_noinline",
+      "median_ns": 15165.234,
+      "min_ns": 15150,
+      "max_ns": 15870.312
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "occupied",
+      "implementation": "cpp_ffi",
+      "median_ns": 15057.812,
+      "min_ns": 15041.406,
+      "max_ns": 15693.359
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_inline",
+      "median_ns": 69930.859,
+      "min_ns": 69763.672,
+      "max_ns": 70280.078
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "rust_noinline",
+      "median_ns": 69837.891,
+      "min_ns": 69791.016,
+      "max_ns": 73042.969
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "fragmented",
+      "implementation": "cpp_ffi",
+      "median_ns": 79138.281,
+      "min_ns": 78957.031,
+      "max_ns": 79966.797
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_inline",
+      "median_ns": 9135.938,
+      "min_ns": 9125.391,
+      "max_ns": 9584.766
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "rust_noinline",
+      "median_ns": 9135.547,
+      "min_ns": 9128.906,
+      "max_ns": 9362.5
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "nearly_full",
+      "implementation": "cpp_ffi",
+      "median_ns": 9073.828,
+      "min_ns": 9065.234,
+      "max_ns": 9089.453
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_inline",
+      "median_ns": 12361.719,
+      "min_ns": 12351.562,
+      "max_ns": 12601.562
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "rust_noinline",
+      "median_ns": 12368.359,
+      "min_ns": 12354.297,
+      "max_ns": 12663.672
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "cursor_split",
+      "implementation": "cpp_ffi",
+      "median_ns": 14044.531,
+      "min_ns": 14033.984,
+      "max_ns": 14203.125
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_inline",
+      "median_ns": 10816.797,
+      "min_ns": 10814.844,
+      "max_ns": 10834.375
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "rust_noinline",
+      "median_ns": 10836.719,
+      "min_ns": 10816.406,
+      "max_ns": 11208.594
+    },
+    {
+      "run": 3,
+      "group": "find",
+      "scenario": "mixed",
+      "implementation": "cpp_ffi",
+      "median_ns": 12294.922,
+      "min_ns": 12285.938,
+      "max_ns": 12736.719
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_inline",
+      "median_ns": 9.155,
+      "min_ns": 9.155,
+      "max_ns": 9.155
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "rust_buffered",
+      "median_ns": 11.06,
+      "min_ns": 11.035,
+      "max_ns": 11.133
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "1",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 15.381,
+      "min_ns": 15.356,
+      "max_ns": 15.381
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_inline",
+      "median_ns": 21.143,
+      "min_ns": 21.069,
+      "max_ns": 21.777
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "rust_buffered",
+      "median_ns": 27.075,
+      "min_ns": 27.026,
+      "max_ns": 28.174
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "16",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 28.735,
+      "min_ns": 28.687,
+      "max_ns": 28.882
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_inline",
+      "median_ns": 61.377,
+      "min_ns": 61.377,
+      "max_ns": 61.987
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "rust_buffered",
+      "median_ns": 74.072,
+      "min_ns": 71.484,
+      "max_ns": 107.373
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "64",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 81.128,
+      "min_ns": 80.933,
+      "max_ns": 82.764
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_inline",
+      "median_ns": 232.837,
+      "min_ns": 231.226,
+      "max_ns": 240.332
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "rust_buffered",
+      "median_ns": 277.002,
+      "min_ns": 276.587,
+      "max_ns": 319.409
+    },
+    {
+      "run": 3,
+      "group": "cycle",
+      "scenario": "256",
+      "implementation": "cpp_ffi_indices",
+      "median_ns": 303.833,
+      "min_ns": 302.441,
+      "max_ns": 314.429
+    }
+  ],
+  "evidence": {
+    "source": "GitHub Actions job log",
+    "job_id": 151421462498,
+    "run_id": 49220712376,
+    "url": "https://github.com/NeNoModz/Orbit/actions/runs/49220712376",
+    "code_commit": "90a2052dbfa689f4e81658515cbaa2c7a6a16e4e",
+    "artifact_url": "https://github.com/NeNoModz/Orbit/actions/runs/49220712376/artifacts/16719614835",
+    "artifact_sha256": "sha256:aeb5d9a76861c7cd4e7b19f2d3b6cdac9fdb1a81f814d5aabf7d3deee8fff01c"
+  },
+  "limitations": [
+    "Synthetic CPU fixtures; no D3D12, GPU, mutex contention, resource retirement, game FPS, frame pacing or image-quality measurements.",
+    "Compiler and ABI comparison for a partial port, not a universal language ranking.",
+    "C++ releases into a preallocated index buffer; Rust iterator and buffered controls expose the interface cost.",
+    "Generic CPU targets and separate compilation without cross-language LTO; this standalone probe does not reproduce the full renderer build.",
+    "Shared hosted runners and three-process summaries; close differences are not evidence of a useful integration win."
+  ]
+}

@@ -3,7 +3,7 @@
 //! The title's mip streaming kept the address of a range of its memory in a
 //! texture's memory field (+0x18) and in a job entry, read the levels' bytes
 //! into that range and made its views at the address. Its functions that did
-//! so are replaced whole (`apps/jaxe` `mips.rs`) and ask this module for a
+//! so are replaced whole (`apps/aurora` `mips.rs`) and ask this module for a
 //! handle where they asked the pager for a range: the levels' bytes pass
 //! through a buffer of this module's for the time of their read, are detiled
 //! into upload memory and copied into a host texture, and the title's views
@@ -2294,7 +2294,7 @@ pub fn level_image(handle: u64, level: u32) -> Option<CpuImage> {
 
 /// The first `len` bytes of loaded handle `handle`'s memory as the title
 /// placed them (fewer where the texture is smaller), for title code that
-/// reads a texture's memory itself, with no layout object (`apps/jaxe`
+/// reads a texture's memory itself, with no layout object (`apps/aurora`
 /// `mips.rs` `rows_from_memory`): the plain images ([`level_image`]) of the
 /// levels that begin there, each put back by the layout the bytes came in
 /// (`jaxe_formats::texture::Layout::tile`). What the layout leaves

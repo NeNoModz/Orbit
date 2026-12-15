@@ -1,3 +1,10 @@
+function Get-AuroraRuntime([string]$InstallRoot) {
+    # Preserve the legacy guard. Never offer to stop another vendor's Aurora.
+    $engine=Join-Path $InstallRoot 'bin\Aurora.exe'
+    Get-Process -Name jaxe,Aurora -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProcessName -eq 'jaxe' -or $_.Path -eq $engine }
+}
+
 function Resolve-OrbitGame([string]$Path) {
     $Path=$Path.Trim().Trim('"')
     if(!$Path -or $Path -match '[\r\n]'){throw 'Select the game folder or game_scarlett_master.exe.'}

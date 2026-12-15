@@ -7,6 +7,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::object::{self, E_INVALIDARG, HRESULT, Iid, Object, QUEUE, S_OK, Table, This, guid};
 use crate::resource::PAGEABLE_IIDS;
 
+#[cfg(feature = "orbit-live")]
+mod orbit_live_fifo;
+#[cfg(feature = "orbit-live")]
+use orbit_live_fifo::Line;
+#[cfg(not(feature = "orbit-live"))]
+type Line<T> = Vec<T>;
+
 const QUEUE_IIDS: [Iid; 4] = [
     guid(
         0x0ec870a6,
@@ -36,7 +43,7 @@ struct Queue {
     desc: QueueDesc,
     /// What the queue was given after a wait for a fence that had not been
     /// reached, in order; it runs when the fence gets there.
-    held: std::sync::Mutex<Vec<Held>>,
+    held: std::sync::Mutex<Line<Held>>,
 }
 const _: () = assert!(std::mem::offset_of!(Queue, kind) == 0x10);
 
@@ -358,7 +365,13 @@ pub(crate) fn release_held(all: bool, by: Releaser) {
                     },
                     Some(_) => None,
                 };
-                match held.remove(0) {
+                // The front was inspected under this same lock. No waiting
+                // record is moved out before its predicate has been checked.
+                #[cfg(feature = "orbit-live")]
+                let next = held.take_front();
+                #[cfg(not(feature = "orbit-live"))]
+                let next = held.remove(0);
+                match next {
                     Held::Wait(..) => {}
                     Held::Value(wait) => {
                         // The part behind the wait goes behind the write
@@ -403,8 +416,8 @@ pub(crate) fn release_held(all: bool, by: Releaser) {
                         {
                             let waits = held.iter().take_while(|h| matches!(h, Held::Value(_))).count();
                             if waits > 0
-                                && matches!(held.get(waits), Some(Held::Run(..)))
-                                && held[..waits].iter().all(|h| matches!(h, Held::Value(w) if w.met()))
+                                && matches!(held.iter().nth(waits), Some(Held::Run(..)))
+                                && held.iter().take(waits).all(|h| matches!(h, Held::Value(w) if w.met()))
                             {
                                 crate::copystat::add(crate::copystat::C::PartsTogether, 1);
                             }
@@ -554,7 +567,10 @@ pub(crate) extern "system" fn create(
         },
         kind: desc.kind,
         desc,
+        #[cfg(not(feature = "orbit-live"))]
         held: Default::default(),
+        #[cfg(feature = "orbit-live")]
+        held: std::sync::Mutex::new(Line::new(crate::orbit_live::enabled())),
     });
     object::hand_out(QUEUE, queue, iid, &QUEUE_IIDS, out)
 }

@@ -823,6 +823,10 @@ impl Shader {
                 }
             }
         }
+        // Try after value numbering: no later IR pass should hoist this back.
+        if super::bitcode::orbit_gather3_liverange::enabled(super::by_hash::current_hash()) {
+            self.m.orbit_gather3_sink_integer_ops();
+        }
         let mut resources = None;
         let mut bindings = Vec::new();
         let i32c = |s: &mut Self, v: u32| {
@@ -1144,6 +1148,15 @@ impl Shader {
         // dxil-spirv's structurizer (vkd3d-proton v3.1-83 and later) takes
         // the module as the lowering made it, once every loop has one latch.
         self.m.single_latches();
+        if self.threads.is_some()
+            && super::bitcode::orbit_gather3::enabled(super::by_hash::current_hash())
+        {
+            let moved = self.m.orbit_sink_fixed_handles();
+            #[cfg(feature = "diagnostics")]
+            eprintln!("Orbit Gather_Classified_3: moved {moved} fixed handle pairs");
+            #[cfg(not(feature = "diagnostics"))]
+            let _ = moved;
+        }
         let bitcode = self.m.write();
         let mut dxil = Vec::with_capacity(24 + bitcode.len());
         dxil.extend((kind << 16 | 0x66).to_le_bytes());

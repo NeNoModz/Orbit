@@ -4,9 +4,12 @@ set "ORBIT_DIR=%~dp0"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "CHECK="
 if /i "%~1"=="--check" set "CHECK=-Test"
+if /i "%~1"=="--native" set "CHECK=-NativePlay"
+if /i "%~1"=="--native" set "AURORA_NATIVE_SHA=@NATIVE@"
 "%PS%" -NoProfile -Command ^
  "$ErrorActionPreference='Stop';" ^
- "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'};" ^
+ "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'; 'Components.ps1'='@COMPONENTS@'};" ^
+ "if($env:CHECK -eq '-NativePlay' -and (Test-Path -LiteralPath (Join-Path $env:ORBIT_DIR 'Aurora-Launcher.exe') -PathType Leaf) -and (Get-FileHash -LiteralPath (Join-Path $env:ORBIT_DIR 'Aurora-Launcher.exe')).Hash -eq $env:AURORA_NATIVE_SHA){$pins['Aurora-Launcher.exe']=$env:AURORA_NATIVE_SHA};" ^
  "if((Get-ExecutionPolicy) -eq 'AllSigned' -or (Get-ExecutionPolicy -Scope MachinePolicy) -eq 'Restricted' -or (Get-ExecutionPolicy -Scope UserPolicy) -eq 'Restricted'){Get-ExecutionPolicy -List | Out-Host; throw 'This policy does not allow unsigned launchers. Contact your administrator.'};" ^
  "$marked=@(foreach($name in $pins.Keys){" ^
  "$file=Get-Item -LiteralPath (Join-Path $env:ORBIT_DIR $name);" ^
@@ -21,5 +24,6 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 exit /b 0
 :failed
+if /i "%~1"=="--native" "%PS%" -NoProfile -Command "$m='Native launcher verification or window startup failed. Extract the complete archive again.'; try{$d=Join-Path $env:ORBIT_DIR 'logs'; [void][IO.Directory]::CreateDirectory($d); Add-Content -LiteralPath (Join-Path $d 'native-play.log') -Value $m}catch{}; Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($m,'Aurora native Play')"
 if not defined CHECK pause
 exit /b 1

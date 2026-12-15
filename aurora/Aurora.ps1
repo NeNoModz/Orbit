@@ -1,5 +1,6 @@
-param([switch]$Test,[switch]$Smoke)
+param([switch]$Test,[switch]$Smoke,[switch]$NativePlay)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'Components.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
 function Update-Ini($lines,$values){
     $result = foreach($line in $lines){
@@ -114,6 +115,7 @@ $xaml=@'
     <RadioButton Style="{StaticResource Nav}" x:Name="imageNav" Content="Graphics" Tag="&#xE7F4;"/>
     <RadioButton Style="{StaticResource Nav}" x:Name="labNav" Content="Experiments" Tag="&#xE9D9;"/>
     <RadioButton Style="{StaticResource Nav}" x:Name="toolsNav" Content="Tools" Tag="&#xE90F;"/>
+    <RadioButton Style="{StaticResource Nav}" x:Name="componentsNav" Content="Components" Tag="&#xE896;"/>
    </StackPanel>
    <StackPanel VerticalAlignment="Bottom" Margin="26,0,18,24">
     <TextBlock Style="{StaticResource Caption}" Text="YOUR SYSTEM" Margin="0,0,0,13"/>
@@ -145,6 +147,7 @@ $xaml=@'
      <StackPanel x:Name="picture" Visibility="Collapsed"/>
      <StackPanel x:Name="lab" Visibility="Collapsed"/>
      <StackPanel x:Name="tools" Visibility="Collapsed"/>
+     <StackPanel x:Name="components" Visibility="Collapsed"/>
     </Grid>
    </ScrollViewer>
   </Grid>
@@ -186,6 +189,8 @@ foreach($name in 'surface','adapter','monitor','sky','minus','exitButton','dragA
     Set-Variable -Name $name -Value $f.FindName($name)
 }
 $quick=$f.FindName('home')
+$components=$f.FindName('components')
+$componentsNav=$f.FindName('componentsNav')
 $bounds=[Windows.SystemParameters]::WorkArea
 $scale=[math]::Min(1.0,[math]::Min(($bounds.Width-12)/1060,($bounds.Height-12)/568))
 $f.Width=[math]::Round(1060*$scale)
@@ -265,7 +270,7 @@ function ActionRow($title,$description,$action){
 Heading $quick 'QUICK SETTINGS'
 $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
 $mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality','4K Performance')
-$up=Choice $quick 'Upscaler' 'XeSS downloads Intel components on first use.' @('FSR','XeSS')
+$up=Choice $quick 'Upscaler' 'XeSS requires Intel components. Review them in Components.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
 Heading $picture 'IMAGE QUALITY'
@@ -276,6 +281,7 @@ $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewi
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
 $reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
 Heading $lab 'EXPERIMENTAL SETTINGS'
+$orbitRenderer=SwitchRow 'Orbit renderer (experimental)' 'Try the Orbit compatibility path. Off uses the standard renderer. Restart the game to apply.'
 $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges for shimmer.'
 $pairedScene=SwitchRow 'XeSS paired output' 'Draw both SDR scene textures together. Requires XeSS 2x. Restart to apply.'
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
@@ -291,9 +297,50 @@ $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for V
 Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
-$pages=@($quick,$picture,$lab,$tools)
-$tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
+$gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
+$xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
+$flags=[ordered]@{orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
+function Update-Components {
+    $components.Children.Clear()
+    Heading $components 'RUNTIMES AND OPTIONAL ADD-ONS'
+    foreach($item in Get-AuroraCatalog){
+        $state=Get-AuroraStatus $item $PSScriptRoot
+        $actions=[Windows.Controls.StackPanel]::new()
+        $button=[Windows.Controls.Button]::new()
+        $button.Content=if($state -like 'Present*'){'Update / repair'}elseif($item.Manual){'Get archive'}else{'Get'}
+        $button.MinWidth=140
+        $button.Height=35
+        $button.Tag=$item.Id
+        $button.Add_Click({
+            if(Get-AuroraRuntime $PSScriptRoot){[void][Windows.MessageBox]::Show('Close the game before installing components.');return}
+            try{
+                $f.Cursor=[Windows.Input.Cursors]::Wait
+                [void](Install-AuroraComponent $this.Tag $PSScriptRoot -Repair)
+            }catch{[void][Windows.MessageBox]::Show($_.Exception.Message)}
+            finally{$f.Cursor=$null; Update-Components}
+        })
+        [void]$actions.Children.Add($button)
+        $links=[Windows.Controls.StackPanel]::new()
+        $links.Orientation='Horizontal'
+        $links.HorizontalAlignment='Center'
+        foreach($kind in 'Source','Terms'){
+            $link=[Windows.Controls.Button]::new()
+            $link.Content=if($kind -eq 'Terms'){'License'}else{'Source'}
+            $link.Background='Transparent'
+            $link.Foreground=$f.Resources['Mint']
+            $link.Padding='6,5'
+            $link.Tag=$item.$kind
+            $link.ToolTip=$item.$kind
+            $link.Add_Click({Start-Process -FilePath $this.Tag})
+            [void]$links.Children.Add($link)
+        }
+        [void]$actions.Children.Add($links)
+        $message=@($item.Need,"$state  /  Offered: $($item.Version)",$item.Source,('Offline: '+($item.Files -join ', ')),$item.Manual) -ne ''
+        [void](Row $components $item.Title ($message -join [Environment]::NewLine) $actions)
+    }
+}
+$pages=@($quick,$picture,$lab,$tools,$components)
+$tabs=@($homeNav,$imageNav,$labNav,$toolsNav,$componentsNav)
 function Update-Picture {
     $clarity.IsEnabled=$up.SelectedItem -eq 'FSR'
     $xeClarity.IsEnabled=$up.SelectedItem -eq 'XeSS'
@@ -302,16 +349,17 @@ function Update-Picture {
     $streamLimit.IsEnabled=$consoleBox.SelectedItem -eq 'Series X'
     $i=[array]::IndexOf($tabs,($tabs | Where-Object IsChecked | Select-Object -First 1))
     if($i -lt 0){return}
-    $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES')[$i]
-    $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools')[$i]
+    $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES','INSTALLATION')[$i]
+    $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools','Components')[$i]
     $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.','About 1080p to 4K. Reduces GPU load but may soften fine detail.')[$mode.SelectedIndex]
     $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
     $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160','~1080p   @arrow@   3840 x 2160')[$mode.SelectedIndex]
     $render=$render.Replace('@arrow@',[string][char]0x2192)
-    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.')[$i]
+    $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.','Check the terms first. Offline paths are relative to Aurora.cmd.')[$i]
 }
 foreach($tab in $tabs){
     $tab.Add_Checked({
+        if($componentsNav.IsChecked){Update-Components}
         for($j=0;$j -lt $tabs.Length;$j++){
             $pages[$j].Visibility=if($tabs[$j].IsChecked){'Visible'}else{'Collapsed'}
         }
@@ -419,6 +467,7 @@ function Save-Profile {
     }else{[IO.File]::Move($tmp,$ini)}
 }
 function Set-Experiments($benchmark){
+    $env:ORBIT_RENDERER=if($orbitRenderer.IsChecked -and !$benchmark){'orbit'}else{'jaxe'}
     $env:AURORA_XESS_CLARITY=if($up.SelectedItem -eq 'XeSS' -and !$benchmark){@('off','subtle','natural','crisp','natural')[$xeClarity.SelectedIndex]}else{'off'}
     $env:AURORA_XESS_DIRECTIONAL=if($up.SelectedItem -eq 'XeSS' -and $xeClarity.SelectedItem -eq 'Edge detail' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_XEFG_PAIRED_SCENE=if($pairedScene.IsChecked -and $fg.SelectedItem -eq 'XeSS 2x' -and !$benchmark){'1'}else{'0'}
@@ -431,16 +480,19 @@ function Set-Experiments($benchmark){
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_XCL_COMPILE=if($xclCompile.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_GATHER3_SINK_HANDLES=if($gatherExp.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_GATHER3_SINK_INTEGER=if($gatherExp.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_XESS_CLARITY_SHARED=if($xessShared.IsChecked -and !$benchmark){'1'}else{'0'}
     $env:AURORA_DXIL_COMPACT=if($dxilCompact.IsChecked -and !$benchmark){'1'}else{'0'}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_FSR_CADENCE=if($cadence.IsChecked -and $fg.SelectedItem -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
-function Run-Jaxe {
+function Run-Aurora {
     try{
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
-        if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
+        if(Get-AuroraRuntime $PSScriptRoot){throw 'Close the running game first.'}
         if(!(Test-Path -LiteralPath $scriptPath)){throw 'Extract the full archive first.'}
         if(!$folder.Text){
             $pick.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -449,17 +501,46 @@ function Run-Jaxe {
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         Set-Experiments $false
-        Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
+        if($NativePlay){
+            $dir=Join-Path $PSScriptRoot 'logs'
+            [void][IO.Directory]::CreateDirectory($dir)
+            $script:nativeLog=Join-Path $dir 'native-play.log'
+            [IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' Starting PowerShell preparation.'+[Environment]::NewLine))
+            $prep=[Diagnostics.ProcessStartInfo]::new()
+            $prep.FileName="$PSHOME\powershell.exe"
+            $prep.WorkingDirectory=$PSScriptRoot
+            $prep.Arguments=$arguments+' -AuroraPrepare'
+            $prep.UseShellExecute=$false
+            $script:nativePrep=[Diagnostics.Process]::Start($prep)
+        }else{
+            Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
+        }
         $f.Close()
-    }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
+    }catch{
+        if($NativePlay -and $script:nativeLog){
+            try{[IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' Window could not start preparation.'+[Environment]::NewLine))}catch{}
+        }
+        [void][Windows.Forms.MessageBox]::Show($_.Exception.Message)
+    }
 }
-$play.Add_Click({Run-Jaxe})
+$play.Add_Click({Run-Aurora})
 if($Smoke){
     Set-Experiments $false
     if($env:AURORA_XCL_COMPILE -ne '0'){throw 'XCL compile lanes must default off'}
     $timingNames='AURORA_PACING','AURORA_FSR_CADENCE','AURORA_XEFG_PAIRED_SCENE','AURORA_XESS_CLARITY'
     $timingBefore=@{}
     foreach($name in $timingNames){$timingBefore[$name]=[Environment]::GetEnvironmentVariable($name)}
+    if($orbitRenderer.IsChecked -or $env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer must default off'}
+    $orbitRenderer.IsChecked=$true
+    Set-Experiments $false
+    if($env:ORBIT_RENDERER -cne 'orbit'){throw 'Orbit renderer switch failed'}
+    foreach($name in $timingNames){if([Environment]::GetEnvironmentVariable($name) -ne $timingBefore[$name]){throw "Orbit renderer changed $name"}}
+    Set-Experiments $true
+    if($env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer leaked into benchmark route'}
+    $orbitRenderer.IsChecked=$false
+    Set-Experiments $false
+    if($env:ORBIT_RENDERER -cne 'jaxe'){throw 'Orbit renderer remained active after disabling'}
+    Write-Output 'Verified Orbit renderer opt-in, legacy default and benchmark exclusion'
     $xclCompile.IsChecked=$true
     Set-Experiments $false
     if($env:AURORA_XCL_COMPILE -ne '1'){throw 'XCL compile lanes switch failed'}
@@ -598,13 +679,16 @@ if($Smoke){
     Save-Profile
     $mode.SelectedIndex=2
     $detail.IsChecked=$true
+    $orbitRenderer.IsChecked=$true
     Save-Preferences
     $xeClarity.SelectedIndex=0
     $outputMode.SelectedIndex=0
     $mode.SelectedIndex=0
     $detail.IsChecked=$false
     $pairedScene.IsChecked=$false
+    $orbitRenderer.IsChecked=$false
     Restore-Preferences
+    if(!$orbitRenderer.IsChecked){throw 'Orbit renderer preference lost'}
     if(!$pairedScene.IsChecked){throw 'Paired output preference lost'}
     if($xeClarity.SelectedItem -ne 'Natural'){throw 'XeSS clarity preference lost'}
     if($outputMode.SelectedIndex -ne 1){throw 'Output preference lost'}
@@ -621,6 +705,7 @@ if($Smoke){
     if($xeClarity.SelectedIndex -ne 0){throw 'XeSS clarity reset failed'}
     if($outputMode.SelectedIndex -ne 0){throw 'Output reset failed'}
     if($pairedScene.IsChecked){throw 'Paired output reset failed'}
+    if($orbitRenderer.IsChecked){throw 'Orbit renderer reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
     $mode.SelectedIndex=3
     if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}
@@ -655,3 +740,11 @@ if($Smoke){
     return
 }
 [void]$f.ShowDialog()
+if($NativePlay -and $script:nativePrep){
+    $script:nativePrep.WaitForExit()
+    if($script:nativePrep.ExitCode -ne 0){
+        $message='Native Play preparation failed. Check for a running game before retrying with Aurora.cmd. See logs\native-play.log.'
+        try{[IO.File]::AppendAllText($script:nativeLog,([DateTime]::UtcNow.ToString('o')+' '+$message+[Environment]::NewLine))}catch{}
+        [void][Windows.Forms.MessageBox]::Show($message,'Aurora native Play','OK','Error')
+    }
+}

@@ -100,6 +100,13 @@ groupshared uint lds[640];
 uint lds_ld(uint a) { uint i = a >> 2u; return i < 640u ? lds[i] : 0u; }
 void lds_st(uint a, uint v) { uint i = a >> 2u; if (i < 640u) lds[i] = v; }
 
+#if defined(ORBIT_SORT_SKIP_EMPTY) && ORBIT_SORT_SKIP_EMPTY == 1
+groupshared uint any_possible_work;
+// At g <= 31, t + 1 <= 8192. With n <= 524287 * 256, both chunk * t
+// and chunk * (t + 1) fit in uint, and for g > 0, chunk * t >= n.
+static const uint MAX_PROVEN_EMPTY_COUNT = 524287u * 256u;
+#endif
+
 [numthreads(256, 1, 1)]
 void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
 {
@@ -108,6 +115,10 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     uint t4 = t << 2u;                          // v5, 0x40
 
     lds_st(t4, 0u);                             // 0x54
+#if defined(ORBIT_SORT_SKIP_EMPTY) && ORBIT_SORT_SKIP_EMPTY == 1
+    bool may_skip = g > 0u && g < 32u;
+    if (index == 0u) any_possible_work = 0u;
+#endif
 
     // 0x60: the count, the dword at byte g * 32 of table 1 +0x0's buffer.
     uint ce = table_entry(ud[1].y, 0u);
@@ -119,6 +130,15 @@ void main(uint3 group : SV_GroupID, uint index : SV_GroupIndex)
     uint list_a = min(table_entry(ud[1].y, 0x20u), NULL_SLOT);   // 0x44
     uint list_b = min(table_entry(ud[1].y, 0x40u), NULL_SLOT);   // 0x4c
     GroupMemoryBarrierWithGroupSync();          // 0x6c
+
+#if defined(ORBIT_SORT_SKIP_EMPTY) && ORBIT_SORT_SKIP_EMPTY == 1
+    // Don't assume a UAV load is uniform: vote on each lane's actual count.
+    // All lanes reach the barrier. After it, the vote is shared and no
+    // lane writes it again, so the return decision is group-uniform.
+    if (may_skip && n > MAX_PROVEN_EMPTY_COUNT) InterlockedOr(any_possible_work, 1u);
+    GroupMemoryBarrierWithGroupSync();
+    if (may_skip && any_possible_work == 0u) return;
+#endif
 
     // 0x74-0x90: the list's first element, c0 * g * c1.
     uint ke = table_entry(ud[1].x, 0xca0u);
