@@ -7,7 +7,7 @@ $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
 New-Item -ItemType Directory -Force target | Out-Null
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination target/play-launcher-check.ps1
 & .\aurora\Aurora.ps1 -Test
-cargo check --locked -p jaxe
+cargo check --locked -p aurora
 if($LASTEXITCODE){throw 'CLI and offline audit checks failed'}
 try {
     foreach($encoding in '0','1') {
@@ -28,11 +28,11 @@ cargo test --locked -p jaxe-gpu --lib aurora
 if($LASTEXITCODE){throw 'GPU unit tests failed'}
 cargo test --locked -p jaxe-gpu --lib pager::tests
 if($LASTEXITCODE){throw 'Streaming pool tests failed'}
-cargo build --locked -p jaxe --release --features orbit-live
+cargo build --locked -p aurora --release --features orbit-live
 if($LASTEXITCODE){throw 'Build failed'}
 $env:AURORA_TEST_SHADERS=(Resolve-Path 'target/shader-replace').Path
 try {
     cargo test --locked -p jaxe-gpu --lib aurora_packaged_output
     if($LASTEXITCODE){throw 'Compiled output shaders failed verification'}
 } finally { Remove-Item Env:AURORA_TEST_SHADERS }
-& ./Package-Aurora.ps1 -Engine target/release/jaxe.exe -Shaders target/shader-replace
+& ./Package-Aurora.ps1 -Engine target/release/aurora.exe -Shaders target/shader-replace

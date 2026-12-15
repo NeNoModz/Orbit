@@ -17,7 +17,7 @@ notices.
 ## Experimental live compatibility policy
 
 Stock builds do not include this bridge. A Windows developer build can opt in
-with `cargo build --locked -p jaxe --features orbit-live` and the exact
+with `cargo build --locked -p aurora --features orbit-live` and the exact
 process environment value `ORBIT_RENDERER=orbit` before starting that binary
 directly or through its launcher. Unset the variable and restart to roll back.
 Unknown values and missing selections use jaxe. The environment is read once;

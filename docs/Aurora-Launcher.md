@@ -58,7 +58,7 @@ hardware behavior and a signed launch handoff remain separate gates.
 
 | Boundary | Decision |
 | --- | --- |
-| Build and package | Stage 4a keeps the Cargo package and source directory intact until CI. Package-Aurora.ps1 installs the release binary as bin/Aurora.exe only. CLI, build-info product, localized advisor commands, log bundle name and game window captions use Aurora. |
+| Build and package | After the packaged executable passed Windows CI, stage 4b moved the front end to apps/aurora (Cargo package aurora). The workspace already includes apps/*. Package-Aurora.ps1 installs the release binary as bin/Aurora.exe only. CLI, build-info product, localized advisor commands, log bundle name and game window captions use Aurora. |
 | Process and script | Aurora.cmd still pins the three generated or copied scripts via Build-Launcher.ps1. The headless jaxe.ps1 compatibility script starts Aurora.exe. WPF and the runtime recognize the legacy process and this installation's Aurora process. Test-Package checks the fresh manifest, exact executable, launch tokens, process, renderer and cache path. |
 | Retained identifiers | jaxe.ini and its backup, aurora-settings.json, JAXE_* environment, ORBIT_RENDERER=jaxe default selector, data/TITLE, logs, shader-cache, legacy local-app-data fallback, existing OptiScaler.jaxe marker and driver profile identifier stay in use. No migration or duplication of user data. |
 | External integrations | Driver profiles, shortcuts, mods and capture tools keyed to a filename may need Aurora.exe selected explicitly. The optional nv-profile command recognizes both names. Never modify a driver's settings automatically. Validate manually before promotion. |

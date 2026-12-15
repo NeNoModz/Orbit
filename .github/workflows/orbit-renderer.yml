@@ -18,18 +18,18 @@ jobs:
       - name: Verify opt-in dependency boundary
         shell: pwsh
         run: |
-          $stock = @(cargo tree --locked -p jaxe)
+          $stock = @(cargo tree --locked -p aurora)
           if ($LASTEXITCODE -ne 0 -or ($stock -match 'orbit-renderer|orbit-d3d12')) { throw "Unexpected stock dependencies" }
-          $trial = @(cargo tree --locked -p jaxe --features orbit-live)
+          $trial = @(cargo tree --locked -p aurora --features orbit-live)
           if ($LASTEXITCODE -ne 0 -or !($trial -match 'orbit-renderer') -or ($trial -match 'orbit-d3d12')) { throw "Bad trial dependencies" }
       - name: Build stock and compatibility executables without launching a title
         shell: cmd
         run: |
           call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
           if errorlevel 1 exit /b 1
-          cargo build --locked -p jaxe
+          cargo build --locked -p aurora
           if errorlevel 1 exit /b 1
-          cargo build --locked -p jaxe --features orbit-live
+          cargo build --locked -p aurora --features orbit-live
           if errorlevel 1 exit /b 1
           cargo test --locked -p jaxe-gpu --features orbit-live --lib orbit_live -- --test-threads=1
   smoke:

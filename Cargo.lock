@@ -74,6 +74,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
 
 [[package]]
+name = "aurora"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "clap",
+ "jaxe-coop",
+ "jaxe-coop-shell",
+ "jaxe-core",
+ "jaxe-game",
+ "jaxe-hle",
+ "jaxe-loader",
+ "jaxe-pe",
+ "jaxe-shader",
+ "jaxe-tracy",
+ "memchr",
+ "tracing",
+ "walkdir",
+ "windows-sys",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -204,28 +226,6 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
-
-[[package]]
-name = "jaxe"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "clap",
- "jaxe-coop",
- "jaxe-coop-shell",
- "jaxe-core",
- "jaxe-game",
- "jaxe-hle",
- "jaxe-loader",
- "jaxe-pe",
- "jaxe-shader",
- "jaxe-tracy",
- "memchr",
- "tracing",
- "walkdir",
- "windows-sys",
-]
 
 [[package]]
 name = "jaxe-abi"

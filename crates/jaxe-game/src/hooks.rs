@@ -17,7 +17,7 @@ pub struct Function {
 }
 
 /// Streamed buffers on the card as pieces of the layer's buffers
-/// (`jaxe_gpu` `pieces`, `apps/jaxe` `pieces.rs`): the title functions
+/// (`jaxe_gpu` `pieces`, `apps/aurora` `pieces.rs`): the title functions
 /// that give a buffer object its GPU address or read one, replaced whole
 /// (each with its first instructions, compared before the replacement's
 /// jump is written over them), the loads of +0x18 as a GPU address
@@ -389,7 +389,7 @@ pub struct UpscalerMode {
 
 /// The textures the card writes and the title's CPU reads by address
 /// (`jaxe_gpu` `copyback::buffers`): the title functions
-/// `apps/jaxe` `copyback.rs` replaces whole (each with its first
+/// `apps/aurora` `copyback.rs` replaces whole (each with its first
 /// instructions, compared before the replacement's jump is written), the
 /// query step's call it retargets, the title functions and globals the
 /// replacements use, and the points where the diagnostics check judges the
@@ -1127,7 +1127,7 @@ pub struct RecordPool {
 
 /// TEMPORARY (phone audio): the title's speech functions, detoured in a
 /// diagnostics build to log each line played and each change of a speech
-/// sound's prepare result (`apps/jaxe` `hooks.rs` `speech`).
+/// sound's prepare result (`apps/aurora` `hooks.rs` `speech`).
 #[derive(Debug, Clone, Copy)]
 pub struct Speech {
     /// `aud_speech_line_play_q(line, params) -> byte`: `line+48` points at
@@ -1214,7 +1214,7 @@ pub struct Hooks {
     /// A leaf, and the one place every streamed texture's band is chosen:
     /// its five callers are the entity, sized, type-2 and drawable request
     /// paths, which cap the result by the view afterwards.
-    /// Replaced whole (`apps/jaxe` `hooks.rs`
+    /// Replaced whole (`apps/aurora` `hooks.rs`
     /// `stream_band`).
     pub stream_band: Option<Function>,
     pub settings: Option<SettingsManager>,
@@ -1223,7 +1223,7 @@ pub struct Hooks {
     pub video_planes: Option<VideoPlanes>,
     pub heap_events: Option<HeapEvents>,
     pub rain_height_range: Option<RainHeightRange>,
-    /// The weather and season cycle fixes (`apps/jaxe` `weather.rs`).
+    /// The weather and season cycle fixes (`apps/aurora` `weather.rs`).
     pub weather: Option<Weather>,
     pub speech: Option<Speech>,
     pub first_person: Option<FirstPerson>,
@@ -2089,7 +2089,7 @@ pub fn hooks(blake3_hex: &str) -> Option<&'static Hooks> {
     HOOKS.iter().find(|h| h.blake3.eq_ignore_ascii_case(blake3_hex))
 }
 
-/// Dynamic weather progression and seasonal schedule fixes (`apps/jaxe` `weather.rs`).
+/// Dynamic weather progression and seasonal schedule fixes (`apps/aurora` `weather.rs`).
 #[derive(Debug, Clone, Copy)]
 pub struct Weather {
     pub overtime_persist_patch: Load,

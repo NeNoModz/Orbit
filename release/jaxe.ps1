@@ -573,7 +573,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if ($s.FirstPerson -eq 'On') { $e.JAXE_FIRST_PERSON = 'on' }
     # The Ultimate edition's upgrade and its add-on pack: owned unless the toggle is Off (saves made with their items need them).
     if ($s.Ultimate -eq 'Off') { $e.JAXE_OWNED_ADDONS = '0' }
-    # Mods: every .dll / .asi in mods\ is loaded at the game's start (apps/jaxe mods.rs); Off loads none.
+    # Mods: every .dll / .asi in mods\ is loaded at the game's start (apps/aurora mods.rs); Off loads none.
     if ($s.Mods -eq 'Off') { $e.JAXE_NO_MODS = '1' }
     # Dark skins (Red, Santos, Gold) give the game's F9/F10 overlays the dark 'red' look instead of the bright purple
     # one; every skin also passes its accent and background colours (#RRGGBB).

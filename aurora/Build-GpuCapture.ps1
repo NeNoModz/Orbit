@@ -3,12 +3,12 @@ $ErrorActionPreference='Stop'
 $repoRoot=Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $repoRoot
 if($Build){
-    cargo build --locked -p jaxe --release --features bench
+    cargo build --locked -p aurora --release --features bench
     if($LASTEXITCODE){throw 'GPU timing executable build failed'}
 }
 $out=Join-Path (Get-Location) 'target/GPU-Capture'
 New-Item -ItemType Directory -Path "$out/bin" -Force | Out-Null
-Copy-Item target/release/jaxe.exe "$out/bin/jaxe-gpu-capture.exe"
+Copy-Item target/release/aurora.exe "$out/bin/jaxe-gpu-capture.exe"
 Copy-Item aurora/GPU-Capture.cmd,aurora/GPU-Capture.ps1,aurora/RGP-Capture.cmd $out
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/gpu-capture-runtime.ps1"
 function Replace-One([string]$text,[string]$from,[string]$to){
