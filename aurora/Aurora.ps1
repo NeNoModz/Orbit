@@ -291,7 +291,9 @@ $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for V
 Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
-$flags=[ordered]@{detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
+$gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
+$xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
+$flags=[ordered]@{gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
 $pages=@($quick,$picture,$lab,$tools)
 $tabs=@($homeNav,$imageNav,$labNav,$toolsNav)
 function Update-Picture {
@@ -431,6 +433,9 @@ function Set-Experiments($benchmark){
     $env:AURORA_VRAM=if($vram.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_PRELOAD=if($preload.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_XCL_COMPILE=if($xclCompile.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_GATHER3_SINK_HANDLES=if($gatherExp.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_GATHER3_SINK_INTEGER=if($gatherExp.IsChecked -and !$benchmark){'1'}else{'0'}
+    $env:ORBIT_XESS_CLARITY_SHARED=if($xessShared.IsChecked -and !$benchmark){'1'}else{'0'}
     $env:AURORA_DXIL_COMPACT=if($dxilCompact.IsChecked -and !$benchmark){'1'}else{'0'}
     $env:AURORA_PACING=if($pacing.IsChecked -and !$benchmark){"1"}else{"0"}
     $env:AURORA_FSR_CADENCE=if($cadence.IsChecked -and $fg.SelectedItem -eq 'FSR 2x' -and !$benchmark){'1'}else{'0'}
