@@ -269,7 +269,10 @@ function ActionRow($title,$description,$action){
 }
 Heading $quick 'QUICK SETTINGS'
 $consoleBox=Choice $quick 'Console profile' 'Series X favors detail. Series S uses less video memory.' @('Series X','Series S')
-$mode=Choice $quick 'Output mode' 'Quality renders at 1440p and outputs 4K.' @('4K Quality','1440p AA','4K Balanced','4K Ultra Quality','4K Performance')
+$resolution=Choice $quick 'Resolution' 'Output resolution, matching F10. Restart to apply.' @('3840x2160','2560x1440','1920x1080','1664x936','1280x720')
+$renderPresets=@('Native','Ultra Quality','Quality','Balanced','Performance','Ultra Performance')
+$mode=Choice $quick 'Render resolution' 'Render scale, matching F10.' $renderPresets
+$mode.SelectedIndex=2
 $up=Choice $quick 'Upscaler' 'XeSS requires Intel components. Review them in Components.' @('FSR','XeSS')
 $fg=Choice $quick 'Frame generation' 'Off shows only frames rendered by the game.' @('Off','XeSS 2x','FSR 2x')
 $rate=Choice $quick 'Frame rate limit' 'Caps game FPS before frame generation.' @('30','60','Uncapped')
@@ -296,7 +299,7 @@ $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
 Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset graphics and experiments. Keep the game folder and saves.' 'Reset settings'
-$choices=[ordered]@{mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
+$choices=[ordered]@{resolution=$resolution;mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
 $xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
 $flags=[ordered]@{orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
@@ -351,10 +354,9 @@ function Update-Picture {
     if($i -lt 0){return}
     $kicker.Text=@('GAME PROFILE','VISUAL SETTINGS','ADVANCED','UTILITIES','INSTALLATION')[$i]
     $titleText.Text=@('Grand Theft Auto VI','Graphics','Experiments','Tools','Components')[$i]
-    $mode.Tag.Text=@('Render at 1440p and upscale to 4K.','Use anti-aliasing at native 1440p.','Lower the render resolution to reduce GPU load.','Render more detail at a higher GPU cost.','About 1080p to 4K. Reduces GPU load but may soften fine detail.')[$mode.SelectedIndex]
+    $mode.Tag.Text=@('Full output resolution; anti-aliasing only.','77% of output size per side.','Two thirds of output size per side.','58% of output size per side.','Half of output size per side.','One third of output size per side.')[$mode.SelectedIndex]
     $fg.Tag.Text=@('Show only frames rendered by the game.','Intel XeSS inserts one frame per rendered frame.','AMD FSR inserts one frame per rendered frame.')[$fg.SelectedIndex]
-    $render=@('2560 x 1440   @arrow@   3840 x 2160','2560 x 1440   /   Native AA','2224 x 1248   @arrow@   3840 x 2160','2960 x 1664   @arrow@   3840 x 2160','~1080p   @arrow@   3840 x 2160')[$mode.SelectedIndex]
-    $render=$render.Replace('@arrow@',[string][char]0x2192)
+    $render="$($resolution.SelectedItem) / $($mode.SelectedItem)"
     $hint.Text=@("$render    /    $($up.SelectedItem)",'Profile uses the console defaults.','Try one change at a time to isolate its effect.','F9 shows performance. F10 opens settings.','Check the terms first. Offline paths are relative to Aurora.cmd.')[$i]
 }
 foreach($tab in $tabs){
@@ -367,7 +369,7 @@ foreach($tab in $tabs){
         Update-Picture
     })
 }
-foreach($control in @($mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
+foreach($control in @($resolution,$mode,$up,$fg,$consoleBox)){$control.Add_SelectionChanged({Update-Picture})}
 $reset.Add_Click({
     foreach($control in $choices.Values){$control.SelectedIndex=0}
     foreach($control in $flags.Values){$control.IsChecked=$false}
@@ -376,7 +378,7 @@ $reset.Add_Click({
 $ini=Join-Path $PSScriptRoot 'jaxe.ini'
 $statePath=Join-Path $PSScriptRoot 'aurora-settings.json'
 function Save-Preferences {
-    $state=[ordered]@{}
+    $state=[ordered]@{renderPresetVersion=2}
     foreach($key in $choices.Keys){$state[$key]=$choices[$key].SelectedIndex}
     foreach($key in $flags.Keys){$state[$key]=$flags[$key].IsChecked}
     $state.folder=$folder.Text
@@ -388,6 +390,11 @@ function Save-Preferences {
 function Restore-Preferences {
     if(!(Test-Path -LiteralPath $statePath)){return}
     try{$state=Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json}catch{return}
+    if($state.renderPresetVersion -ne 2 -and $state.mode -is [int] -and $state.mode -ge 0 -and $state.mode -lt 5){
+        $oldMode=[int]$state.mode
+        $state | Add-Member -Force NoteProperty resolution $(if($oldMode -eq 1){1}else{0})
+        $state.mode=@(2,0,3,1,4)[$oldMode]
+    }
     foreach($key in $choices.Keys){
         $index=$state.$key
         if(($index -is [int] -or $index -is [long]) -and $index -ge 0 -and $index -lt $choices[$key].Items.Count){
@@ -452,8 +459,8 @@ function Save-Profile {
         GameDir=$folder.Text; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
         Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
         Profile='High end'; Compile='Smooth'; Console=$consoleBox.SelectedItem; Ultrawide='Off'
-        Resolution=@('4K','1440p','4K','4K','4K')[$mode.SelectedIndex]
-        UpscaleQuality=@('Quality','Native','Balanced','Ultra Quality','Performance')[$mode.SelectedIndex]
+        Resolution=@('4K','1440p','1080p','936p','720p')[$resolution.SelectedIndex]
+        UpscaleQuality=[string]$mode.SelectedItem
         D_lod_scale=$distance.SelectedItem; D_reflection_quality=$(if($reflection.SelectedIndex){'high'}else{'Profile'})
         D_upscaler_sharpening=$(if($up.SelectedItem -eq 'FSR'){@('0.3','0.4','0.2','off')[$clarity.SelectedIndex]}else{'Profile'})
         Upscaler=$up.SelectedItem; FrameGen=$fg.SelectedItem; FrameRate=$rate.SelectedItem
@@ -620,13 +627,19 @@ if($Smoke){
     $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
     Save-Profile
     $rate.SelectedIndex=2
-    $mode.SelectedIndex=3
+    $mode.SelectedIndex=1
     $clarity.SelectedIndex=1
     Save-Profile
     $written=Get-Content -LiteralPath $ini
     foreach($expect in 'FrameRate=Uncapped','D_lod_scale=1.5','D_reflection_quality=high','Resolution=4K','UpscaleQuality=Ultra Quality','D_upscaler_sharpening=0.4','FrameGen=Off'){
         if($written -notcontains $expect){throw "Missing setting $expect"}
     }
+    foreach($preset in $renderPresets){
+        $mode.SelectedItem=$preset
+        Save-Profile
+        if((Get-Content -LiteralPath $ini) -notcontains "UpscaleQuality=$preset"){throw "F10 preset missing: $preset"}
+    }
+    $mode.SelectedItem='Ultra Quality'
     $up.SelectedIndex=1
     Save-Profile
     if($clarity.IsEnabled -or (Get-Content -LiteralPath $ini) -notcontains 'D_upscaler_sharpening=Profile'){throw 'FSR setting leaked to XeSS'}
@@ -640,7 +653,7 @@ if($Smoke){
     Set-Experiments $true
     if($env:AURORA_XESS_CLARITY -ne 'off' -or $env:AURORA_XESS_DIRECTIONAL -ne '0'){throw 'Clarity enabled in benchmark'}
     $xeClarity.SelectedItem='Natural'
-    $mode.SelectedItem='4K Performance'
+    $mode.SelectedItem='Performance'
     foreach($engine in 'XeSS','FSR'){
         $up.SelectedItem=$engine
         Save-Profile
@@ -691,8 +704,8 @@ if($Smoke){
     if($pairedScene.IsChecked){throw 'Paired output reset failed'}
     if($orbitRenderer.IsChecked){throw 'Orbit renderer reset failed'}
     if($cadence.IsChecked -or !$folder.Text){throw 'Reset did not preserve the game folder or clear flags'}
-    $mode.SelectedIndex=3
-    if($mode.Tag.Text -notlike 'Render more*'){throw 'Output description did not update'}
+    $mode.SelectedIndex=1
+    if($mode.Tag.Text -notlike '77%*'){throw 'Output description did not update'}
     $mode.SelectedIndex=0
     # The preview substitutes example display strings after validating the fixture.
     $folder.Text='E:\Games\Grand Theft Auto VI'
