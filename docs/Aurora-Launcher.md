@@ -10,7 +10,14 @@ Goal: Aurora is the program that launches the game, not a front end for jaxe's l
 
 ## Language decision
 
-PowerShell 5.1 plus WPF is the current stack. A native Rust launcher is the better long-term home: no dependency on Windows PowerShell, testable on any machine, one signed executable, and the settings-to-environment mapping becomes a typed table that can be differential-tested. It gains nothing for FPS, so it follows the renderer and must prove it launches identically. The window can stay PowerShell until the Play path is ported.
+Keep the existing WPF window and select a native Rust library for the plan.
+PowerShell alone minimizes short-term drift but keeps process-global inputs
+and filesystem effects tangled with policy. A C# rewrite would fit WPF, but
+introduces another build and packaging path for a window we do not need to
+replace. Rust already builds the engine, lets Windows observations enter as
+data, and can run pure tests without a desktop. This is a maintainability
+choice, not a startup or FPS claim. The package still needs PowerShell while
+the existing window and Play runtime are in use.
 
 ## Stages
 
@@ -20,6 +27,9 @@ PowerShell 5.1 plus WPF is the current stack. A native Rust launcher is the bett
 4. Native Aurora executable runs the plan and starts the game. `jaxe.ps1` stays as fallback until a real run matches.
 5. Window: keep WPF until stages 3 and 4 hold, then decide on a native window.
 
-## Known jaxe services still in the Play path
+## Play contract and migration gates
 
-Start-Game fetches the DirectX Agility SDK, XeSS runtime and optional extras (VISE mod menu, sixm multiplayer, Kerosene, OptiScaler, ultrawide, radio) from third-party hosts when the matching setting is on. Stage 2 lists each one with its setting so the owner can keep, mirror or remove it.
+[Play inventory](Aurora-Play-Contract.md) separates the shipped WPF profile,
+the headless runtime and old GUI-only actions. Do not activate a native
+process launcher until matching differential tests, filesystem comparisons
+and real-run checks pass. Retain the script as fallback through that gate.
