@@ -44,6 +44,7 @@ mod ownedslab;
 mod copyheaps;
 pub mod heapfeed;
 mod heapfeed_ranges;
+mod heapfeed_stripes;
 /// What ends the host's render passes, counted.
 #[cfg(feature = "diagnostics")]
 mod passes;

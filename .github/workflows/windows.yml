@@ -1,5 +1,7 @@
-name: Aurora Windows engine-only test
+name: Aurora single-stripe engine-only test
 on:
+  push:
+    branches: [experiment/direct-feed-single-stripe]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +23,10 @@ jobs:
           if errorlevel 1 exit /b 1
           target\range-tests.exe
           if errorlevel 1 exit /b 1
+          rustc --edition 2024 --test -O crates/jaxe-gpu/src/heapfeed_stripes.rs -o target/stripe-tests.exe
+          if errorlevel 1 exit /b 1
+          target\stripe-tests.exe
+          if errorlevel 1 exit /b 1
           cargo build --locked -p aurora --release --features orbit-live
           if errorlevel 1 exit /b 1
       - name: Stage the drop-in engine and checksum
@@ -30,13 +36,25 @@ jobs:
           Copy-Item target/release/aurora.exe target/engine-test/Aurora.exe
           $hash = (Get-FileHash target/engine-test/Aurora.exe -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  Aurora.exe" | Set-Content target/engine-test/SHA256SUMS.txt -Encoding ascii
+          "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content target/engine-test/SOURCE.txt -Encoding ascii
+          @'
+          Direct-Feed single-stripe experiment, engine only.
+          Baseline: Direct-Feed iterator engine 2afe839, installed package source 0f48336.
+          Close the game, back up bin/Aurora.exe, replace only that executable.
+          Keep all launcher settings, XeSS FG and pacing unchanged for comparison.
+          Applies only when the log confirms GPU upload direct-feed mapping succeeded
+          (written straight from title memory; nothing queued, nothing copied).
+          No shader or pipeline cache-key changes are requested by this experiment.
+          Compare warm runs on the same route; revert to the backed-up engine if worse.
+          No native FPS gain has been established.
+          '@ | Set-Content target/engine-test/README.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0f48336-Direct-Feed-Engine-x64
+          name: Aurora-0f48336-Direct-Feed-Single-Stripe-Engine-x64
           path: target/engine-test/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0f48336-Direct-Feed-Symbols
+          name: Aurora-0f48336-Direct-Feed-Single-Stripe-Symbols
           path: target/release/aurora.pdb
           if-no-files-found: warn

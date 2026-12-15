@@ -1849,60 +1849,7 @@ fn direct() -> Option<usize> {
 /// frame flips cannot transfer a range to the card while a write is active.
 static CARDS_OWN: std::sync::RwLock<Vec<(usize, usize)>> = std::sync::RwLock::new(Vec::new());
 
-/// Striped locks over 64 KiB heap segments, acquired in ascending order so
-/// concurrent overlapping announcements never interleave.
-const STRIPE_COUNT: usize = 256;
-const STRIPE_SHIFT: u32 = 16;
-static STRIPES: [Mutex<()>; STRIPE_COUNT] = [const { Mutex::new(()) }; STRIPE_COUNT];
-
-fn stripes(a: usize, b: usize) -> [u64; STRIPE_COUNT / 64] {
-    let (first, last) = (a >> STRIPE_SHIFT, (b - 1) >> STRIPE_SHIFT);
-    if last - first + 1 >= STRIPE_COUNT {
-        return [!0; STRIPE_COUNT / 64];
-    }
-    let mut set = [0u64; STRIPE_COUNT / 64];
-    for g in first..=last {
-        let i = g % STRIPE_COUNT;
-        set[i / 64] |= 1 << (i % 64);
-    }
-    set
-}
-
-fn stripe_order(set: [u64; STRIPE_COUNT / 64]) -> impl Iterator<Item = usize> {
-    set.into_iter().enumerate().flat_map(|(w, mut bits)| {
-        std::iter::from_fn(move || {
-            (bits != 0).then(|| {
-                let i = bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                w * 64 + i
-            })
-        })
-    })
-}
-
-/// Flushes write-combined CPU stores before releasing stripe locks so later
-/// writers and subsequent GPU submissions see complete bytes in order.
-#[inline]
-fn store_fence() {
-    #[cfg(target_arch = "x86_64")]
-    // SAFETY: SSE2 is guaranteed on x86-64.
-    unsafe {
-        std::arch::x86_64::_mm_sfence();
-    }
-    #[cfg(not(target_arch = "x86_64"))]
-    std::sync::atomic::fence(Ordering::SeqCst);
-}
-
-fn direct_write(base: usize, a: usize, b: usize, write: impl FnOnce(*mut u8)) {
-    let set = stripes(a, b);
-    let mut guards = Vec::with_capacity(set.iter().map(|w| w.count_ones() as usize).sum());
-    for i in stripe_order(set) {
-        guards.push(STRIPES[i].lock().unwrap_or_else(|e| e.into_inner()));
-    }
-    write((base + a) as *mut u8);
-    store_fence();
-    drop(guards);
-}
+use crate::heapfeed_stripes::{write as direct_write, store_fence};
 
 fn fill_direct(shadow: &Arc<Shadow>, start: usize, end: usize, mapped: Mapped) -> bool {
     let mut feed = feed();
