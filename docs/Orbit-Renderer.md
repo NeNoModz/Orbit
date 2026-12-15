@@ -172,6 +172,18 @@ state contract covers F9 mode changes, HUD item selection and F10 input suppress
 until all controls are released. It does not poll input or implement either live panel.
 No HWND, swap chain, actual Present, pacing, HDR or game pixels are exercised here.
 
+A separate Windows test opts into actual DXGI with
+`cargo test --locked -p orbit-d3d12 --features present-probe --lib hidden_flip_sdr -- --test-threads=1 --nocapture`.
+It creates a private hidden window and three-buffer SDR flip-discard chain,
+checks the four checkpoints again using a new readback buffer on graphics,
+then calls Present at interval zero. It tries tearing disabled and permission
+subject to a positive support query. The test logs the returned status;
+occlusion is allowed, not evidence of delivery. The readback and teardown
+waits are smoke-test synchronization, not a proposed frame loop. Neither
+this probe nor the standalone route example invokes a game or vendor SDK.
+The Windows suite serializes WARP device lifetimes, runs single-threaded
+first, then stresses concurrent callers across fresh processes.
+
 Keep F10 settings input, focus, keyboard/controller navigation, rebinding, live
 changes, restart/reset actions and persistence in an outer adapter. Use
 `crates/jaxe-hle/src/settings/menu.rs` as the behavioral reference. Export a

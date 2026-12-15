@@ -34,3 +34,9 @@ jobs:
             cargo test --locked -p orbit-d3d12 --lib warp:: -- --test-threads=3 --nocapture
             if ($LASTEXITCODE -ne 0) { throw "WARP stress failed at process $iteration" }
           }
+      - name: Opt in to the hidden HWND flip probe
+        shell: pwsh
+        run: |
+          cargo clippy --locked -p orbit-d3d12 --features present-probe --all-targets -- -D warnings
+          if ($LASTEXITCODE -ne 0) { throw "Probe lint failed" }
+          cargo test --locked -p orbit-d3d12 --features present-probe --lib hidden_flip_sdr -- --test-threads=1 --nocapture

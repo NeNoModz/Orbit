@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+present-probe = ["windows/Win32_UI_WindowsAndMessaging"]
+
 [dependencies]
 orbit-renderer = { path = "../orbit-renderer" }
 

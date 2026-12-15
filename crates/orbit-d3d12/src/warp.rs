@@ -2,6 +2,8 @@
 //! shaders, resource ranges or command streams cross this FFI boundary.
 
 mod pipeline;
+#[cfg(all(test, feature = "present-probe"))]
+mod probe;
 use crate::fixture::{self, Call, INPUT, OUTPUT, WORD};
 use orbit_renderer::executor::{Device, Executor};
 use orbit_renderer::presentation::{Panels, Pixel, Snapshot};
@@ -345,6 +347,10 @@ impl Warp {
 
     fn wait_for(&self, point: Point) -> Result<()> {
         let fence = &self.queue(point.lane())?.fence;
+        Self::wait_value(fence, point.value())
+    }
+
+    fn wait_value(fence: &ID3D12Fence, target: u64) -> Result<()> {
         let start = Instant::now();
         loop {
             // SAFETY: immutable query of this lane's live fence.
@@ -352,7 +358,7 @@ impl Warp {
             if value == u64::MAX {
                 return Err(Error::new(E_FAIL, "WARP device removed"));
             }
-            if value >= point.value() {
+            if value >= target {
                 return Ok(());
             }
             if start.elapsed() > Duration::from_secs(15) {
@@ -488,6 +494,13 @@ pub fn warp_smoke() -> std::result::Result<(), String> {
 }
 
 fn run(variant: Variant) -> std::result::Result<(), String> {
+    session(variant, |_, _| Ok(()))
+}
+
+fn session(
+    variant: Variant,
+    finish: impl FnOnce(&mut Warp, &[u32]) -> Result<()>,
+) -> std::result::Result<(), String> {
     // WARP fixtures share a process and adapter. Never overlap device setup,
     // recording or final COM releases, even when the test runner is parallel.
     // This guard belongs to the isolated smoke harness, not a render loop.
@@ -521,8 +534,7 @@ fn run(variant: Variant) -> std::result::Result<(), String> {
         return Err("unfinished WARP leases".into());
     }
     drop(ManuallyDrop::into_inner(executor));
-    let actual = ManuallyDrop::into_inner(device);
-    *healthy = true;
+    let actual = &mut *device;
     if actual.calls != expected {
         return Err(format!(
             "trace mismatch: {:?} != {expected:?}",
@@ -537,6 +549,9 @@ fn run(variant: Variant) -> std::result::Result<(), String> {
     if pixels != reference {
         return Err(format!("pixel mismatch: {pixels:#x?} != {reference:#x?}"));
     }
+    finish(actual, &reference).map_err(|e| format!("finish: {e:?}"))?;
+    drop(ManuallyDrop::into_inner(device));
+    *healthy = true;
     Ok(())
 }
 
