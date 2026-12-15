@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 pub mod contract;
+pub mod executor;
 pub mod packet;
 pub mod plan;
 pub mod retirement;
