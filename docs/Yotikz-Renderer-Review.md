@@ -13,7 +13,7 @@ label and reported FPS do not establish an AMD limitation or an Orbit speedup.
 | Descriptor records | `descriptor/host.rs` partitions record locks into 512 buckets | Changed slots still share one record lock; unchanged slots already bypass it through atomics | Implement opt-in partitioning for all host descriptor heaps; measure on hardware |
 | Raw scalar buffer reads | `emit/lower.rs::raw_dwords` groups up to four adjacent words into a DXIL raw load | `smem` emits individual raw reads, including per-word wrapping and saturating view-shift handling; constant-buffer rows are already reused | Investigate wider reads, but require an address/bounds proof and output tests before enabling |
 | Copy worker | `host.rs` sends copies, tile waits, and fence signals through one worker; non-NVIDIA default waits for the worker to submit its signal | Copies already use overlap-aware runs, grouped submissions, pooled lists, batched signals, and skipped satisfied waits | Keep separate; moving work requires a resource-lifetime and dependency design, not just a channel |
-| Streaming workers | `dstorage.rs` defaults to half the logical processors (minimum four) and lowers worker priority | Orbit defaults to logical processor count; already has `JAXE_DSTORAGE_WORKERS` override | Compare worker counts separately using existing override; no shader-cache invalidation needed |
+| Streaming workers | `dstorage.rs` defaults to half the logical processors (minimum four) and lowers worker priority | The engine defaults to logical processor count, but Aurora already sets eight workers on CPUs with at least 12 logical processors | On the 7800X3D Aurora already uses half its 16 threads; do not claim this as a new optimization |
 | Decompression | Adds whole-buffer libdeflate with zlib-rs fallback | Orbit uses reusable per-thread zlib-rs state, accepts short streams and valid empty output | Benchmark real chunks first; preserve malformed/short/empty-stream behavior if changing implementation |
 | Fast math | Optional relaxed floating-point transformations; README acknowledges possible specks at maximum setting | Exact floating-point behavior is part of this optimization target | Exclude from this batch |
 | Wave size | AMD compatibility chooses a 32-lane target | Orbit has native 64-lane and existing fallback/paired paths; selected expensive shaders differ | No global wave override; compare identified shaders individually |
@@ -79,6 +79,18 @@ the current scalar path. Tests need boundary offsets, view shifts, truncated
 views and mixed raw/constant heap slots, followed by DXIL validation and real
 output comparisons. Batch translation can then report how many shaders actually
 changed; compiling successfully or reducing load count does not prove higher FPS.
+
+## Streaming worker configuration
+
+`release/jaxe.ps1::Get-Launch` already sets `JAXE_DSTORAGE_WORKERS=8` when
+`$hw.Threads -ge 12`. This is the effective Aurora baseline on a 7800X3D,
+not the engine's default of 16. The user's four uploaded settings snapshots
+also confirm `JAXE_DSTORAGE_WORKERS=8`. The launcher clears inherited `JAXE_*`
+variables before applying its configuration, so setting that variable in a
+parent shell alone does not override the Play configuration. Read the saved
+`logs/settings-*.txt` environment for the value actually passed to the game.
+No worker-count code is changed by the descriptor experiment. Lower worker
+priority and a different decompressor remain separate candidates to measure.
 
 ## Copy-worker dependency requirements
 

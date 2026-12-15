@@ -90,7 +90,9 @@ this inventory.
 5. Alternate warm-cache baseline/candidate runs with fixed settings, route,
    camera, and scene conditions. Measure GPU duration, rendered FPS, frame-time
    distribution, and lows. Hold XeSS/FSR/FG and pacing settings constant.
-6. Promote only repeatable wins with matching output and no pacing regression.
+6. Promote only repeatable native FPS wins with matching output. Compare any
+   modest consistency tradeoff explicitly; recurring stalls or rendering errors
+   reject the candidate.
    Smaller code, fewer registers, or faster compilation is not an FPS result.
 
 No GPU optimization or FPS improvement has been established by this audit.
