@@ -33,3 +33,23 @@ the existing window and Play runtime are in use.
 the headless runtime and old GUI-only actions. Do not activate a native
 process launcher until matching differential tests, filesystem comparisons
 and real-run checks pass. Retain the script as fallback through that gate.
+
+## Running the isolated planner test
+
+From the repository root on Windows, run
+`cargo test --locked --release -p orbit-launch -- --nocapture`. The Windows
+test generates a temporary Play script, extracts selected statements and
+functions by syntax tree and runs them with synthetic settings, displays,
+controller detection and runtime setup results. Its separate PowerShell
+process resets only its own experiment and game environment. It never calls
+Start-Game, downloads a mod, modifies a real profile or launches a title.
+Other platforms run the Rust tests but skip this PowerShell comparison.
+
+The comparison covers Save-Profile's managed values, Set-Experiments,
+Get-Launch and selected Start-Game outputs: child JAXE_* namespace, ordered
+command and quoted ArgumentList tokens, game settings and Opti options.
+The planner expects canonical choice labels and post-migration settings.
+It does not yet implement hardware discovery, arbitrary legacy INI parsing,
+summary/log rendering, cache and save effects, downloads or actual process
+creation. File contents, process quoting as observed by a child, real
+hardware behavior and a signed launch handoff remain separate gates.

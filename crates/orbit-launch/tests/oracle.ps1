@@ -50,7 +50,7 @@ $child=Section $start 'Get-ChildItem env:' 'New-Item -ItemType Directory'
 $argv=Section $start '$a = @(' 'try {'
 $source=@($logic,$child,$argv) -join [Environment]::NewLine
 $build=[scriptblock]::Create($source)
-$allow='Get-Launch','Get-Xess','Show-Msg','Get-PnpDevice','Where-Object','Join-Path','Get-UltrawideMod','Get-UltrawideSize','Get-Anr','Repair-OwnOptiScaler','Set-OptiScaler','Set-FrameGenKey','Get-ChildItem','ForEach-Object'
+$allow='Get-Launch','Get-Xess','Show-Msg','Out-Null','Get-PnpDevice','Where-Object','Join-Path','Get-UltrawideMod','Get-UltrawideSize','Get-Anr','Repair-OwnOptiScaler','Set-OptiScaler','Set-FrameGenKey','Get-ChildItem','ForEach-Object'
 foreach($call in $build.Ast.FindAll({param($n) $n -is [Management.Automation.Language.CommandAst]},$true)){
     if($call.GetCommandName() -in $allow){continue}
     if($call.Extent.Text -ceq 'Remove-Item "env:$($_.Name)"' -or $call.Extent.Text -ceq 'Set-Item "env:$k" ([string]$l.Env[$k])'){continue}
