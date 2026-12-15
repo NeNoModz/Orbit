@@ -1,0 +1,28 @@
+name: Orbit renderer WARP
+on:
+  push:
+    branches: [orbit/renderer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the core independence boundary
+        shell: pwsh
+        run: |
+          $tree = @(cargo tree --locked -p orbit-renderer)
+          if ($LASTEXITCODE -ne 0 -or $tree.Count -ne 1) { throw "Unexpected core tree: $tree" }
+          $adapter = @(cargo tree --locked -p orbit-d3d12)
+          if ($LASTEXITCODE -ne 0 -or ($adapter -match 'jaxe-')) { throw "Unexpected adapter tree: $adapter" }
+      - name: Format
+        run: cargo fmt -p orbit-renderer -p orbit-d3d12 --check
+      - name: Strict lint
+        run: cargo clippy --locked -p orbit-renderer -p orbit-d3d12 --all-targets -- -D warnings
+      - name: Run core, mock and WARP trace and pixel comparisons
+        run: cargo test --locked -p orbit-renderer -p orbit-d3d12
