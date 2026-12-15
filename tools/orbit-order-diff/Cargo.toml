@@ -1,0 +1,11 @@
+[package]
+name = "orbit-order-diff"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+orbit-renderer = {path = "../../crates/orbit-renderer"}
+
+# Explicitly separate from the product workspace and its test/build graph.
+[workspace]

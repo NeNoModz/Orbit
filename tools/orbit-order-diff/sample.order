@@ -1,0 +1,31 @@
+orbit-order-v1
+submit 1 Compute 2
+list 7 1 0
+part 0
+work Prelude 1 1
+work Body 2 1
+mark 3
+end-part
+part 1
+memory-wait 9
+work Copyback 4 1
+end-part
+end-list
+list 7 1 1
+part 0
+work Prelude 1 1
+work Body 2 1
+mark 3
+end-part
+part 1
+memory-wait 9
+work Copyback 4 1
+end-part
+end-list
+signal 8 42
+end-submit
+submit 2 Graphics 0
+wait 8 42
+present 1
+end-submit
+finish 2
