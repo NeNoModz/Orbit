@@ -1,4 +1,4 @@
-param([switch]$Test,[switch]$Smoke)
+param([switch]$Test,[switch]$Smoke,[switch]$NativePlay)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Components.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
@@ -501,7 +501,12 @@ function Run-Aurora {
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         Set-Experiments $false
-        Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
+        $owner=Join-Path $PSScriptRoot 'Aurora-Launcher.exe'
+        if($NativePlay -and (Test-Path -LiteralPath $owner -PathType Leaf)){
+            Start-Process -FilePath $owner -WorkingDirectory $PSScriptRoot -ArgumentList '--play'
+        }else{
+            Start-Process -FilePath "$PSHOME\powershell.exe" -WorkingDirectory $PSScriptRoot -ArgumentList $arguments
+        }
         $f.Close()
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 }

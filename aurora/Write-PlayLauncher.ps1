@@ -20,7 +20,7 @@ $catches=@($outer[0].CatchClauses | ForEach-Object {$_.Extent.Text}) -join "`r`n
 $text=$text.Substring(0,$handoff[0].Extent.StartOffset)+"Start-Game `$s `$hw | Out-Null`r`nexit`r`n} $catches`r`n"
 $tree=Parse-Launcher $text
 $edits=@()
-$edits+=@{Start=$tree.ParamBlock.Extent.StartOffset;End=$tree.ParamBlock.Extent.EndOffset;Text="param([switch]`$NoGui,[switch]`$AuroraCheck)`r`n`$NoGui=`$true"}
+$edits+=@{Start=$tree.ParamBlock.Extent.StartOffset;End=$tree.ParamBlock.Extent.EndOffset;Text="param([switch]`$NoGui,[switch]`$AuroraCheck,[switch]`$AuroraPrepare)`r`n`$NoGui=`$true"}
 foreach($statement in $tree.FindAll({param($node) $node -is [System.Management.Automation.Language.StatementAst]},$true)){
     $remove=$false
     if($statement -is [System.Management.Automation.Language.FunctionDefinitionAst]){
@@ -100,6 +100,12 @@ $text=$text.Replace($load,$load+[Environment]::NewLine+'. (Join-Path $PSScriptRo
 $text=$text.Replace("if (-not (Get-Agility)) { throw 'DirectX setup failed' }","if (!(Get-Command Get-AuroraCatalog)) { throw 'Missing catalog' }")
 $text=$text.Replace("if (-not (Get-Xess)) { throw 'Intel setup failed' }","if (@(Get-AuroraCatalog).Count -ne 12) { throw 'Incomplete catalog' }")
 if($text -match 'Invoke-WebRequest|Invoke-RestMethod|HttpClient|WebClient' -or !$text.Contains("'Components.ps1'") -or $text.Contains("throw 'Intel setup failed'")){throw 'Unexpected network path in Play'}
+$tree=Parse-Launcher $text
+$play=@($tree.EndBlock.Statements | Where-Object {$_ -is [Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -eq 'Start-Game'})
+$spawn=$play[0].Body.EndBlock.Statements[-1].Extent
+if($play.Count -ne 1 -or !$spawn.Text.StartsWith('Start-Process -FilePath $Exe -WorkingDirectory $Root -ArgumentList $a ')){throw 'Unexpected process handoff'}
+$prepare=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Prepare-Play.ps1'))
+$text=$text.Insert($spawn.StartOffset,$prepare+[Environment]::NewLine)
 $null=Parse-Launcher $text
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
 Write-Output "Wrote play-only runtime $Destination ($($text.Length) characters)"

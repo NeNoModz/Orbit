@@ -96,6 +96,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "aurora-launcher"
+version = "0.1.0"
+dependencies = [
+ "orbit-launch",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -4,9 +4,11 @@ set "ORBIT_DIR=%~dp0"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "CHECK="
 if /i "%~1"=="--check" set "CHECK=-Test"
+if /i "%~1"=="--native" set "CHECK=-NativePlay"
 "%PS%" -NoProfile -Command ^
  "$ErrorActionPreference='Stop';" ^
  "$pins=@{'Aurora.ps1'='@AURORA@'; 'GamePath.ps1'='@GAMEPATH@'; 'jaxe.ps1'='@JAXE@'; 'Components.ps1'='@COMPONENTS@'};" ^
+ "if($env:CHECK -eq '-NativePlay'){$pins['Aurora-Launcher.exe']='@NATIVE@'};" ^
  "if((Get-ExecutionPolicy) -eq 'AllSigned' -or (Get-ExecutionPolicy -Scope MachinePolicy) -eq 'Restricted' -or (Get-ExecutionPolicy -Scope UserPolicy) -eq 'Restricted'){Get-ExecutionPolicy -List | Out-Host; throw 'This policy does not allow unsigned launchers. Contact your administrator.'};" ^
  "$marked=@(foreach($name in $pins.Keys){" ^
  "$file=Get-Item -LiteralPath (Join-Path $env:ORBIT_DIR $name);" ^

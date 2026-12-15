@@ -3,6 +3,8 @@ $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
 if(!(Test-Path -LiteralPath Components.ps1 -PathType Leaf)){throw 'No component manager'}
+if(!(Test-Path -LiteralPath Aurora-Launcher.exe -PathType Leaf)){throw 'No native launcher'}
+if(!(Get-Content -Raw Aurora.cmd).Contains((Get-FileHash -LiteralPath Aurora-Launcher.exe).Hash)){throw 'Native executable not pinned'}
 foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/Aurora.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
     if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw "Missing package file $required"}
 }
@@ -60,6 +62,7 @@ if($frontend -match 'Trace a slowdown|Run benchmark|Compare captures|Measure-Cap
 Write-Output 'Verified play-only launcher and release executable capabilities'
 if($ArchiveOnly){return}
 if(Test-Path jaxe.ini){throw 'Run this only in a fresh disposable copy'}
+& "$PSScriptRoot/Test-NativePlay.ps1" -Folder $path
 # Test download markings on disposable copies, never on user files.
 $case=New-Item -ItemType Directory -Path 'Launcher test & files'
 $names='Aurora.ps1','GamePath.ps1','jaxe.ps1','Components.ps1'
