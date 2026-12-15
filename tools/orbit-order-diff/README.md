@@ -57,3 +57,11 @@ The Intel case models application calls only, not proxy-internal shows.
 An arrival strictly before a queued deadline preempts it in this fixture;
 equal timestamps take the scheduled show first. The model does not predict
 actual scheduling races, validate vendor support or exercise color conversion.
+
+Each example starts from a submitted Orbit stream. Its closed synthetic
+schema uses one graphics submission per frame and the submission sequence
+as frame ID. An optional reset precedes pre-UI color, depth and motion reads;
+a capture cut seals them before a matching Present boundary. The replay
+checks their ordered identities and generations against a binding snapshot.
+This is not a general parser for title traces. It cannot prove actual plane
+contents, alias safety, GPU lifetime, jitter, exposure or camera history.

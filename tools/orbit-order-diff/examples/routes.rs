@@ -1,6 +1,9 @@
 //! Synthetic decisions only. No clocks, devices, SDK calls or live frame capture.
 #![forbid(unsafe_code)]
 
+#[path = "routes/temporal.rs"]
+mod temporal;
+
 use orbit_renderer::presentation::{Panels, Performance};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -180,7 +183,11 @@ fn main() {
         fixture(Owner::Fsr, Scale::Fsr, Output::Sdr),
         fixture(Owner::Ngx(3), Scale::Native, Output::Pq2020),
     ] {
-        println!("synthetic {:?}: {:?}", input.owner, replay(input).unwrap());
+        println!(
+            "synthetic {:?}: {:?}",
+            input.owner,
+            replay(temporal::fixture(input)).unwrap()
+        );
     }
 }
 
