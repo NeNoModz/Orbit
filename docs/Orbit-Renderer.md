@@ -19,16 +19,43 @@ notices.
 1. Contract and planner (done here): `Frame`, `Command`, `Use`, `ResourceId` with
    generation, explicit cross-queue waits, FIFO ordering, opaque work, conservative
    subresource overlap. Runs without a GPU.
-2. Shadow plan beside the legacy renderer: an adapter converts the live submission stream
-   into `Frame` and compares the Orbit plan with what the legacy host did, with no second
+2. Ordered packet IR (implemented, synthetic replay only): `packet` and `stream` record
+   immutable list parts and resolve them per submission. No renderer hook or device calls.
+3. Queue timelines, retirement predicates and a state compiler (pending). Model physical
+   completion separately from title fences and CPU landing before emitting GPU work.
+4. Shadow plan beside the legacy renderer: an adapter records the live submission stream
+   and compares the Orbit plan with what the legacy host did, with no second
    submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
-3. Orbit presenter through a legacy executor: ordinary presenter first, then XeFG, then
+5. Orbit presenter through a legacy executor: ordinary presenter first, then XeFG, then
    paced FSR/DLSS frame generation, each separately. One pacer per session.
-4. Own execution: command-list and descriptor leases, per-queue timelines, upload and
-   readback scheduling, resource-state compiler, swap chain, frame slots, pacing and
+6. Own execution: command-list and descriptor leases, physical queues, upload and
+   readback scheduling, barrier emission, swap chain, frame slots, pacing and
    retirement.
-5. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
+7. Cutover at a drained resize/reset boundary, with a legacy fallback and matched trace,
    image and cadence gates (see `docs/CPU-Batch-AB.md` for the measurement procedure).
+
+## Recording and replay
+
+Use one `Stream` per session across logical queues. Call `record` on close and `reset`
+on invalidation. Replacing a list ID creates a new generation. Submit ordered `Item`s
+as they arrive, not at Present. Each execution has its own ordinal within that
+submission. Standalone packets can appear between lists. Parts, empty boundaries,
+preludes, marks, waits and copybacks remain in the supplied order; the IR neither
+invents nor merges them.
+
+`RecordedUse::Fixed` captures a use at recording time. `Late` looks up its resource
+in an immutable `Bindings` snapshot on every submit. If the binding environment
+changes within a batch, supply distinct binding keys or split at that observable
+boundary. Invalid list keys, missing bindings and unjustified nonopaque work reject
+the entire submission without consuming a sequence number. Previously returned events
+remain unchanged. The adapter must retain payloads, backing resources and external
+descriptions for their actual lifetimes. An event address (sequence, slice index)
+is not a completion stamp. No wait is actually performed by replay.
+
+`cargo test -p orbit-renderer --test replay` checks the public API against a synthetic
+transcript, including repeated execution, rebinding, reset, logical queues and ID reuse.
+`Frame` and `plan` remain independent test fixtures, not a lossy conversion target for
+explicit cuts. Synthetic parity is not evidence of live image, feature or timing parity.
 
 ## Rules carried over
 
