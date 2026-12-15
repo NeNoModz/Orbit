@@ -1,9 +1,15 @@
 //! Single pixel integer draw. The shader must read the uploaded GPU buffer;
 //! clearing the target to the input word would not satisfy the readback.
 
+use crate::fixture;
+use orbit_renderer::binding::{Descriptor, Kind, Table};
+use orbit_renderer::pipeline::{PipelineCache, PipelineKey, Program};
 use std::mem::ManuallyDrop;
+use std::sync::Arc;
+use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Graphics::Direct3D::{Fxc::D3DCompile, ID3DBlob};
 use windows::Win32::Graphics::Direct3D12::*;
+use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R32_TYPELESS;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC};
 use windows::core::{PCSTR, Result, s};
 
@@ -43,13 +49,121 @@ fn bytes(blob: &ID3DBlob) -> &[u8] {
     unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()) }
 }
 
-pub(super) fn make(device: &ID3D12Device) -> Result<(ID3D12RootSignature, ID3D12PipelineState)> {
-    let parameter = D3D12_ROOT_PARAMETER {
-        ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
-        Anonymous: D3D12_ROOT_PARAMETER_0 {
-            Descriptor: D3D12_ROOT_DESCRIPTOR::default(),
+pub(super) struct Native {
+    pub root: ID3D12RootSignature,
+    pub pso: ID3D12PipelineState,
+}
+
+pub(super) struct Draw {
+    pub native: Arc<Native>,
+    pub heap: Option<ID3D12DescriptorHeap>,
+}
+
+const DIRECT: &[u8] = b"v1/triangle/no-cull/no-depth/r32uint/x1/root-srv";
+const TABLE: &[u8] = b"v1/triangle/no-cull/no-depth/r32uint/x1/table-srv";
+
+fn translate(table: &Table, indexed: bool) -> Result<PipelineKey> {
+    let vs = shader(s!("vs"), s!("vs_5_0"))?;
+    let ps = shader(s!("ps"), s!("ps_5_0"))?;
+    Ok(PipelineKey {
+        layout: table.layout().clone(),
+        program: Program::Graphics {
+            vertex: bytes(&vs).into(),
+            pixel: bytes(&ps).into(),
         },
-        ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        state: if indexed { TABLE } else { DIRECT }.into(),
+    })
+}
+
+pub(super) fn make(device: &ID3D12Device, input: &ID3D12Resource, indexed: bool) -> Result<Draw> {
+    let table = fixture::table();
+    if !matches!(table.descriptors(),[Descriptor::View{kind:Kind::Read,resource,backing,view}]
+        if *resource==fixture::INPUT && *backing==u64::from(resource.index) && view.as_ref()==fixture::RAW_WORD)
+    {
+        return Err(E_INVALIDARG.into());
+    }
+    let key = translate(&table, indexed)?;
+    let mut cache = PipelineCache::default();
+    let cold = cache.get_or_create(&key, |key| create(device, key))?;
+    // Exercise the actual ready path. A miss here must not silently recompile.
+    let native = cache.get_or_create(&key, |_| Err(windows::core::Error::from(E_INVALIDARG)))?;
+    if !Arc::ptr_eq(&cold, &native) {
+        return Err(E_INVALIDARG.into());
+    }
+    let heap = if indexed {
+        let desc = D3D12_DESCRIPTOR_HEAP_DESC {
+            Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            NumDescriptors: 1,
+            Flags: D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+            NodeMask: 0,
+        };
+        let view = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_TYPELESS,
+            ViewDimension: D3D12_SRV_DIMENSION_BUFFER,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Buffer: D3D12_BUFFER_SRV {
+                    NumElements: 1,
+                    Flags: D3D12_BUFFER_SRV_FLAG_RAW,
+                    ..Default::default()
+                },
+            },
+        };
+        // SAFETY: one raw four-byte SRV in the sole shader-visible slot.
+        // Input and heap are both retained until the draw retires.
+        unsafe {
+            let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&desc)?;
+            device.CreateShaderResourceView(
+                input,
+                Some(&view),
+                heap.GetCPUDescriptorHandleForHeapStart(),
+            );
+            Some(heap)
+        }
+    } else {
+        None
+    };
+    Ok(Draw { native, heap })
+}
+
+fn create(device: &ID3D12Device, key: &PipelineKey) -> Result<Native> {
+    let [slot] = key.layout.slots() else {
+        return Err(E_INVALIDARG.into());
+    };
+    let Program::Graphics { vertex, pixel } = &key.program else {
+        return Err(E_INVALIDARG.into());
+    };
+    let range = D3D12_DESCRIPTOR_RANGE {
+        RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
+        NumDescriptors: 1,
+        BaseShaderRegister: slot.register,
+        RegisterSpace: slot.space,
+        OffsetInDescriptorsFromTableStart: 0,
+    };
+    let parameter = if key.state.as_ref() == TABLE {
+        D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                DescriptorTable: D3D12_ROOT_DESCRIPTOR_TABLE {
+                    NumDescriptorRanges: 1,
+                    pDescriptorRanges: &range,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        }
+    } else if key.state.as_ref() == DIRECT {
+        D3D12_ROOT_PARAMETER {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_SRV,
+            Anonymous: D3D12_ROOT_PARAMETER_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR {
+                    ShaderRegister: slot.register,
+                    RegisterSpace: slot.space,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_PIXEL,
+        }
+    } else {
+        return Err(E_INVALIDARG.into());
     };
     let desc = D3D12_ROOT_SIGNATURE_DESC {
         NumParameters: 1,
@@ -62,11 +176,9 @@ pub(super) fn make(device: &ID3D12Device) -> Result<(ID3D12RootSignature, ID3D12
         D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &mut blob, None)?;
         device.CreateRootSignature(0, bytes(&blob.expect("serialized signature")))?
     };
-    let vs = shader(s!("vs"), s!("vs_5_0"))?;
-    let ps = shader(s!("ps"), s!("ps_5_0"))?;
-    let code = |blob: &ID3DBlob| D3D12_SHADER_BYTECODE {
-        pShaderBytecode: bytes(blob).as_ptr().cast(),
-        BytecodeLength: bytes(blob).len(),
+    let code = |blob: &[u8]| D3D12_SHADER_BYTECODE {
+        pShaderBytecode: blob.as_ptr().cast(),
+        BytecodeLength: blob.len(),
     };
     let blend = D3D12_RENDER_TARGET_BLEND_DESC {
         SrcBlend: D3D12_BLEND_ONE,
@@ -87,8 +199,8 @@ pub(super) fn make(device: &ID3D12Device) -> Result<(ID3D12RootSignature, ID3D12
     };
     let mut desc = D3D12_GRAPHICS_PIPELINE_STATE_DESC {
         pRootSignature: ManuallyDrop::new(Some(root.clone())),
-        VS: code(&vs),
-        PS: code(&ps),
+        VS: code(vertex),
+        PS: code(pixel),
         BlendState: D3D12_BLEND_DESC {
             RenderTarget: [blend; 8],
             ..Default::default()
@@ -122,5 +234,8 @@ pub(super) fn make(device: &ID3D12Device) -> Result<(ID3D12RootSignature, ID3D12
         ManuallyDrop::drop(&mut desc.pRootSignature);
         result?
     };
-    Ok((root, pipeline))
+    Ok(Native {
+        root,
+        pso: pipeline,
+    })
 }

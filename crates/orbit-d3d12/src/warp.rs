@@ -54,8 +54,7 @@ struct Warp {
     output: ID3D12Resource,
     readback: ID3D12Resource,
     rtv: ID3D12DescriptorHeap,
-    root: ID3D12RootSignature,
-    pipeline: ID3D12PipelineState,
+    binding: pipeline::Draw,
     calls: Vec<Call>,
 }
 
@@ -119,7 +118,7 @@ fn native(layout: Layout) -> Result<D3D12_RESOURCE_STATES> {
 }
 
 impl Warp {
-    fn new() -> Result<Self> {
+    fn new(indexed: bool) -> Result<Self> {
         let mut device = None;
         // SAFETY: request the Microsoft software adapter with a typed COM
         // out parameter. No hardware or swap chain is required.
@@ -169,7 +168,7 @@ impl Warp {
             device.CreateRenderTargetView(&output, None, heap.GetCPUDescriptorHandleForHeapStart());
             heap
         };
-        let (root, pipeline) = pipeline::make(&device)?;
+        let binding = pipeline::make(&device, &input, indexed)?;
         Ok(Self {
             graphics: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_DIRECT)?,
             copy: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_COPY)?,
@@ -179,8 +178,7 @@ impl Warp {
             output,
             readback,
             rtv,
-            root,
-            pipeline,
+            binding,
             calls: vec![],
         })
     }
@@ -244,9 +242,14 @@ impl Warp {
         // SAFETY: matching PSO, pixel-visible t0 root SRV and integer RTV.
         // All referenced objects remain owned through both queue completions.
         unsafe {
-            list.SetPipelineState(&self.pipeline);
-            list.SetGraphicsRootSignature(&self.root);
-            list.SetGraphicsRootShaderResourceView(0, self.input.GetGPUVirtualAddress());
+            list.SetPipelineState(&self.binding.native.pso);
+            list.SetGraphicsRootSignature(&self.binding.native.root);
+            if let Some(heap) = &self.binding.heap {
+                list.SetDescriptorHeaps(&[Some(heap.clone())]);
+                list.SetGraphicsRootDescriptorTable(0, heap.GetGPUDescriptorHandleForHeapStart());
+            } else {
+                list.SetGraphicsRootShaderResourceView(0, self.input.GetGPUVirtualAddress());
+            }
             list.RSSetViewports(&[viewport]);
             list.RSSetScissorRects(&[rect]);
             list.OMSetRenderTargets(
@@ -421,9 +424,14 @@ impl Device for Warp {
 /// the shader result to the mock. Run in a short-lived smoke-test process:
 /// on uncertain GPU failure the in-flight session is quarantined until exit.
 pub fn warp_smoke() -> std::result::Result<(), String> {
+    run(false)?;
+    run(true)
+}
+
+fn run(indexed: bool) -> std::result::Result<(), String> {
     let (expected, word) = fixture::reference();
     let (mut ledger, passes) = fixture::workload();
-    let device = Warp::new().map_err(|e| format!("WARP setup: {e:?}"))?;
+    let device = Warp::new(indexed).map_err(|e| format!("WARP setup: {e:?}"))?;
     let mut executor = ManuallyDrop::new(Executor::new(device, &ledger));
     let points =
         fixture::replay(&mut executor, &ledger, &passes).map_err(|e| format!("submit: {e:?}"))?;
@@ -457,5 +465,10 @@ pub fn warp_smoke() -> std::result::Result<(), String> {
 
 #[test]
 fn warp_matches_mock_trace_and_pixel() {
-    warp_smoke().unwrap();
+    run(false).unwrap();
+}
+
+#[test]
+fn indexed_table_matches_mock_with_cached_pipeline() {
+    run(true).unwrap();
 }

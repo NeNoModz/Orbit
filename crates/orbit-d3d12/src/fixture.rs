@@ -2,7 +2,9 @@
 
 use Lane::{Copy, Graphics};
 use Layout::{Common, CopyDest, CopySource, RenderTarget, ShaderRead};
+use orbit_renderer::binding::{Descriptor, Heap, Kind, Layout as BindingLayout, Slot, Table};
 use orbit_renderer::executor::{Device, Executor};
+use orbit_renderer::packet::Binding;
 use orbit_renderer::retirement::RetireAfter;
 use orbit_renderer::state::{
     Backing, Barrier, Compiled, Compiler, Layout, Op, Owner, Span, States,
@@ -19,6 +21,30 @@ pub const OUTPUT: ResourceId = ResourceId {
     generation: 1,
 };
 pub const WORD: u32 = 0x1234_abcd;
+pub const SOURCE: Binding = Binding(19);
+pub const RAW_WORD: &[u8] = b"raw-u32/offset=0/count=1";
+
+pub fn table() -> Table {
+    let layout = BindingLayout::new(&[Slot {
+        binding: SOURCE,
+        kind: Kind::Read,
+        register: 0,
+        space: 0,
+    }])
+    .unwrap();
+    let mut heap = Heap::default();
+    heap.write(
+        SOURCE,
+        Descriptor::View {
+            kind: Kind::Read,
+            resource: INPUT,
+            backing: u64::from(INPUT.index),
+            view: RAW_WORD.into(),
+        },
+    )
+    .unwrap();
+    heap.snapshot(&layout).unwrap()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Call {
@@ -75,7 +101,7 @@ pub fn workload() -> (Ledger, [Compiled; 3]) {
         Graphics,
         &[
             Op::Access {
-                usage: Use::read(INPUT),
+                usage: Use::read(table().bindings()[&SOURCE]),
                 layout: ShaderRead,
             },
             Op::Access {
