@@ -4,6 +4,7 @@
 mod pipeline;
 use crate::fixture::{self, Call, INPUT, OUTPUT, WORD};
 use orbit_renderer::executor::{Device, Executor};
+use orbit_renderer::presentation::{Panels, Pixel, Snapshot};
 use orbit_renderer::state::{Barrier, Compiled, Layout, Op, Span};
 use orbit_renderer::timeline::{Lane, Point};
 use std::mem::ManuallyDrop;
@@ -15,6 +16,40 @@ use windows::Win32::Graphics::Direct3D::{
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::{Common::*, CreateDXGIFactory2, IDXGIAdapter, IDXGIFactory4};
 use windows::core::{Error, Interface, Result};
+
+#[derive(Clone, Copy)]
+enum Variant {
+    Direct,
+    Indexed,
+    Sdr(Snapshot<Pixel>),
+}
+
+impl Variant {
+    fn width(self) -> u32 {
+        if matches!(self, Self::Sdr(_)) { 4 } else { 1 }
+    }
+
+    fn format(self) -> DXGI_FORMAT {
+        if matches!(self, Self::Sdr(_)) {
+            DXGI_FORMAT_R8G8B8A8_UNORM
+        } else {
+            DXGI_FORMAT_R32_UINT
+        }
+    }
+
+    fn words(self) -> [u32; 4] {
+        match self {
+            Self::Sdr(s) => [
+                s.scene,
+                s.interface,
+                s.settings.unwrap_or_default(),
+                s.performance.unwrap_or_default(),
+            ]
+            .map(u32::from_le_bytes),
+            _ => [WORD, 0, 0, 0],
+        }
+    }
+}
 
 struct Queue {
     queue: ID3D12CommandQueue,
@@ -46,6 +81,7 @@ struct Pair {
 }
 
 struct Warp {
+    variant: Variant,
     device: ID3D12Device,
     graphics: Queue,
     copy: Queue,
@@ -62,7 +98,7 @@ fn resource(
     device: &ID3D12Device,
     heap: D3D12_HEAP_TYPE,
     state: D3D12_RESOURCE_STATES,
-    texture: bool,
+    texture: Option<Variant>,
 ) -> Result<ID3D12Resource> {
     let properties = D3D12_HEAP_PROPERTIES {
         Type: heap,
@@ -83,10 +119,10 @@ fn resource(
         Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
         ..Default::default()
     };
-    if texture {
+    if let Some(variant) = texture {
         desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        desc.Width = 1;
-        desc.Format = DXGI_FORMAT_R32_UINT;
+        desc.Width = u64::from(variant.width());
+        desc.Format = variant.format();
         desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
     }
@@ -118,7 +154,7 @@ fn native(layout: Layout) -> Result<D3D12_RESOURCE_STATES> {
 }
 
 impl Warp {
-    fn new(indexed: bool) -> Result<Self> {
+    fn new(variant: Variant) -> Result<Self> {
         let mut device = None;
         // SAFETY: request the Microsoft software adapter with a typed COM
         // out parameter. No hardware or swap chain is required.
@@ -132,44 +168,45 @@ impl Warp {
             &device,
             D3D12_HEAP_TYPE_UPLOAD,
             D3D12_RESOURCE_STATE_GENERIC_READ,
-            false,
+            None,
         )?;
         let input = resource(
             &device,
             D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_COMMON,
-            false,
+            None,
         )?;
         let output = resource(
             &device,
             D3D12_HEAP_TYPE_DEFAULT,
             D3D12_RESOURCE_STATE_COMMON,
-            true,
+            Some(variant),
         )?;
         let readback = resource(
             &device,
             D3D12_HEAP_TYPE_READBACK,
             D3D12_RESOURCE_STATE_COPY_DEST,
-            false,
+            None,
         )?;
         let desc = D3D12_DESCRIPTOR_HEAP_DESC {
             Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
             NumDescriptors: 1,
             ..Default::default()
         };
-        // SAFETY: first 4 bytes of the 256-byte upload buffer before GPU use;
-        // the heap has one RTV, retained alongside its matching 1x1 texture.
+        // SAFETY: first 16 bytes of the 256-byte upload buffer before GPU use;
+        // the heap has one RTV, retained alongside its matching one-row texture.
         let rtv = unsafe {
             let mut mapped = std::ptr::null_mut();
             upload.Map(0, Some(&D3D12_RANGE::default()), Some(&mut mapped))?;
-            mapped.cast::<u32>().write_unaligned(WORD);
-            upload.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 4 }));
+            mapped.cast::<[u32; 4]>().write_unaligned(variant.words());
+            upload.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 16 }));
             let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&desc)?;
             device.CreateRenderTargetView(&output, None, heap.GetCPUDescriptorHandleForHeapStart());
             heap
         };
-        let binding = pipeline::make(&device, &input, indexed)?;
+        let binding = pipeline::make(&device, &input, variant)?;
         Ok(Self {
+            variant,
             graphics: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_DIRECT)?,
             copy: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_COPY)?,
             device,
@@ -228,7 +265,7 @@ impl Warp {
 
     fn draw(&mut self, list: &ID3D12GraphicsCommandList) {
         let viewport = D3D12_VIEWPORT {
-            Width: 1.,
+            Width: self.variant.width() as f32,
             Height: 1.,
             MaxDepth: 1.,
             ..Default::default()
@@ -236,10 +273,10 @@ impl Warp {
         let rect = RECT {
             left: 0,
             top: 0,
-            right: 1,
+            right: self.variant.width() as i32,
             bottom: 1,
         };
-        // SAFETY: matching PSO, pixel-visible t0 root SRV and integer RTV.
+        // SAFETY: matching PSO, pixel-visible t0 SRV and one-row RTV.
         // All referenced objects remain owned through both queue completions.
         unsafe {
             list.SetPipelineState(&self.binding.native.pso);
@@ -279,8 +316,8 @@ impl Warp {
                 PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
                     Offset: 0,
                     Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
-                        Format: DXGI_FORMAT_R32_UINT,
-                        Width: 1,
+                        Format: self.variant.format(),
+                        Width: self.variant.width(),
                         Height: 1,
                         Depth: 1,
                         RowPitch: 256,
@@ -317,19 +354,26 @@ impl Warp {
         }
     }
 
-    fn pixel(&self) -> Result<u32> {
+    fn pixels(&self) -> Result<Vec<u32>> {
+        let width = self.variant.width() as usize;
+        let mut words = Vec::with_capacity(width);
         let mut mapped = std::ptr::null_mut();
-        // SAFETY: called only after observed copy completion. Read four bytes
+        // SAFETY: called only after observed copy completion. Read 1-4 words
         // from the first row and finish the mapping without writing.
         unsafe {
             self.readback.Map(
                 0,
-                Some(&D3D12_RANGE { Begin: 0, End: 4 }),
+                Some(&D3D12_RANGE {
+                    Begin: 0,
+                    End: width * 4,
+                }),
                 Some(&mut mapped),
             )?;
-            let word = mapped.cast::<u32>().read_unaligned();
+            for i in 0..width {
+                words.push(mapped.cast::<u32>().add(i).read_unaligned());
+            }
             self.readback.Unmap(0, Some(&D3D12_RANGE::default()));
-            Ok(word)
+            Ok(words)
         }
     }
 }
@@ -384,7 +428,13 @@ impl Device for Warp {
                 } if usage.resource == INPUT && lane == Lane::Copy => {
                     // SAFETY: copy the initialized word between distinct buffers.
                     unsafe {
-                        list.CopyBufferRegion(&self.input, 0, &self.upload, 0, 4);
+                        list.CopyBufferRegion(
+                            &self.input,
+                            0,
+                            &self.upload,
+                            0,
+                            u64::from(self.variant.width()) * 4,
+                        );
                     }
                     self.calls.push(Call::Upload);
                 }
@@ -424,14 +474,15 @@ impl Device for Warp {
 /// the shader result to the mock. Run in a short-lived smoke-test process:
 /// on uncertain GPU failure the in-flight session is quarantined until exit.
 pub fn warp_smoke() -> std::result::Result<(), String> {
-    run(false)?;
-    run(true)
+    run(Variant::Direct)?;
+    run(Variant::Indexed)?;
+    sdr()
 }
 
-fn run(indexed: bool) -> std::result::Result<(), String> {
+fn run(variant: Variant) -> std::result::Result<(), String> {
     let (expected, word) = fixture::reference();
-    let (mut ledger, passes) = fixture::workload();
-    let device = Warp::new(indexed).map_err(|e| format!("WARP setup: {e:?}"))?;
+    let (mut ledger, passes) = fixture::workload(variant.width());
+    let device = Warp::new(variant).map_err(|e| format!("WARP setup: {e:?}"))?;
     let mut executor = ManuallyDrop::new(Executor::new(device, &ledger));
     let points =
         fixture::replay(&mut executor, &ledger, &passes).map_err(|e| format!("submit: {e:?}"))?;
@@ -456,19 +507,49 @@ fn run(indexed: bool) -> std::result::Result<(), String> {
             actual.calls
         ));
     }
-    let pixel = actual.pixel().map_err(|e| format!("map: {e:?}"))?;
-    if pixel != word {
-        return Err(format!("pixel mismatch: {pixel:#x} != {word:#x}"));
+    let pixels = actual.pixels().map_err(|e| format!("map: {e:?}"))?;
+    let reference = match variant {
+        Variant::Sdr(s) => s.checkpoints().map(u32::from_le_bytes).to_vec(),
+        _ => vec![word],
+    };
+    if pixels != reference {
+        return Err(format!("pixel mismatch: {pixels:#x?} != {reference:#x?}"));
     }
     Ok(())
 }
 
 #[test]
 fn warp_matches_mock_trace_and_pixel() {
-    run(false).unwrap();
+    run(Variant::Direct).unwrap();
 }
 
 #[test]
 fn indexed_table_matches_mock_with_cached_pipeline() {
-    run(true).unwrap();
+    run(Variant::Indexed).unwrap();
+}
+
+fn sdr() -> std::result::Result<(), String> {
+    let mut panels = Panels::default();
+    for frame in 0..4 {
+        if frame == 1 || frame == 3 {
+            panels.f10();
+        }
+        if frame == 2 {
+            panels.f9();
+        }
+        let snapshot = panels.snapshot(
+            frame,
+            [23, 74, 191, 255],
+            [229, 3, 92, 121],
+            [87, 184, 227, 198],
+            [255, 241, 70, 174],
+        );
+        run(Variant::Sdr(snapshot)).map_err(|e| format!("SDR frame {frame}: {e}"))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn sdr_scene_ui_settings_and_performance_match_each_checkpoint() {
+    sdr().unwrap();
 }

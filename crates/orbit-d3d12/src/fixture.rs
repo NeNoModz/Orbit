@@ -22,9 +22,7 @@ pub const OUTPUT: ResourceId = ResourceId {
 };
 pub const WORD: u32 = 0x1234_abcd;
 pub const SOURCE: Binding = Binding(19);
-pub const RAW_WORD: &[u8] = b"raw-u32/offset=0/count=1";
-
-pub fn table() -> Table {
+pub fn table(count: u32) -> Table {
     let layout = BindingLayout::new(&[Slot {
         binding: SOURCE,
         kind: Kind::Read,
@@ -39,7 +37,9 @@ pub fn table() -> Table {
             kind: Kind::Read,
             resource: INPUT,
             backing: u64::from(INPUT.index),
-            view: RAW_WORD.into(),
+            view: format!("raw-u32/offset=0/count={count}")
+                .into_bytes()
+                .into(),
         },
     )
     .unwrap();
@@ -57,7 +57,7 @@ pub enum Call {
     Signal(Lane, u64),
 }
 
-pub fn workload() -> (Ledger, [Compiled; 3]) {
+pub fn workload(count: u32) -> (Ledger, [Compiled; 3]) {
     let mut ledger = Ledger::new(1);
     let mut states = States::default();
     for id in [INPUT, OUTPUT] {
@@ -67,7 +67,7 @@ pub fn workload() -> (Ledger, [Compiled; 3]) {
                 Backing {
                     allocation: u64::from(id.index),
                     start: 0,
-                    end: 4,
+                    end: 4 * u64::from(count),
                 },
                 true,
                 &[Common],
@@ -101,7 +101,7 @@ pub fn workload() -> (Ledger, [Compiled; 3]) {
         Graphics,
         &[
             Op::Access {
-                usage: Use::read(table().bindings()[&SOURCE]),
+                usage: Use::read(table(count).bindings()[&SOURCE]),
                 layout: ShaderRead,
             },
             Op::Access {
@@ -198,7 +198,7 @@ impl Device for Mock {
 }
 
 pub fn reference() -> (Vec<Call>, u32) {
-    let (mut ledger, passes) = workload();
+    let (mut ledger, passes) = workload(1);
     let mut executor = Executor::new(Mock::default(), &ledger);
     let points = replay(&mut executor, &ledger, &passes).unwrap();
     assert_eq!(executor.collect(&ledger), 0);

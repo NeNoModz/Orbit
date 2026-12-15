@@ -1,6 +1,6 @@
-//! Single pixel integer draw. The shader must read the uploaded GPU buffer;
-//! clearing the target to the input word would not satisfy the readback.
+//! Integer draw control and SDR composition checkpoints.
 
+use super::Variant;
 use crate::fixture;
 use orbit_renderer::binding::{Descriptor, Kind, Table};
 use orbit_renderer::pipeline::{PipelineCache, PipelineKey, Program};
@@ -19,6 +19,21 @@ float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(id == 2 ? 3.0 : -1.0, id == 1 ? 3.0 : -1.0, 0.0, 1.0);
 }
 uint ps() : SV_Target0 { return source.Load(0) ^ 0xffffu; }
+uint3 rgb(uint packed) {
+    return uint3(packed, packed >> 8, packed >> 16) & 255u;
+}
+uint3 over(uint3 base, uint layer) {
+    uint alpha = layer >> 24;
+    return (base * (255u - alpha) + rgb(layer) * alpha + 127u) / 255u;
+}
+float4 compose(float4 pos : SV_Position) : SV_Target0 {
+    uint checkpoint = (uint)pos.x;
+    uint3 color = rgb(source.Load(0));
+    if (checkpoint >= 1) color = over(color, source.Load(4));
+    if (checkpoint >= 2) color = over(color, source.Load(8));
+    if (checkpoint >= 3) color = over(color, source.Load(12));
+    return float4(float3(color) / 255.0, 1.0);
+}
 "#;
 
 fn shader(entry: PCSTR, target: PCSTR) -> Result<ID3DBlob> {
@@ -61,28 +76,38 @@ pub(super) struct Draw {
 
 const DIRECT: &[u8] = b"v1/triangle/no-cull/no-depth/r32uint/x1/root-srv";
 const TABLE: &[u8] = b"v1/triangle/no-cull/no-depth/r32uint/x1/table-srv";
+const SDR: &[u8] = b"v1/triangle/no-cull/no-depth/rgba8unorm/x1/table-srv";
 
-fn translate(table: &Table, indexed: bool) -> Result<PipelineKey> {
+fn translate(table: &Table, variant: Variant) -> Result<PipelineKey> {
     let vs = shader(s!("vs"), s!("vs_5_0"))?;
-    let ps = shader(s!("ps"), s!("ps_5_0"))?;
+    let (entry, state) = match variant {
+        Variant::Direct => (s!("ps"), DIRECT),
+        Variant::Indexed => (s!("ps"), TABLE),
+        Variant::Sdr(_) => (s!("compose"), SDR),
+    };
+    let ps = shader(entry, s!("ps_5_0"))?;
     Ok(PipelineKey {
         layout: table.layout().clone(),
         program: Program::Graphics {
             vertex: bytes(&vs).into(),
             pixel: bytes(&ps).into(),
         },
-        state: if indexed { TABLE } else { DIRECT }.into(),
+        state: state.into(),
     })
 }
 
-pub(super) fn make(device: &ID3D12Device, input: &ID3D12Resource, indexed: bool) -> Result<Draw> {
-    let table = fixture::table();
+pub(super) fn make(
+    device: &ID3D12Device,
+    input: &ID3D12Resource,
+    variant: Variant,
+) -> Result<Draw> {
+    let table = fixture::table(variant.width());
     if !matches!(table.descriptors(),[Descriptor::View{kind:Kind::Read,resource,backing,view}]
-        if *resource==fixture::INPUT && *backing==u64::from(resource.index) && view.as_ref()==fixture::RAW_WORD)
+        if *resource==fixture::INPUT && *backing==u64::from(resource.index) && view.as_ref()==format!("raw-u32/offset=0/count={}",variant.width()).as_bytes())
     {
         return Err(E_INVALIDARG.into());
     }
-    let key = translate(&table, indexed)?;
+    let key = translate(&table, variant)?;
     let mut cache = PipelineCache::default();
     let cold = cache.get_or_create(&key, |key| create(device, key))?;
     // Exercise the actual ready path. A miss here must not silently recompile.
@@ -90,7 +115,7 @@ pub(super) fn make(device: &ID3D12Device, input: &ID3D12Resource, indexed: bool)
     if !Arc::ptr_eq(&cold, &native) {
         return Err(E_INVALIDARG.into());
     }
-    let heap = if indexed {
+    let heap = if !matches!(variant, Variant::Direct) {
         let desc = D3D12_DESCRIPTOR_HEAP_DESC {
             Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
             NumDescriptors: 1,
@@ -103,13 +128,13 @@ pub(super) fn make(device: &ID3D12Device, input: &ID3D12Resource, indexed: bool)
             Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
                 Buffer: D3D12_BUFFER_SRV {
-                    NumElements: 1,
+                    NumElements: variant.width(),
                     Flags: D3D12_BUFFER_SRV_FLAG_RAW,
                     ..Default::default()
                 },
             },
         };
-        // SAFETY: one raw four-byte SRV in the sole shader-visible slot.
+        // SAFETY: a raw SRV covering one or four words in the sole visible slot.
         // Input and heap are both retained until the draw retires.
         unsafe {
             let heap: ID3D12DescriptorHeap = device.CreateDescriptorHeap(&desc)?;
@@ -140,7 +165,7 @@ fn create(device: &ID3D12Device, key: &PipelineKey) -> Result<Native> {
         RegisterSpace: slot.space,
         OffsetInDescriptorsFromTableStart: 0,
     };
-    let parameter = if key.state.as_ref() == TABLE {
+    let parameter = if key.state.as_ref() == TABLE || key.state.as_ref() == SDR {
         D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
@@ -226,7 +251,11 @@ fn create(device: &ID3D12Device, key: &PipelineKey) -> Result<Native> {
         },
         ..Default::default()
     };
-    desc.RTVFormats[0] = DXGI_FORMAT_R32_UINT;
+    desc.RTVFormats[0] = if key.state.as_ref() == SDR {
+        windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM
+    } else {
+        DXGI_FORMAT_R32_UINT
+    };
     // SAFETY: both shader blobs and the signature outlive synchronous PSO
     // creation. Release the descriptor's cloned COM ref once, even on failure.
     let pipeline = unsafe {

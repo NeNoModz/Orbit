@@ -27,9 +27,7 @@ notices.
    Windows adapter tests an upload, draw and readback against a mock trace.
 5. Neutral descriptor tables and pipeline leases: synthetic graphics binding and
    shader translation through the external adapter, not live title conversion.
-6. Shadow plan beside the legacy renderer: an adapter records the live submission stream
-   and compares the Orbit plan with what the legacy host did, with no second
-   submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
+6. Offline order and cut comparison only. The live shadow hook stays cancelled.
 7. Presentation and overlays: port F10 settings and the F9 performance panel with
    ordinary presentation first, then test XeFG and paced FSR/DLSS frame generation
    separately. One pacer per session.
@@ -165,6 +163,14 @@ dynamic page reuse, preload and first-use timing require separate validation.
 Do not activate this test adapter for gameplay or infer faster draws from a cache hit.
 
 ## Presentation and overlay port (required before cutover)
+
+The synthetic SDR test now uses four independent RGBA8 samples (scene, interface,
+settings and performance). A WARP shader writes one row of four checkpoint pixels:
+scene, diagnostic capture before panels, settings, and final screenshot. Compare all
+bytes with the CPU model for panels off, F10 alone, both and F9 alone. The standalone
+state contract covers F9 mode changes, HUD item selection and F10 input suppression
+until all controls are released. It does not poll input or implement either live panel.
+No HWND, swap chain, actual Present, pacing, HDR or game pixels are exercised here.
 
 Keep F10 settings input, focus, keyboard/controller navigation, rebinding, live
 changes, restart/reset actions and persistence in an outer adapter. Use
