@@ -1,5 +1,5 @@
 # Orbit
-Ultra performance and ultra graphical compatibility layer 
+HEAVILY OPTIMIZED AND MODIFIED FORK OF JAXE: AMD COMPATIBILITY TESTED NVIDIA UNTESTED 
 
 ## Aurora 0.14 • Experimental Windows x64 build
 
