@@ -1,0 +1,10 @@
+[package]
+name = "orbit-renderer"
+description = "Orbit-owned renderer core: device-independent frame contract, planner and validator. No jaxe-* dependencies."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
