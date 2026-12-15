@@ -6,6 +6,9 @@ use crate::{Access, ResourceId, Use};
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+mod compiler;
+pub use compiler::{CompileError, Compiled, Compiler};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     Common,

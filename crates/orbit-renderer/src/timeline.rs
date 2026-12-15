@@ -93,6 +93,19 @@ impl Ledger {
         self.validate(point).is_ok() && self.tracks[point.lane as usize].completed >= point.value
     }
 
+    /// All physical producers at this exact cut, including setup or external
+    /// signals issued outside the resource compiler.
+    pub(crate) fn latest(&self) -> impl Iterator<Item = Point> + '_ {
+        LANES.into_iter().filter_map(|lane| {
+            let value = self.tracks[lane as usize].issued;
+            (value != 0).then_some(Point {
+                epoch: self.epoch,
+                lane,
+                value,
+            })
+        })
+    }
+
     /// Commit one simulated signal. All dependencies must already be issued;
     /// unresolved title gates must stay outside this ledger. Validation is atomic.
     pub fn issue(&mut self, lane: Lane, dependencies: &[Point]) -> Result<Boundary, TimelineError> {

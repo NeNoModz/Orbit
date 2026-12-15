@@ -21,8 +21,8 @@ notices.
    subresource overlap. Runs without a GPU.
 2. Ordered packet IR (implemented, synthetic replay only): `packet` and `stream` record
    immutable list parts and resolve them per submission. No renderer hook or device calls.
-3. Physical queue ledger and multi-domain retirement (implemented, simulation only).
-   The resource-state compiler and automatic dependency derivation are still pending.
+3. Physical queue ledger, multi-domain retirement and hybrid resource-state compiler
+   (implemented for normalized device-free fixtures). No native barrier emission.
 4. Shadow plan beside the legacy renderer: an adapter records the live submission stream
    and compares the Orbit plan with what the legacy host did, with no second
    submission. Reuse `tools/submission-shadow` (on `experimental-three`) for the comparison.
@@ -84,6 +84,37 @@ a separate safe cancellation path. Neither Present return nor timeout proves dis
 domains against every completion mask, seeded multi-value interleavings, stale
 epochs and explicit CPU visibility. These tests validate supplied evidence, not a
 device's execution or the completeness of a future adapter's dependency declarations.
+
+## Hybrid state compilation
+
+Register known layouts in `state::States` using flattened mip/layer/plane indices
+and half-open byte ranges in a physical allocation. Overlapping aliases cannot both
+be active. A declared alias handoff switches the active identity and entry layout;
+it neither allocates memory nor proves that the contents are initialized.
+
+An adapter must normalize each ordered pass into `state::Op` declarations. Split at
+stream cuts, specify exact entry/exit transitions where required, and retain the
+original command payloads separately. Use `Owner::Imported` for title work: every
+declared transition and access is checked, never silently repaired. For
+`Owner::Orbit` the compiler may insert missing transitions and UAV ordering before
+accesses. Twin copies require distinct active resources and matching span sizes.
+Only a verified restoration contract permits an opaque call. Unsupported states or
+unknown postconditions stay on the legacy path.
+
+`States::preview` simulates on a private snapshot. Use one persistent
+`state::Compiler` with one ledger, calling `compile` at each selected boundary.
+It merges explicit producer obligations with dependencies from prior subresource
+writers and readers, including exclusive layout changes between reads. Global,
+alias and opaque operations order all lanes conservatively. A rejected pass
+publishes neither a new physical signal nor a state change. No new aliasing,
+pass reordering, scheduling or command merging is attempted.
+
+`cargo test -p orbit-renderer --test state --test hazards` checks ordered barriers,
+postconditions and wait reachability, including seeded ranges. These tests model
+semantics, not native queue capabilities, sync masks, device layout encodings or
+presentation. A live adapter must validate those and restore imported resources
+around owned passes. Full snapshot copying is a reference implementation, not a
+measured production hot path. The acceptance gates below still apply.
 
 ## Rules carried over
 
