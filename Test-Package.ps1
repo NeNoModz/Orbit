@@ -46,6 +46,8 @@ $build | ConvertTo-Json -Compress | Write-Output
 $parseErrors=$null; $tokens=$null
 $runtimeAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'jaxe.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors.Count){throw 'Packaged runtime did not parse'}
+$runtimeText=Get-Content -Raw (Join-Path $path 'jaxe.ps1')
+if($runtimeText -match 'workers\.dev|JAXE_REPORT_URL|jaxe-launcher'){throw 'Jaxe crash relay or launcher identity in Play package'}
 $toolFunctions=@($runtimeAst.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in 'Start-Benchmark','Invoke-Tune','Measure-RunFps'},$true))
 if($toolFunctions.Count -or @($runtimeAst.ParamBlock.Parameters | Where-Object {$_.Name.VariablePath.UserPath -in 'Benchmark','Tune'}).Count){throw 'Benchmark tools in Play package'}
 $frontend=Get-Content -Raw Aurora.ps1

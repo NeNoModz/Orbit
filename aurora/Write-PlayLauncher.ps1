@@ -41,6 +41,19 @@ foreach($edit in ($edits | Sort-Object { [int]$_.Start } -Descending)){
     $text=$text.Remove($edit.Start,$edit.End-$edit.Start).Insert($edit.Start,$edit.Text)
     $previousStart=$edit.Start
 }
+# Aurora identity: no crash relay, jaxe-branded dialog title or user agent in the Play runtime.
+$relay="`$ReportUrl = 'https://jaxe-report-relay.jaxe-reports.workers.dev/v1/report'"
+if(([regex]::Matches($text,[regex]::Escape($relay))).Count -ne 1){throw 'Expected one crash relay address'}
+$text=$text.Replace($relay,"`$ReportUrl = ''")
+$override='if ($env:JAXE_REPORT_URL -match ''^https://'') { $ReportUrl = $env:JAXE_REPORT_URL }'
+if(([regex]::Matches($text,[regex]::Escape($override))).Count -ne 1){throw 'Expected one crash relay override'}
+$text=$text.Replace($override,'# Aurora: crash reports stay off.')
+$agent='jaxe-launcher'
+if(!$text.Contains($agent)){throw 'Expected launcher user agents'}
+$text=$text.Replace($agent,'aurora-launcher')
+$title="[Windows.Forms.MessageBox]::Show(`$text, 'jaxe', `$buttons, `$icon)"
+if(([regex]::Matches($text,[regex]::Escape($title))).Count -lt 1){throw 'Expected launcher dialog title'}
+$text=$text.Replace($title,"[Windows.Forms.MessageBox]::Show(`$text, 'Aurora', `$buttons, `$icon)")
 $null=Parse-Launcher $text
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
 Write-Output "Wrote play-only runtime $Destination ($($text.Length) characters)"
