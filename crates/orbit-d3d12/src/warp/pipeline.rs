@@ -65,8 +65,8 @@ fn bytes(blob: &ID3DBlob) -> &[u8] {
 }
 
 pub(super) struct Native {
-    pub root: ID3D12RootSignature,
     pub pso: ID3D12PipelineState,
+    pub root: ID3D12RootSignature,
 }
 
 pub(super) struct Draw {

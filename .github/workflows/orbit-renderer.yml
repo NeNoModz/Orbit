@@ -25,4 +25,12 @@ jobs:
       - name: Strict lint
         run: cargo clippy --locked -p orbit-renderer -p orbit-d3d12 --all-targets -- -D warnings
       - name: Run core, mock and WARP trace and pixel comparisons
-        run: cargo test --locked -p orbit-renderer -p orbit-d3d12
+        run: cargo test --locked -p orbit-renderer -p orbit-d3d12 -- --test-threads=1 --nocapture
+      - name: Repeat WARP session teardown with parallel callers
+        shell: pwsh
+        run: |
+          foreach ($iteration in 1..12) {
+            Write-Host "WARP process $iteration"
+            cargo test --locked -p orbit-d3d12 --lib warp:: -- --test-threads=3 --nocapture
+            if ($LASTEXITCODE -ne 0) { throw "WARP stress failed at process $iteration" }
+          }

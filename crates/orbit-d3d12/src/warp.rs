@@ -8,6 +8,7 @@ use orbit_renderer::presentation::{Panels, Pixel, Snapshot};
 use orbit_renderer::state::{Barrier, Compiled, Layout, Op, Span};
 use orbit_renderer::timeline::{Lane, Point};
 use std::mem::ManuallyDrop;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{E_FAIL, E_INVALIDARG, RECT};
 use windows::Win32::Graphics::Direct3D::{
@@ -76,22 +77,26 @@ impl Queue {
 
 struct Pair {
     lane: Lane,
-    allocator: ID3D12CommandAllocator,
     list: ID3D12GraphicsCommandList,
+    allocator: ID3D12CommandAllocator,
 }
 
+// Rust drops fields in declaration order. The recording pool is outside this
+// struct and destroyed first. Drain queues before dropping these objects.
 struct Warp {
     variant: Variant,
-    device: ID3D12Device,
     graphics: Queue,
     copy: Queue,
+    binding: pipeline::Draw,
+    rtv: ID3D12DescriptorHeap,
     upload: ID3D12Resource,
     input: ID3D12Resource,
     output: ID3D12Resource,
     readback: ID3D12Resource,
-    rtv: ID3D12DescriptorHeap,
-    binding: pipeline::Draw,
     calls: Vec<Call>,
+    device: ID3D12Device,
+    _adapter: IDXGIAdapter,
+    _factory: IDXGIFactory4,
 }
 
 fn resource(
@@ -158,11 +163,12 @@ impl Warp {
         let mut device = None;
         // SAFETY: request the Microsoft software adapter with a typed COM
         // out parameter. No hardware or swap chain is required.
-        unsafe {
+        let (factory, adapter) = unsafe {
             let factory: IDXGIFactory4 = CreateDXGIFactory2(Default::default())?;
             let adapter: IDXGIAdapter = factory.EnumWarpAdapter()?;
             D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device)?;
-        }
+            (factory, adapter)
+        };
         let device: ID3D12Device = device.ok_or_else(|| Error::from(E_FAIL))?;
         let upload = resource(
             &device,
@@ -210,6 +216,8 @@ impl Warp {
             graphics: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_DIRECT)?,
             copy: Queue::new(&device, D3D12_COMMAND_LIST_TYPE_COPY)?,
             device,
+            _adapter: adapter,
+            _factory: factory,
             upload,
             input,
             output,
@@ -378,7 +386,7 @@ impl Warp {
     }
 }
 
-impl Device for Warp {
+impl Device for &mut Warp {
     type Recording = Pair;
     type Error = Error;
     fn create(&mut self, lane: Lane) -> Result<Pair> {
@@ -480,10 +488,23 @@ pub fn warp_smoke() -> std::result::Result<(), String> {
 }
 
 fn run(variant: Variant) -> std::result::Result<(), String> {
+    // WARP fixtures share a process and adapter. Never overlap device setup,
+    // recording or final COM releases, even when the test runner is parallel.
+    // This guard belongs to the isolated smoke harness, not a render loop.
+    static SESSION: Mutex<bool> = Mutex::new(true);
+    let mut healthy = SESSION.lock().map_err(|_| "WARP fixture panicked")?;
+    if !*healthy {
+        return Err("previous WARP session quarantined".into());
+    }
     let (expected, word) = fixture::reference();
     let (mut ledger, passes) = fixture::workload(variant.width());
     let device = Warp::new(variant).map_err(|e| format!("WARP setup: {e:?}"))?;
-    let mut executor = ManuallyDrop::new(Executor::new(device, &ledger));
+    // Keep both owners quarantined across any uncertain submit/wait error.
+    // The executor borrows the device so even its idle lists and allocators
+    // must be gone before the binding heaps, resources and device can drop.
+    *healthy = false;
+    let mut device = ManuallyDrop::new(device);
+    let mut executor = ManuallyDrop::new(Executor::new(&mut *device, &ledger));
     let points =
         fixture::replay(&mut executor, &ledger, &passes).map_err(|e| format!("submit: {e:?}"))?;
     for point in points {
@@ -499,8 +520,9 @@ fn run(variant: Variant) -> std::result::Result<(), String> {
     if executor.pending() != 0 {
         return Err("unfinished WARP leases".into());
     }
-    let executor = ManuallyDrop::into_inner(executor);
-    let actual = executor.device();
+    drop(ManuallyDrop::into_inner(executor));
+    let actual = ManuallyDrop::into_inner(device);
+    *healthy = true;
     if actual.calls != expected {
         return Err(format!(
             "trace mismatch: {:?} != {expected:?}",
