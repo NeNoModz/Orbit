@@ -292,6 +292,7 @@ dependencies = [
  "jaxe-pipeline",
  "jaxe-shader",
  "jaxe-tracy",
+ "orbit-renderer",
  "smallvec",
  "tracing",
  "windows",

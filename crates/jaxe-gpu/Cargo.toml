@@ -8,6 +8,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+orbit-renderer = { path = "../orbit-renderer", optional = true }
 blake3.workspace = true
 smallvec.workspace = true
 zlib-rs.workspace = true
@@ -42,6 +43,7 @@ windows = { workspace = true, features = [
 cc = "1"
 
 [features]
+orbit-live = ["dep:orbit-renderer"]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
 diagnostics = []
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.

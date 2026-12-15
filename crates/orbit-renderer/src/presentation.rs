@@ -1,5 +1,39 @@
-//! Synthetic SDR composition contract. No window, input polling or Present.
+//! Window policy and synthetic SDR composition. No window, input polling or Present.
 //! The adapter owns menu navigation, persistence and rasterizing panel text.
+
+/// The host supplies actual support and the user's override. This policy
+/// covers windowed/borderless flip-discard at interval zero only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowFlip {
+    pub buffers: u32,
+    pub tearing: bool,
+}
+
+impl WindowFlip {
+    pub fn plan(size: [u32; 2], supported: bool, disabled: bool) -> Option<Self> {
+        if size.contains(&0) {
+            return None;
+        }
+        Some(Self {
+            buffers: 3,
+            tearing: supported && !disabled,
+        })
+    }
+}
+
+#[test]
+fn window_policy_preserves_override_and_rejects_implicit_sizes() {
+    for supported in [true, false] {
+        for disabled in [true, false] {
+            let plan = WindowFlip::plan([1920, 1080], supported, disabled).unwrap();
+            assert_eq!(plan.buffers, 3);
+            assert_eq!(plan.tearing, (supported, disabled) == (true, false));
+            for size in [[0, 0], [4, 0], [0, 1]] {
+                assert_eq!(WindowFlip::plan(size, supported, disabled), None);
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Performance {

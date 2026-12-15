@@ -43,7 +43,13 @@ fn supports_tearing(factory: &IDXGIFactory4) -> bool {
 }
 
 fn present(mut gpu: &mut Warp, reference: &[u32], allow: bool) -> Result<()> {
-    let tearing = allow && supports_tearing(&gpu._factory);
+    let plan = orbit_renderer::presentation::WindowFlip::plan(
+        [4, 1],
+        supports_tearing(&gpu._factory),
+        !allow,
+    )
+    .ok_or_else(|| Error::from(E_INVALIDARG))?;
+    let tearing = plan.tearing;
     let desc = DXGI_SWAP_CHAIN_DESC1 {
         Width: 4,
         Height: 1,
@@ -53,7 +59,7 @@ fn present(mut gpu: &mut Warp, reference: &[u32], allow: bool) -> Result<()> {
             Quality: 0,
         },
         BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        BufferCount: 3,
+        BufferCount: plan.buffers,
         Scaling: DXGI_SCALING_STRETCH,
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
         AlphaMode: DXGI_ALPHA_MODE_IGNORE,

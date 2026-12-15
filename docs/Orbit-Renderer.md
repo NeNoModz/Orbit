@@ -14,6 +14,22 @@ the neutral contract in this crate, never the other way round. A clean dependenc
 not evidence of licensing independence. Reused jaxe code stays GPL-3.0-or-later with its
 notices.
 
+## Experimental live compatibility policy
+
+Stock builds do not include this bridge. A Windows developer build can opt in
+with `cargo build --locked -p jaxe --features orbit-live` and the exact
+process environment value `ORBIT_RENDERER=orbit` before starting that binary
+directly or through its launcher. Unset the variable and restart to roll back.
+Unknown values and missing selections use jaxe. The environment is read once;
+do not toggle it within a running session. There is no new persisted setting.
+
+The first live decision is the windowed flip policy: three buffers and
+capability-checked tearing respecting the existing no-tearing override. Implicit
+dimensions stay with the legacy decision. The optical and native frame paths
+still share the existing host, not a second device or shadow submission.
+Orbit's synthetic D3D12 adapter is not linked to the title. CI builds both
+executables but does not launch a title or establish hardware parity.
+
 ## Milestones
 
 1. Contract and planner (done here): `Frame`, `Command`, `Use`, `ResourceId` with
