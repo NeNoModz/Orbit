@@ -40,11 +40,20 @@ public static class NativePlayProbe {
         # the canonical Rust planner. It must use the prepared fallback once.
         $intro=if($pass -eq 1){'Skip'}else{'skip'}
         $ini+@("Intro=$intro") | Set-Content -LiteralPath "$fixture\jaxe.ini" -Encoding UTF8
-        $proc=Start-Process -FilePath "$fixture\Aurora-Launcher.exe" -ArgumentList '--play' -WorkingDirectory $fixture -RedirectStandardOutput "$fixture\owner-$pass.txt" -RedirectStandardError "$fixture\errors-$pass.txt" -PassThru
+        $start=New-Object System.Diagnostics.ProcessStartInfo
+        $start.FileName="$fixture\Aurora-Launcher.exe"
+        $start.Arguments='--play'
+        $start.WorkingDirectory=$fixture
+        $start.UseShellExecute=$false
+        $start.RedirectStandardOutput=$true
+        $start.RedirectStandardError=$true
+        $proc=[Diagnostics.Process]::Start($start)
+        $out=$proc.StandardOutput.ReadToEndAsync()
+        $err=$proc.StandardError.ReadToEndAsync()
         if(!$proc.WaitForExit(60000)){$proc.Kill();throw "Native test timeout $pass"}
         $proc.WaitForExit()
-        if($proc.ExitCode -ne 0){throw "Native test failed: $(Get-Content -Raw "$fixture\errors-$pass.txt")"}
-        $owner=Get-Content -Raw "$fixture\owner-$pass.txt"
+        if($proc.ExitCode -ne 0){throw "Native test failed ($($proc.ExitCode)): $($err.Result)"}
+        $owner=$out.Result
         if($owner.Trim() -cne "Aurora launch owner: $expected"){throw "Wrong launch owner $owner on $pass"}
         for($retry=0; $retry -lt 100 -and !(Test-Path "$fixture\done.txt"); $retry++){Start-Sleep -Milliseconds 50}
         if((Get-Content -Raw "$fixture\count.txt") -ne ('1'*$pass)){throw 'Missing or duplicate game launch'}
