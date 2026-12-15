@@ -196,8 +196,8 @@ including a second run after editing an existing graphics value.
 
 F10 uses Aurora Settings with the launcher palette and a mint focus stripe.
 The F9 display uses Aurora worker labels and version, and the pipeline
-banner uses the same accent. Only displayed names change. Keep bin/jaxe.exe,
-jaxe.ps1, jaxe.ini and the existing data and shader-cache paths in place.
+banner uses the same accent. The current package runs bin/Aurora.exe. Keep
+the packaged jaxe.ps1 compatibility script, jaxe.ini and existing data and shader-cache paths.
 
 The complete Windows x64 ZIP includes the launcher, engine, compiled shaders
 and overlay. No previous version or separate update is required. For a clean

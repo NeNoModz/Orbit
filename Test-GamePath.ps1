@@ -4,6 +4,18 @@ $ErrorActionPreference='Stop'
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ("Orbit "+[guid]::NewGuid()+" [Game]")
 [void][IO.Directory]::CreateDirectory($tmp)
 try {
+    & {
+        function Get-Process($Name,$ErrorAction) {
+            if($Name -notcontains 'Aurora' -or $Name -notcontains 'jaxe'){throw 'Missing process guard'}
+            [pscustomobject]@{ProcessName='Aurora';Path=(Join-Path $tmp 'bin\Aurora.exe')}
+            [pscustomobject]@{ProcessName='Aurora';Path='C:\Unrelated\Aurora.exe'}
+            [pscustomobject]@{ProcessName='jaxe';Path='C:\Legacy\bin\jaxe.exe'}
+        }
+        $found=@(Get-AuroraRuntime $tmp)
+        if($found.Count -ne 2 -or $found[0].Path -ne (Join-Path $tmp 'bin\Aurora.exe') -or $found[1].ProcessName -ne 'jaxe'){
+            throw 'Game process check did not isolate this installation and the legacy runtime'
+        }
+    }
     $exe=Join-Path $tmp 'game_scarlett_master.exe'
     $cfg=Join-Path $tmp 'MicrosoftGame.Config'
     [IO.File]::WriteAllText($exe,'')

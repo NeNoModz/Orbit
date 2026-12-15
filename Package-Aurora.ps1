@@ -8,7 +8,7 @@ $fsr=Join-Path $bin fsr
 $notice=Join-Path $out licenses
 if(Test-Path $out){throw 'Move the previous target/Aurora package before rebuilding.'}
 New-Item -Type Directory -Path $fsr,$notice -Force | Out-Null
-Copy-Item $Engine "$bin/jaxe.exe"
+Copy-Item $Engine "$bin/Aurora.exe"
 Copy-Item $Shaders "$bin/shader-replace" -Recurse
 Copy-Item aurora/aurora-sky.png,aurora/Aurora.ps1,release/GamePath.ps1,LICENSE,AURORA.md,UPSTREAM.md,bindings.ini,START.txt $out
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/jaxe.ps1"

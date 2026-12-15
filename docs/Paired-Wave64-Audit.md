@@ -34,7 +34,7 @@ Validation establishes accepted DXIL, not equivalent GPU output or speed.
 From an extracted package, in PowerShell:
 
 ```powershell
-.\bin\jaxe.exe translate --paired-audit pairing.csv --jobs 4 "C:\YourGame"
+.\bin\Aurora.exe translate --paired-audit pairing.csv --jobs 4 "C:\YourGame"
 ```
 
 This scans local shader containers, including supported uncompressed archive
@@ -73,7 +73,7 @@ For a runtime log showing 64 lanes, use a temporary PowerShell override:
 $previousWave = $env:JAXE_HOST_MAX_WAVE
 try {
     $env:JAXE_HOST_MAX_WAVE = '64'
-    .\bin\jaxe.exe translate --paired-audit pairing-amd64.csv --jobs 4 "C:\YourGame"
+    .\bin\Aurora.exe translate --paired-audit pairing-amd64.csv --jobs 4 "C:\YourGame"
 } finally {
     $env:JAXE_HOST_MAX_WAVE = $previousWave
 }

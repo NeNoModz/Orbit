@@ -53,3 +53,13 @@ It does not yet implement hardware discovery, arbitrary legacy INI parsing,
 summary/log rendering, cache and save effects, downloads or actual process
 creation. File contents, process quoting as observed by a child, real
 hardware behavior and a signed launch handoff remain separate gates.
+
+## Release identity audit
+
+| Boundary | Decision |
+| --- | --- |
+| Build and package | Stage 4a keeps the Cargo package and source directory intact until CI. Package-Aurora.ps1 installs the release binary as bin/Aurora.exe only. CLI, build-info product, localized advisor commands, log bundle name and game window captions use Aurora. |
+| Process and script | Aurora.cmd still pins the three generated or copied scripts via Build-Launcher.ps1. The headless jaxe.ps1 compatibility script starts Aurora.exe. WPF and the runtime recognize the legacy process and this installation's Aurora process. Test-Package checks the fresh manifest, exact executable, launch tokens, process, renderer and cache path. |
+| Retained identifiers | jaxe.ini and its backup, aurora-settings.json, JAXE_* environment, ORBIT_RENDERER=jaxe default selector, data/TITLE, logs, shader-cache, legacy local-app-data fallback, existing OptiScaler.jaxe marker and driver profile identifier stay in use. No migration or duplication of user data. |
+| External integrations | Driver profiles, shortcuts, mods and capture tools keyed to a filename may need Aurora.exe selected explicitly. The optional nv-profile command recognizes both names. Never modify a driver's settings automatically. Validate manually before promotion. |
+| Source and CI | Keep internal jaxe-* crates, GPL notices, LICENSE, UPSTREAM.md and upstream URLs. Build-Aurora and the active renderer workflows follow the current Cargo package. Historical launcher-check, overlay-update and draft workflows reference old pinned artifacts, not this release. Do not use those as release builders. |

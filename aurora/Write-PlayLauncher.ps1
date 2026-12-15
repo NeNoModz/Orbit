@@ -54,6 +54,13 @@ $text=$text.Replace($agent,'aurora-launcher')
 $title="[Windows.Forms.MessageBox]::Show(`$text, 'jaxe', `$buttons, `$icon)"
 if(([regex]::Matches($text,[regex]::Escape($title))).Count -lt 1){throw 'Expected launcher dialog title'}
 $text=$text.Replace($title,"[Windows.Forms.MessageBox]::Show(`$text, 'Aurora', `$buttons, `$icon)")
+# Keep the upstream source intact and fail closed if its launch anchors move.
+$engine='$Exe = Join-Path $Bin ''jaxe.exe'''
+$guard='Get-Process jaxe -ErrorAction SilentlyContinue'
+if(([regex]::Matches($text,[regex]::Escape($engine))).Count -ne 1 -or !$text.Contains($guard)){
+    throw 'Play engine or process guard changed'
+}
+$text=$text.Replace('jaxe.exe','Aurora.exe').Replace($guard,'Get-AuroraRuntime $Root')
 $null=Parse-Launcher $text
 [IO.File]::WriteAllText([IO.Path]::GetFullPath($Destination),$text,[Text.UTF8Encoding]::new($true))
 Write-Output "Wrote play-only runtime $Destination ($($text.Length) characters)"

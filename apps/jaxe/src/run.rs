@@ -593,7 +593,7 @@ fn timers(base: usize, size: usize) {
                 })
                 .collect();
             eprintln!(
-                "jaxe: the title's timers at {} ms: frame_us {} limiter {} frames {}; timers (time ms, frames, step s, step ms): {}",
+                "Aurora: the title's timers at {} ms: frame_us {} limiter {} frames {}; timers (time ms, frames, step s, step ms): {}",
                 start.elapsed().as_millis(),
                 u32_at(FRAME_US),
                 u32_at(LIMITER_ON) & 0xff,
@@ -603,4 +603,3 @@ fn timers(base: usize, size: usize) {
         }
     });
 }
-

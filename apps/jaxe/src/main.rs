@@ -29,7 +29,7 @@ use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
 #[command(
-    name = "jaxe",
+    name = "Aurora",
     version,
     about = "Run an Xbox Series title natively on Windows"
 )]
@@ -156,7 +156,7 @@ enum Command {
         /// Remove the "Jaxe (shader heap)" profile (requires Administrator).
         #[arg(long)]
         remove: bool,
-        /// Extra executable names to include alongside `jaxe.exe`.
+        /// Extra executable names to include alongside `Aurora.exe`.
         #[arg(long = "exe", value_name = "EXE")]
         exes: Vec<String>,
     },
@@ -185,7 +185,7 @@ fn main() -> Result<()> {
     jaxe_core::i18n::initialize(cli.lang.as_deref());
     match cli.command {
         Command::BuildInfo => {
-            println!("{{\"version\":\"{}\",\"diagnostics\":{},\"bench\":{},\"tracy\":{},\"orbitLive\":{},\"debugAssertions\":{}}}",
+            println!("{{\"product\":\"Aurora\",\"version\":\"{}\",\"diagnostics\":{},\"bench\":{},\"tracy\":{},\"orbitLive\":{},\"debugAssertions\":{}}}",
                 env!("CARGO_PKG_VERSION"), cfg!(feature = "diagnostics"), cfg!(feature = "bench"), jaxe_tracy::ON,
                 cfg!(feature = "orbit-live"), cfg!(debug_assertions));
             Ok(())

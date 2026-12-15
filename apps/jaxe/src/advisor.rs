@@ -17,7 +17,7 @@ pub fn check() {
     let own = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_else(|| "jaxe.exe".to_owned());
+        .unwrap_or_else(|| "Aurora.exe".to_owned());
     if let Some(heap_mb) = crate::nvprofile::query_heap_mb(&own) {
         if heap_mb.is_none_or(|mb| mb < 1024) {
             eprintln!("{}", jaxe_core::i18n::text("advisor.nv_heap_warn"));

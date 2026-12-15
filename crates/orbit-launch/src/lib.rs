@@ -167,7 +167,7 @@ impl Play<'_> {
         child.retain(|_, v| !v.is_empty());
         p.env = child;
         p.cwd = self.root.into();
-        p.executable = format!(r"{bin}\jaxe.exe");
+        p.executable = format!(r"{bin}\Aurora.exe");
         p.args = vec![
             "run".into(),
             format!(r#""{game_dir}\game_scarlett_master.exe""#),

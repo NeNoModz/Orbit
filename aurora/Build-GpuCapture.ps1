@@ -17,7 +17,7 @@ function Replace-One([string]$text,[string]$from,[string]$to){
 }
 $runtime=[IO.File]::ReadAllText("$out/gpu-capture-runtime.ps1")
 $playRuntime=$runtime
-$runtime=Replace-One $runtime '$Exe = Join-Path $Bin ''jaxe.exe''' '$Exe = Join-Path $Bin ''jaxe-gpu-capture.exe'''
+$runtime=Replace-One $runtime '$Exe = Join-Path $Bin ''Aurora.exe''' '$Exe = Join-Path $Bin ''jaxe-gpu-capture.exe'''
 $timingLine='$e.JAXE_CARD_TIMES = 1; $e.Remove(''JAXE_GPU_TIMING''); if($env:AURORA_RGP_MARKERS -eq ''1''){$e.Remove(''JAXE_CARD_TIMES'')}'
 $runtime=Replace-One $runtime '$e.JAXE_LOG = ''info''' ('$e.JAXE_LOG = ''info'''+"`r`n        "+$timingLine)
 $runtime=Replace-One $runtime 'Start-Game $s $hw | Out-Null' ('$captureGame = Start-Game $s $hw'+"`r`n"+'if(!$captureGame){throw ''The game did not start''}'+"`r`n"+'$captureGame.WaitForExit()'+"`r`n"+'if($captureGame.ExitCode){exit $captureGame.ExitCode}')
@@ -38,7 +38,7 @@ $frontend=[IO.File]::ReadAllText('aurora/Aurora.ps1')
 $frontend=Replace-One $frontend "'jaxe.ps1'" "'gpu-capture-runtime.ps1'"
 $frontend=Replace-One $frontend "'-NoProfile -File " "'-NoProfile -ExecutionPolicy Bypass -File "
 $frontend=Replace-One $frontend ' -ArgumentList $arguments' ' -ArgumentList $arguments -Wait'
-$frontend=Replace-One $frontend '[void]$f.ShowDialog()' 'Run-Jaxe'
+$frontend=Replace-One $frontend '[void]$f.ShowDialog()' 'Run-Aurora'
 [IO.File]::WriteAllText("$out/gpu-capture-launcher.ps1",$frontend,[Text.UTF8Encoding]::new($true))
 $sha=git rev-parse HEAD
 $wrapper=[IO.File]::ReadAllText("$out/GPU-Capture.ps1").Replace('CAPTURE_SOURCE_SHA',$sha)

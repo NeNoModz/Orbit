@@ -276,7 +276,7 @@ $af=Choice $picture 'Texture filtering' 'Improve surface detail at shallow viewi
 $distance=Choice $picture 'Object distance' 'Higher distance can increase rendering cost.' @('Profile','1.5')
 $reflection=Choice $picture 'Reflections' 'Request higher reflection quality where supported.' @('Profile','High')
 Heading $lab 'EXPERIMENTAL SETTINGS'
-$orbitRenderer=SwitchRow 'Orbit renderer (experimental)' 'Try the Orbit compatibility path. Off uses jaxe. Restart the game to apply.'
+$orbitRenderer=SwitchRow 'Orbit renderer (experimental)' 'Try the Orbit compatibility path. Off uses the standard renderer. Restart the game to apply.'
 $detail=SwitchRow 'Texture detail' 'Adjust texture mip bias. Check fine edges for shimmer.'
 $pairedScene=SwitchRow 'XeSS paired output' 'Draw both SDR scene textures together. Requires XeSS 2x. Restart to apply.'
 $cadence=SwitchRow 'FSR 2x timing' 'Filter isolated timing spikes. Requires FSR 2x frame generation.'
@@ -444,10 +444,10 @@ function Set-Experiments($benchmark){
     $env:AURORA_AF=if($benchmark){'1'}else{@('1','8','16','4')[$af.SelectedIndex]}
     $env:AURORA_DETAIL=if($detail.IsChecked -and !$benchmark){"1"}else{"0"}
 }
-function Run-Jaxe {
+function Run-Aurora {
     try{
         $scriptPath=Join-Path $PSScriptRoot 'jaxe.ps1'
-        if(Get-Process jaxe -ErrorAction SilentlyContinue){throw 'Close the running game first.'}
+        if(Get-AuroraRuntime $PSScriptRoot){throw 'Close the running game first.'}
         if(!(Test-Path -LiteralPath $scriptPath)){throw 'Extract the full archive first.'}
         if(!$folder.Text){
             $pick.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
@@ -460,7 +460,7 @@ function Run-Jaxe {
         $f.Close()
     }catch{[void][Windows.Forms.MessageBox]::Show($_.Exception.Message)}
 }
-$play.Add_Click({Run-Jaxe})
+$play.Add_Click({Run-Aurora})
 if($Smoke){
     Set-Experiments $false
     if($env:AURORA_XCL_COMPILE -ne '0'){throw 'XCL compile lanes must default off'}

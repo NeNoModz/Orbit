@@ -129,7 +129,7 @@ fn write_zip(dest: &Path, entries: &[(String, Vec<u8>)]) -> Result<()> {
 }
 
 pub fn run() -> Result<()> {
-    let exe = std::env::current_exe().context("locating jaxe.exe")?;
+    let exe = std::env::current_exe().context("locating Aurora.exe")?;
     let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
     let root = bin_dir.parent().unwrap_or(bin_dir);
 
@@ -185,7 +185,7 @@ pub fn run() -> Result<()> {
     } else {
         root.to_path_buf()
     };
-    let zip_path = out_dir.join(format!("jaxe-logs-{stamp}.zip"));
+    let zip_path = out_dir.join(format!("Aurora-logs-{stamp}.zip"));
     write_zip(&zip_path, &entries)?;
 
     for (name, _) in &entries {

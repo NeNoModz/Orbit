@@ -2,7 +2,7 @@ param([Parameter(Mandatory)][string]$Folder,[switch]$ArchiveOnly)
 $ErrorActionPreference='Stop'
 $path=(Resolve-Path -LiteralPath $Folder).Path
 Set-Location -LiteralPath $path
-foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/jaxe.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
+foreach($required in 'Aurora.cmd','Aurora.ps1','GamePath.ps1','jaxe.ps1','bin/Aurora.exe','bin/SDL3.dll','bin/fsr/amd_fidelityfx_loader_dx12.dll','bin/fsr/amd_fidelityfx_upscaler_dx12.dll','bin/fsr/amd_fidelityfx_framegeneration_dx12.dll','bindings.ini','aurora-sky.png','START.txt','AURORA.md','UPSTREAM.md','docs/Aurora-0.14-Preview.png','SHA256SUMS.txt'){
     if(!(Test-Path -LiteralPath $required -PathType Leaf)){throw "Missing package file $required"}
 }
 foreach($variant in '','vignette/'){
@@ -17,9 +17,10 @@ foreach($line in Get-Content SHA256SUMS.txt){
     if((Get-FileHash -LiteralPath $Matches[2]).Hash -ne $Matches[1]){throw "Damaged file $line"}
 }
 if(!(Get-ChildItem bin/shader-replace -Recurse -File)){throw 'No compiled shaders'}
-& .\bin\jaxe.exe --help
+if(Test-Path -LiteralPath bin/jaxe.exe){throw 'Old executable in fresh package'}
+& .\bin\Aurora.exe --help
 if($LASTEXITCODE){throw 'Engine startup failed'}
-$translateHelp=& .\bin\jaxe.exe translate --help
+$translateHelp=& .\bin\Aurora.exe translate --help
 if($LASTEXITCODE -or !($translateHelp -match '--paired-audit')){throw 'Offline paired-lane audit command missing'}
 $auditEmpty=Join-Path ([IO.Path]::GetTempPath()) ('aurora-pair-audit-'+[guid]::NewGuid().ToString('N'))
 $auditWaveBefore=$env:JAXE_HOST_MAX_WAVE
@@ -28,7 +29,7 @@ try {
     foreach($auditWave in '32','64'){
         $env:JAXE_HOST_MAX_WAVE=$auditWave
         $auditCsv=Join-Path $auditEmpty "pairing-$auditWave.csv"
-        $auditOutput=& .\bin\jaxe.exe translate --paired-audit $auditCsv --jobs 1 $auditEmpty
+        $auditOutput=& .\bin\Aurora.exe translate --paired-audit $auditCsv --jobs 1 $auditEmpty
         if($LASTEXITCODE){throw 'Empty-input paired-lane audit failed'}
         $auditOutput | Write-Output
         if(!($auditOutput -match "paired audit $auditWave-lane baseline target")){throw 'Audit baseline target did not match request'}
@@ -39,15 +40,17 @@ try {
     $env:JAXE_HOST_MAX_WAVE=$auditWaveBefore
     if(Test-Path -LiteralPath $auditEmpty){Remove-Item -LiteralPath $auditEmpty -Recurse -Force}
 }
-$build = & .\bin\jaxe.exe build-info | ConvertFrom-Json
+$build = & .\bin\Aurora.exe build-info | ConvertFrom-Json
 if($LASTEXITCODE -or $build.diagnostics -ne $false -or $build.bench -ne $false -or $build.tracy -ne $false){throw 'Instrumented executable in Play package'}
 if($build.orbitLive -ne $true -or $build.debugAssertions -ne $false){throw 'Expected a release executable with Orbit compatibility support'}
+if($build.product -cne 'Aurora'){throw 'Unexpected engine identity'}
 $build | ConvertTo-Json -Compress | Write-Output
 $parseErrors=$null; $tokens=$null
 $runtimeAst=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $path 'jaxe.ps1'),[ref]$tokens,[ref]$parseErrors)
 if($parseErrors.Count){throw 'Packaged runtime did not parse'}
 $runtimeText=Get-Content -Raw (Join-Path $path 'jaxe.ps1')
 if($runtimeText -match 'workers\.dev|JAXE_REPORT_URL|jaxe-launcher'){throw 'Jaxe crash relay or launcher identity in Play package'}
+if(!$runtimeText.Contains('$Exe = Join-Path $Bin ''Aurora.exe''') -or $runtimeText -match 'Get-Process jaxe|jaxe\.exe'){throw 'Play engine handoff not updated'}
 $toolFunctions=@($runtimeAst.FindAll({param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in 'Start-Benchmark','Invoke-Tune','Measure-RunFps'},$true))
 if($toolFunctions.Count -or @($runtimeAst.ParamBlock.Parameters | Where-Object {$_.Name.VariablePath.UserPath -in 'Benchmark','Tune'}).Count){throw 'Benchmark tools in Play package'}
 $frontend=Get-Content -Raw Aurora.ps1
@@ -105,10 +108,12 @@ public static class EngineProbe {
     public static void Main(string[] args) {
         File.WriteAllText("timing.txt", System.Environment.GetEnvironmentVariable("JAXE_CARD_TIMES") ?? "off");
         File.WriteAllText("renderer.txt", System.Environment.GetEnvironmentVariable("ORBIT_RENDERER") ?? "unset");
+        File.WriteAllText("process.txt", System.Diagnostics.Process.GetCurrentProcess().ProcessName);
+        File.WriteAllText("cache.txt", System.Environment.GetEnvironmentVariable("JAXE_CACHE_DIR") ?? "unset");
         File.WriteAllLines("handoff.txt", args);
     }
 }
-'@ -OutputAssembly (Join-Path $testBin.FullName 'jaxe.exe') -OutputType ConsoleApplication
+'@ -OutputAssembly (Join-Path $testBin.FullName 'Aurora.exe') -OutputType ConsoleApplication
 $oldLimit = $env:AURORA_STREAM_LIMIT
 $oldTrace = $env:AURORA_TRACE_GPU
 $oldRenderer = $env:ORBIT_RENDERER
@@ -135,6 +140,8 @@ try {
         for($retry=0; $retry -lt 100 -and !(Test-Path handoff.txt); $retry++){Start-Sleep -Milliseconds 50}
         if(!(Test-Path handoff.txt)){throw "No engine handoff on Play $pass"}
         if((Get-Content renderer.txt -Raw) -cne $expectedRenderer){throw "Renderer mismatch on Play $pass"}
+        if((Get-Content process.txt -Raw) -ne 'Aurora'){throw 'Unexpected game process name'}
+        if((Get-Content cache.txt -Raw) -ne (Join-Path $path 'shader-cache')){throw 'Shader cache location changed'}
         $expectedTiming = 'off'
         if((Get-Content timing.txt -Raw) -ne $expectedTiming){throw "Timing mismatch on Play $pass"}
         $arguments=Get-Content handoff.txt

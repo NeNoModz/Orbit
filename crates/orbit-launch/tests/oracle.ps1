@@ -29,7 +29,9 @@ $NoGui=$true
 $Root='C:\Test Aurora'
 $GameExeName='game_scarlett_master.exe'
 $Bin=Join-Path $Root 'bin'
-$Exe=Join-Path $Bin 'jaxe.exe'
+$engineAssignment=@($runtime | Where-Object {$_ -is [Management.Automation.Language.AssignmentStatementAst] -and $_.Left.Extent.Text -eq '$Exe'})
+if($engineAssignment.Count -ne 1){throw 'Expected one Play engine'}
+. ([scriptblock]::Create($engineAssignment[0].Extent.Text))
 $UwDll=Join-Path $Root 'ultrawide\ultrawide-mod.dll'
 foreach($node in $runtime){
     if($node -is [Management.Automation.Language.AssignmentStatementAst] -and

@@ -1,4 +1,4 @@
-//! `jaxe nv-profile`: NVIDIA's shader heap for the game, through the driver's own profiles.
+//! `Aurora.exe nv-profile`: NVIDIA's shader heap for the game, through the driver's own profiles.
 //!
 //! Ported from a GPL-3.0-or-later project.
 //! The driver keeps the compiled code of every pipeline in a heap of 512 MiB by default.
@@ -89,7 +89,7 @@ pub fn bytes_of(mb: u32) -> u32 {
 
 pub fn exe_names(own: Option<&str>, extra: &[String]) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
-    let candidates = std::iter::once("jaxe.exe")
+    let candidates = ["Aurora.exe", "jaxe.exe"].into_iter()
         .chain(own)
         .chain(extra.iter().map(String::as_str));
     for name in candidates {
@@ -373,7 +373,7 @@ pub fn install(mb: u32, exes: &[String]) -> Result<()> {
     }
     drs.save()?;
     println!(
-        "shader heap set to {mb} MiB. Start the game again for it to apply; `jaxe nv-profile --remove` takes it away."
+        "shader heap set to {mb} MiB. Start the game again for it to apply; `Aurora.exe nv-profile --remove` takes it away."
     );
     Ok(())
 }

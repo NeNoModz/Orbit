@@ -8,7 +8,8 @@ driver sharpening first. Use Off to restore the original path. The filter
 uses additional GPU time and a temporary texture. Compare the same scene.
 With the game closed, copy your 0.22 or 0.23 aurora-settings.json, jaxe.ini,
 data, shader-cache and any customized bindings.ini into this new folder.
-Keep the new launcher files and bin folder.
+Keep the new launcher files and bin folder. Play starts bin\Aurora.exe.
+Check any driver or overlay profiles tied to the previous executable name.
 
 To test the Series X slowdown, keep the same settings including frame
 generation. Enable Experiments > Streaming headroom and use Play.
