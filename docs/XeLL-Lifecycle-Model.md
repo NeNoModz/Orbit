@@ -20,7 +20,7 @@ tracker observations during changing workloads; they are not proof of SDK
 errors, and the audit did not change the SDK IDs. This prevents using raw tick
 numbers as present IDs without transition handling.
 
-## Model guarantees
+## Conservative candidate policy
 
 - One checked u32 SDK ID allocation and one proposed sleep per active native ID.
 - A successful sleep acknowledgment precedes every proposed marker or tag.
@@ -31,6 +31,13 @@ numbers as present IDs without transition handling.
 - One Present may be in progress; invalidation/abandon cannot interrupt it.
 - Epoch changes reject stale callbacks without reusing SDK IDs.
 - At most 64 pending tickets; u32 counter exhaustion rejects instead of wrapping.
+
+Intel allows phases to overlap. This model deliberately requires simulation
+to finish before candidate Present admission, a stricter eligibility rule.
+Rejecting such a sequence does not prove the SDK would reject it. Likewise,
+strictly increasing presentation IDs are a conservative candidate policy,
+not evidence that an observed native handoff is itself an SDK error. The
+model does not establish undocumented SDK recovery behavior.
 
 Tests include all 24 presentation permutations of four prepared frames, skipped
 frames, duplicate sleeps, failed sleep, incomplete phases, epoch changes,

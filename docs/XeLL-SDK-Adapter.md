@@ -32,6 +32,10 @@ ID, enable/disable and present status. It shadows the sequence in the lifecycle
 model and reports SDK errors/warnings, phase violations, mismatched IDs,
 missing input tags while generation is enabled, orphaned shadow frames and
 observation-only resynchronizations. No per-call logging is added.
+The `protocol` report field counts mismatches with our conservative model;
+it does not prove SDK contract failure. In particular, Intel permits phase
+overlap, while this candidate policy requires simulation completion before
+Present. Actual SDK error return codes have a separate `errors` counter.
 
 The model now supports the actual initial ID zero, and explicitly distinguishes
 paused/no-input frames from a successfully recorded tag batch. Only observed
