@@ -1,4 +1,5 @@
-//! Candidate XeLL lifecycle model. Not connected to the runtime SDK yet.
+//! Candidate XeLL lifecycle model, also used as an observational SDK shadow.
+//! This module performs no SDK calls and never controls the runtime renderer.
 //! Methods return proposed actions; the caller must acknowledge a successful sleep.
 use std::collections::BTreeMap;
 
@@ -30,6 +31,7 @@ pub(crate) enum Action {
     SubmitEnd(u32),
     // The same ID must be passed to every resource/constant tag and SetPresentId.
     Tag(u32),
+    InputsUnused(u32),
     PresentStart(u32),
     PresentEnd(u32),
 }
@@ -42,6 +44,7 @@ struct Frame {
     submit_started: bool,
     submit_ended: bool,
     tagged: bool,
+    inputs_unused: bool,
     presenting: bool,
 }
 
@@ -62,6 +65,11 @@ impl Default for Lifecycle {
 impl Lifecycle {
     const LIMIT: usize = 64;
 
+    /// Attach the observer to an existing SDK sequence, including initial ID zero.
+    pub(crate) fn starting_at(sdk: u32) -> Self {
+        Self { next: Some(sdk), ..Self::default() }
+    }
+
     /// Reserve one SDK ID and propose exactly one sleep for this native frame.
     pub(crate) fn begin(&mut self, native: u64) -> Result<(Ticket, Action), Error> {
         if self.pending.contains_key(&native) { return Err(Error::DuplicateNative); }
@@ -71,7 +79,7 @@ impl Lifecycle {
         let ticket = Ticket { native, sdk, epoch: self.epoch };
         self.pending.insert(native, Frame {
             ticket, slept: false, sleep_failed: false, simulation_ended: false,
-            submit_started: false, submit_ended: false, tagged: false, presenting: false,
+            submit_started: false, submit_ended: false, tagged: false, inputs_unused: false, presenting: false,
         });
         Ok((ticket, Action::Sleep(sdk)))
     }
@@ -112,14 +120,22 @@ impl Lifecycle {
     /// Admit one batch of resource and constant tags for the reserved SDK ID.
     pub(crate) fn tag(&mut self, ticket: Ticket) -> Result<Action, Error> {
         let f = self.frame(ticket)?;
-        if !f.slept || !f.submit_started || f.tagged || f.presenting { return Err(Error::WrongPhase); }
+        if !f.slept || !f.submit_started || f.tagged || f.inputs_unused || f.presenting { return Err(Error::WrongPhase); }
         f.tagged = true;
         Ok(Action::Tag(ticket.sdk))
     }
 
+    /// An explicit non-generated frame has no resource tags, but still presents.
+    pub(crate) fn without_inputs(&mut self, ticket: Ticket) -> Result<Action, Error> {
+        let f = self.frame(ticket)?;
+        if !f.slept || !f.submit_started || f.tagged || f.inputs_unused || f.presenting { return Err(Error::WrongPhase); }
+        f.inputs_unused = true;
+        Ok(Action::InputsUnused(ticket.sdk))
+    }
+
     pub(crate) fn submit_end(&mut self, ticket: Ticket) -> Result<Action, Error> {
         let f = self.frame(ticket)?;
-        if !f.submit_started || f.submit_ended || !f.tagged || f.presenting { return Err(Error::WrongPhase); }
+        if !f.submit_started || f.submit_ended || !(f.tagged || f.inputs_unused) || f.presenting { return Err(Error::WrongPhase); }
         f.submit_ended = true;
         Ok(Action::SubmitEnd(ticket.sdk))
     }
@@ -130,7 +146,7 @@ impl Lifecycle {
         if self.presenting.is_some() { return Err(Error::PresentBusy); }
         if self.last_present.is_some_and(|last| ticket.sdk <= last) { return Err(Error::BackwardPresent); }
         let f = self.frame(ticket)?;
-        if !f.slept || !f.simulation_ended || !f.submit_ended || !f.tagged || f.presenting {
+        if !f.slept || !f.simulation_ended || !f.submit_ended || !(f.tagged || f.inputs_unused) || f.presenting {
             return Err(Error::WrongPhase);
         }
         f.presenting = true;
@@ -179,6 +195,17 @@ mod tests {
         assert_eq!(l.tag(t), Ok(Action::Tag(t.sdk)));
         assert_eq!(l.submit_end(t), Ok(Action::SubmitEnd(t.sdk)));
         t
+    }
+
+    #[test]
+    fn sdk_zero_and_non_generated_frame_are_explicit() {
+        let mut l = Lifecycle::starting_at(0);
+        let (t, _) = l.begin(123).unwrap(); assert_eq!(t.sdk, 0);
+        l.slept(t, true).unwrap(); l.simulation_end(t).unwrap(); l.submit_start(t).unwrap();
+        l.without_inputs(t).unwrap();
+        assert_eq!(l.tag(t), Err(Error::WrongPhase));
+        l.submit_end(t).unwrap(); l.present_start(t).unwrap(); l.present_end(t).unwrap();
+        assert_eq!(l.begin(124).unwrap().0.sdk, 1);
     }
 
     #[test]

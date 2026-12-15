@@ -220,3 +220,5 @@ pub use watch::{
 
 mod xell_frames;
 mod xell_audit;
+
+mod xell_sdk_adapter;

@@ -1,8 +1,9 @@
 # Candidate XeLL lifecycle model
 
-This is offline foundation work on `95dbd47`. It is deliberately not declared
-as a runtime module, does not alter the executable and ships no replacement
-engine. The working 0f48336 renderer remains the reference.
+This began as offline foundation work on `95dbd47`. The subsequent
+[SDK adapter](XeLL-SDK-Adapter.md) includes the model as an observation-only
+shadow at actual call sites. The model never calls an SDK or controls the
+renderer. The working 0f48336 renderer remains the reference.
 
 ## Evidence from the latest audit
 

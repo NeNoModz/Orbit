@@ -20,6 +20,8 @@ use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_STATES, ID3D12CommandQ
 use windows::Win32::Graphics::Dxgi::{DXGI_SWAP_CHAIN_DESC1, IDXGIFactory2, IDXGISwapChain3, IDXGISwapChain4};
 use windows::core::{GUID, Interface};
 
+use crate::xell_sdk_adapter::{Adapter as SdkAdapter, Call as SdkCall};
+
 type Handle = *mut c_void;
 type LogFn = unsafe extern "C" fn(*const c_char, u32, *mut c_void);
 
@@ -265,6 +267,7 @@ struct Running {
     flags: u32,
     enabled: bool,
     tagged: bool,
+    sdk_adapter: Option<SdkAdapter>,
 }
 
 // SAFETY: used under the presenter's lock, one thread at a time.
@@ -355,10 +358,14 @@ pub(crate) fn swap_chain(
     // SAFETY: the SDK hands out an IDXGISwapChain4 with a reference for us. Cast before XeSS FG counts as running:
     // a failed cast presents through a plain swap chain, which must not be treated as Intel's.
     let chain = unsafe { IDXGISwapChain4::from_raw(chain) }.cast().ok()?;
-    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false });
+    *held() = Some(Running { fg, xell, id: 0, flags, enabled: false, tagged: false, sdk_adapter: SdkAdapter::from_env() });
     CHAIN_PRESENTS.store(true, Relaxed);
     SHOWN_EACH.store(0, Relaxed);
     Some(chain)
+}
+
+fn sdk_observed(r: &mut Running, call: SdkCall, code: i32) {
+    if let Some(adapter) = &mut r.sdk_adapter { adapter.record(r.id, call, code); }
 }
 
 fn flat(m: [[f32; 4]; 4]) -> [f32; 16] {
@@ -393,9 +400,12 @@ pub(crate) fn tag(
     let id = r.id;
     // SAFETY: a live XeLL context; the frame's sleep, then its markers.
     unsafe {
-        trace.measure(crate::aurora_present::Stage::Sleep, || (api.xell_sleep)(r.xell, id));
-        for marker in [XELL_SIMULATION_START, XELL_SIMULATION_END, XELL_RENDERSUBMIT_START] {
-            (api.xell_marker)(r.xell, id, marker);
+        let code = trace.measure(crate::aurora_present::Stage::Sleep, || (api.xell_sleep)(r.xell, id));
+        sdk_observed(r, SdkCall::Sleep, code);
+        for (marker, observed) in [(XELL_SIMULATION_START, SdkCall::SimulationStart),
+            (XELL_SIMULATION_END, SdkCall::SimulationEnd), (XELL_RENDERSUBMIT_START, SdkCall::SubmitStart)] {
+            let code = (api.xell_marker)(r.xell, id, marker);
+            sdk_observed(r, observed, code);
         }
     }
     r.tagged = false;
@@ -442,14 +452,18 @@ pub(crate) fn tag(
     // kept by the next frame's dispatch only after this present).
     let code = trace.measure(crate::aurora_present::Stage::Tag, || unsafe {
         let mut code = (api.tag_resource)(r.fg, raw, id, &tag(RES_DEPTH, &input.depth, input.vectors_size, rest));
+        sdk_observed(r, SdkCall::Depth, code);
         if code == SUCCESS {
             code = (api.tag_resource)(r.fg, raw, id, &tag(RES_MOTION_VECTOR, &input.vectors, input.vectors_size, rest));
+            sdk_observed(r, SdkCall::Motion, code);
         }
         if code == SUCCESS {
             code = (api.tag_resource)(r.fg, raw, id, &tag(RES_HUDLESS_COLOR, hudless, size, hudless_state));
+            sdk_observed(r, SdkCall::Hudless, code);
         }
         if code == SUCCESS {
             code = (api.tag_constants)(r.fg, id, &constants);
+            sdk_observed(r, SdkCall::Constants, code);
         }
         code
     });
@@ -506,7 +520,8 @@ fn report() {
 fn set_enabled(api: &Api, r: &mut Running, on: bool) {
     if r.enabled != on {
         // SAFETY: a live context.
-        unsafe { (api.set_enabled)(r.fg, u32::from(on)) };
+        let code = unsafe { (api.set_enabled)(r.fg, u32::from(on)) };
+        sdk_observed(r, SdkCall::Enable, code);
         r.enabled = on;
         if !on {
             SHOWN_EACH.store(0, Relaxed);
@@ -516,13 +531,17 @@ fn set_enabled(api: &Api, r: &mut Running, on: bool) {
 
 /// Right before the present call: the frame's id handed to the swap chain.
 pub(crate) fn before_present() {
-    let running = held();
-    let (Some(r), Some(api)) = (running.as_ref(), api()) else { return };
-    // SAFETY: live contexts.
+    let mut running = held();
+    let (Some(r), Some(api)) = (running.as_mut(), api()) else { return };
+    if let Some(adapter) = &mut r.sdk_adapter { adapter.close_inputs(r.id, r.enabled); }
+    // SAFETY: live contexts; exactly the original SDK call sequence and IDs.
     unsafe {
-        (api.xell_marker)(r.xell, r.id, XELL_RENDERSUBMIT_END);
-        (api.set_present_id)(r.fg, r.id);
-        (api.xell_marker)(r.xell, r.id, XELL_PRESENT_START);
+        let code = (api.xell_marker)(r.xell, r.id, XELL_RENDERSUBMIT_END);
+        sdk_observed(r, SdkCall::SubmitEnd, code);
+        let code = (api.set_present_id)(r.fg, r.id);
+        sdk_observed(r, SdkCall::SetPresentId, code);
+        let code = (api.xell_marker)(r.xell, r.id, XELL_PRESENT_START);
+        sdk_observed(r, SdkCall::PresentStart, code);
     }
 }
 
@@ -533,9 +552,12 @@ pub(crate) fn after_present() {
     let mut status = PresentStatus::default();
     // SAFETY: live contexts and room for the answer.
     unsafe {
-        (api.xell_marker)(r.xell, r.id, XELL_PRESENT_END);
-        (api.last_status)(r.fg, &mut status);
+        let code = (api.xell_marker)(r.xell, r.id, XELL_PRESENT_END);
+        sdk_observed(r, SdkCall::PresentEnd, code);
+        let code = (api.last_status)(r.fg, &mut status);
+        sdk_observed(r, SdkCall::LastStatus, code);
     }
+    if let Some(line) = r.sdk_adapter.as_mut().and_then(SdkAdapter::line) { tracing::info!("{line}"); }
     r.id = r.id.wrapping_add(1);
     COUNTS[PRESENTS].fetch_add(1, Relaxed);
     if status.frames_presented > 1 {
