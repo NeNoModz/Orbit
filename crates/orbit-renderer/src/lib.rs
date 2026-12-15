@@ -14,6 +14,7 @@ pub mod contract;
 pub mod packet;
 pub mod plan;
 pub mod stream;
+pub mod timeline;
 
 pub use contract::{Access, Command, Frame, Queue, ResourceId, Use};
 pub use plan::{Plan, PlanError, Step, plan};
