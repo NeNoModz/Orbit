@@ -366,11 +366,17 @@ fn spare_list(kind: usize) -> Option<crate::host::HostList> {
 /// what they held is let go, as before, and the host lists are given back
 /// (their allocators with them) and kept for [`fresh_list`] and
 /// [`spare_list`].
+#[cfg(any(feature = "bench", feature = "diagnostics"))]
 static LAND_PARTS: [std::sync::atomic::AtomicU64; 4] = [const { std::sync::atomic::AtomicU64::new(0) }; 4];
 
 pub(crate) fn take_land_profile() -> [u64; 4] {
-    use std::sync::atomic::Ordering::Relaxed;
-    std::array::from_fn(|i| LAND_PARTS[i].swap(0, Relaxed))
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
+    {
+        use std::sync::atomic::Ordering::Relaxed;
+        std::array::from_fn(|i| LAND_PARTS[i].swap(0, Relaxed))
+    }
+    #[cfg(not(any(feature = "bench", feature = "diagnostics")))]
+    { [0; 4] }
 }
 
 struct RecycleWorkerSlot {
@@ -429,16 +435,21 @@ fn recycle_item(
     chunks: &mut crate::host::ScratchChunks,
     leases: &mut Vec<crate::allocators::Lease>,
 ) {
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     use std::sync::atomic::Ordering::Relaxed;
     if let Some(mut state) = _state {
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         let t0 = std::time::Instant::now();
         state.clear_batched(dyn_ranges, live_serials);
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         LAND_PARTS[0].fetch_add(t0.elapsed().as_micros() as u64, Relaxed);
         cleared_states.push(state);
     }
     {
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         let t1 = std::time::Instant::now();
         drop(_uploads);
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         LAND_PARTS[1].fetch_add(t1.elapsed().as_micros() as u64, Relaxed);
     }
     if !did_run {
@@ -451,8 +462,10 @@ fn recycle_item(
         crate::copystat::add(crate::copystat::C::HostListsOver, 1);
         return;
     }
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     let t2 = std::time::Instant::now();
     let bytes = host.release_batched(chunks, leases);
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     LAND_PARTS[2].fetch_add(t2.elapsed().as_micros() as u64, Relaxed);
     idle_hosts.push((host, bytes));
 }
@@ -640,6 +653,7 @@ where
                 &mut leases,
             );
         }
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         let t_join = std::time::Instant::now();
         for wid in 0..workers {
             let mut slot = RECYCLE_SLOTS[wid].lock().unwrap_or_else(|e| e.into_inner());
@@ -653,6 +667,7 @@ where
             chunks.append(&mut slot.chunks);
             leases.append(&mut slot.leases);
         }
+        #[cfg(any(feature = "bench", feature = "diagnostics"))]
         LAND_PARTS[3].fetch_add(t_join.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
     } else {
         for (det, did_run) in iter {
@@ -669,16 +684,21 @@ where
             );
         }
     }
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     let t_clear = std::time::Instant::now();
     crate::descriptor::release_dynamic_batch(&dyn_ranges);
     crate::descriptor::stage::Live::end_batch(&live_serials);
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     LAND_PARTS[0].fetch_add(t_clear.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
 
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     let t_rel = std::time::Instant::now();
     crate::host::give_chunks_batched(chunks);
     crate::allocators::drop_leases_batch(leases);
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     LAND_PARTS[2].fetch_add(t_rel.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
 
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     let t_tail = std::time::Instant::now();
     if !cleared_states.is_empty() {
         let mut spare = SPARE_STATES.lock().unwrap_or_else(|e| e.into_inner());
@@ -703,6 +723,7 @@ where
     }
     drop(cleared_states);
     drop(idle_hosts);
+    #[cfg(any(feature = "bench", feature = "diagnostics"))]
     LAND_PARTS[3].fetch_add(t_tail.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
 }
 

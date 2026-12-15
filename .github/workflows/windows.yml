@@ -1,7 +1,7 @@
-name: Aurora single-stripe engine-only test
+name: Aurora release profiling overhead engine test
 on:
   push:
-    branches: [experiment/direct-feed-single-stripe]
+    branches: [experiment/release-land-profile-off]
   workflow_dispatch:
 permissions:
   contents: read
@@ -29,6 +29,15 @@ jobs:
           if errorlevel 1 exit /b 1
           cargo build --locked -p aurora --release --features orbit-live
           if errorlevel 1 exit /b 1
+      - name: Check retained profiling configurations
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked --release -p jaxe-gpu --features bench
+          if errorlevel 1 exit /b 1
+          cargo check --locked --release -p jaxe-gpu --features diagnostics
+          if errorlevel 1 exit /b 1
       - name: Stage the drop-in engine and checksum
         shell: pwsh
         run: |
@@ -38,8 +47,8 @@ jobs:
           "$hash  Aurora.exe" | Set-Content target/engine-test/SHA256SUMS.txt -Encoding ascii
           "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content target/engine-test/SOURCE.txt -Encoding ascii
           @'
-          Direct-Feed single-stripe experiment, engine only.
-          Baseline: Direct-Feed iterator engine 2afe839, installed package source 0f48336.
+          Release LAND profiling overhead experiment, engine only.
+          Immediate baseline: single-stripe engine 1542933; installed package source 0f48336.
           Close the game, back up bin/Aurora.exe, replace only that executable.
           Keep all launcher settings, XeSS FG and pacing unchanged for comparison.
           Applies only when the log confirms GPU upload direct-feed mapping succeeded
@@ -50,11 +59,11 @@ jobs:
           '@ | Set-Content target/engine-test/README.txt -Encoding ascii
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0f48336-Direct-Feed-Single-Stripe-Engine-x64
+          name: Aurora-0f48336-Release-Land-Profile-Off-Engine-x64
           path: target/engine-test/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Aurora-0f48336-Direct-Feed-Single-Stripe-Symbols
+          name: Aurora-0f48336-Release-Land-Profile-Off-Symbols
           path: target/release/aurora.pdb
           if-no-files-found: warn
