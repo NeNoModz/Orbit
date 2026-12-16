@@ -1252,26 +1252,26 @@ fn write_words(handle: u64, i: u32, generation: u32, carried: Option<[u32; 5]>) 
 /// generation, as one aligned 16-byte load ([`read_words`]), which the
 /// processors with AVX the title needs carry out whole; against those
 /// stores it reads the record before or after, never a mix.
-#[repr(align(128))]
-struct Stripe(std::sync::atomic::AtomicU64);
+use crate::descriptor_wait::Stripe;
 const STRIPES: usize = 64;
-static STRIPE: [Stripe; STRIPES] = [const { Stripe(std::sync::atomic::AtomicU64::new(0)) }; STRIPES];
+static STRIPE: [Stripe; STRIPES] = [const { Stripe::new() }; STRIPES];
 /// A stripe's word: the writes under way below this, the writes done in
 /// units of it.
 const STRIPE_DONE: u64 = 1 << 16;
 
 /// The stripe of the record at `handle`: by its 32-byte slot.
-fn stripe(handle: u64) -> &'static std::sync::atomic::AtomicU64 {
-    &STRIPE[(handle >> 5) as usize % STRIPES].0
+fn stripe(handle: u64) -> &'static Stripe {
+    &STRIPE[(handle >> 5) as usize % STRIPES]
 }
 
 /// A write of the record at a handle under way ([`writing`]).
-pub(crate) struct Writing(&'static std::sync::atomic::AtomicU64);
+pub(crate) struct Writing(&'static Stripe);
 
 impl Drop for Writing {
     fn drop(&mut self) {
         // The record's words are stored before the write counts done.
-        self.0.fetch_add(STRIPE_DONE - 1, std::sync::atomic::Ordering::Release);
+        let before = self.0.word.fetch_add(STRIPE_DONE - 1, std::sync::atomic::Ordering::Release);
+        self.0.published(before.wrapping_add(STRIPE_DONE - 1), STRIPE_DONE);
     }
 }
 
@@ -1282,7 +1282,7 @@ impl Drop for Writing {
 pub(crate) fn writing(handle: u64) -> Writing {
     use std::sync::atomic::{Ordering, fence};
     let stripe = stripe(handle);
-    stripe.fetch_add(1, Ordering::Relaxed);
+    stripe.word.fetch_add(1, Ordering::Relaxed);
     // The count is seen before any of the record's words.
     fence(Ordering::Release);
     Writing(stripe)
@@ -1318,12 +1318,12 @@ pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
     #[cfg(feature = "diagnostics")]
     let mut again = false;
     loop {
-        let before = stripe.load(Ordering::Acquire);
+        let before = stripe.word.load(Ordering::Acquire);
         if before.is_multiple_of(STRIPE_DONE) {
             let words = read_words::<N>(handle);
             // The words are read before the stripe is read again.
             fence(Ordering::Acquire);
-            if stripe.load(Ordering::Relaxed) == before {
+            if stripe.word.load(Ordering::Relaxed) == before {
                 #[cfg(feature = "diagnostics")]
                 if again {
                     RECORDS[READS_RETRIED].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1341,7 +1341,7 @@ pub(crate) fn read_record<const N: usize>(handle: u64) -> [u32; N] {
             spins_left -= 1;
             std::hint::spin_loop();
         } else {
-            std::thread::sleep(std::time::Duration::from_millis(1));
+            stripe.backoff(STRIPE_DONE);
         }
     }
 }

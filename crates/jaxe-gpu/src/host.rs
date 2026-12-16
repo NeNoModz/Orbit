@@ -14544,6 +14544,9 @@ impl Meter {
                 );
             }
             crate::cardzones::report();
+            if let Some(text) = crate::descriptor_wait::report() {
+                tracing::info!("{text}");
+            }
             crate::shadow::memory_line();
             if let Some(report) = ON_EVERY_REPORT.get() {
                 report();

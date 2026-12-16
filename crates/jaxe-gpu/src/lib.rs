@@ -38,6 +38,7 @@ mod aurora_present;
 mod orbit_live;
 mod aurora_rt;
 mod aurora_sync;
+mod descriptor_wait;
 mod hostmem;
 mod poolheap;
 mod ownedslab;
