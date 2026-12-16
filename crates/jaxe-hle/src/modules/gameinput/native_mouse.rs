@@ -1984,6 +1984,13 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
     };
 
     if !native_mouse_enabled() {
+        if jaxe_gpu::framewarp::active() {
+            // Release only this subsystem's locks; F10 owns MENU_LOCKED.
+            // Controller prediction must survive disabling native mouse.
+            jaxe_gpu::framewarp::set_input_locked(false);
+            jaxe_gpu::framewarp::set_look_locked(false);
+            jaxe_gpu::framewarp::discard_mouse();
+        }
         CACHED_RADIAL_WHEEL_ACTIVE.store(false, Ordering::Relaxed);
         apply_effective_capture(std::ptr::null_mut(), false, false);
         return PadOverlay::default();
@@ -2033,10 +2040,13 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
     );
 
     if jaxe_gpu::framewarp::active() {
-        // Only gameplay owns raw camera look; menus, wheel and capture
-        // loss invalidate prediction even when no movement is pending.
-        let locked = !matches!(mode, InputMode::Gameplay);
+        // Menus, wheel and focus loss invalidate prediction even when no
+        // movement is pending. Uncaptured gameplay may still use a real pad.
+        let locked = menu_open || map_active || in_menu || wheel_active || focused.is_none();
         jaxe_gpu::framewarp::set_input_locked(locked);
+        if !matches!(mode, InputMode::Gameplay | InputMode::RadialWheel) {
+            jaxe_gpu::framewarp::set_look_locked(false);
+        }
         if locked { jaxe_gpu::framewarp::discard_mouse(); }
     }
 

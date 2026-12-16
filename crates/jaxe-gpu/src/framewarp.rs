@@ -350,6 +350,8 @@ pub fn record_mouse_counts(dx: i32, dy: i32) {
         return;
     }
     let mut tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
+    // A handoff may have locked look while this producer waited for POSE.
+    if look_locked() { return; }
     let (x, y) = tracker.live_mouse;
     tracker.push_mouse(now_ns(), x + i64::from(dx), y + i64::from(dy));
 }
@@ -410,6 +412,7 @@ pub fn record_stick(rx: f32, ry: f32) {
     }
     let ts = now_ns();
     let mut tracker = POSE.lock().unwrap_or_else(|e| e.into_inner());
+    if look_locked() { return; }
     let (sx, sy) = tracker.integrate_stick(ts, rx, ry);
     tracker.consumed.stick_x = sx;
     tracker.consumed.stick_y = sy;
@@ -1708,6 +1711,28 @@ mod camera_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn input_lock_sources_do_not_release_each_other_and_transitions_reset_generation() {
+        let old = (BLOCK_LOCKED.load(Ordering::Acquire), MENU_LOCKED.load(Ordering::Acquire), INPUT_LOCKED.load(Ordering::Acquire));
+        set_look_locked(false);
+        set_menu_locked(false);
+        set_input_locked(false);
+        let generation = GENERATION.load(Ordering::Acquire);
+        set_input_locked(true);
+        assert!(look_locked());
+        assert_ne!(GENERATION.load(Ordering::Acquire), generation);
+        set_look_locked(false);
+        assert!(look_locked());
+        set_menu_locked(true);
+        set_input_locked(false);
+        assert!(look_locked());
+        set_menu_locked(false);
+        assert!(!look_locked());
+        set_look_locked(old.0);
+        set_menu_locked(old.1);
+        set_input_locked(old.2);
+    }
 
     #[test]
     fn experimental_paths_preserve_default_and_reject_failed_fields() {
