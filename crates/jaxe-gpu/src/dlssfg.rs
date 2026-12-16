@@ -733,8 +733,14 @@ pub(crate) fn release_nr_inputs() {
 }
 
 pub(crate) fn take_for_framewarp() -> Option<crate::framewarp::WarpFrameInputs> {
-    let i = held(&SUBMITTED).take()?;
-    let view = i.camera.as_ref().and_then(|c| View::of(c, &i))?;
+    let Some(i) = held(&SUBMITTED).take() else {
+        crate::framewarp::missed_present();
+        return None;
+    };
+    let Some(view) = i.camera.as_ref().and_then(|c| View::of(c, &i)) else {
+        crate::framewarp::missed_present();
+        return None;
+    };
     Some(crate::framewarp::WarpFrameInputs {
         depth: i.copies.depth.clone(), depth_size: i.render,
         depth_inverted: i.depth_inverted, reset: i.reset, view, consumed: i.consumed,
