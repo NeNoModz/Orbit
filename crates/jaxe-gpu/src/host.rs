@@ -12060,6 +12060,14 @@ impl HostList {
                 Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
                 ..Default::default()
             }, D3D12_RESOURCE_BARRIER::default()];
+            if crate::constant_uav::scope(shadow.constant_uav_proof(), len) {
+                before[0].Anonymous.UAV = std::mem::ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
+                    // Borrowed exactly as transition() borrows its resource:
+                    // the shadow is live for recording, and the barrier does
+                    // not release the interface. No AddRef or leaked clone.
+                    pResource: std::mem::transmute_copy(&shadow.buffer),
+                });
+            }
             let before_len = if *readable {
                 before[1] = transition(buffer, constants, D3D12_RESOURCE_STATE_COPY_DEST);
                 2
@@ -14544,6 +14552,9 @@ impl Meter {
                 );
             }
             crate::cardzones::report();
+            if let Some(text) = crate::constant_uav::report() {
+                tracing::info!("{text}");
+            }
             crate::shadow::memory_line();
             if let Some(report) = ON_EVERY_REPORT.get() {
                 report();

@@ -55,6 +55,8 @@ use crate::watch::PAGE;
 /// A title buffer's host copy.
 pub(crate) struct Shadow {
     pub(crate) buffer: ID3D12Resource,
+    /// Allocation provenance for the opt-in constant-copy UAV barrier.
+    constant_uav_proof: crate::constant_uav::Proof,
     /// `buffer`'s bytes and creation flags, asked of the host once
     /// ([`Shadow::host_shape`]).
     host_shape: std::sync::OnceLock<(u64, windows::Win32::Graphics::Direct3D12::D3D12_RESOURCE_FLAGS)>,
@@ -1869,6 +1871,7 @@ impl Shadow {
         LIVE[1].fetch_add(len, Ordering::Relaxed);
         Shadow {
             buffer,
+            constant_uav_proof: crate::constant_uav::Proof::Unknown,
             host_shape: std::sync::OnceLock::new(),
             data,
             gpu,
@@ -2058,6 +2061,11 @@ impl Shadow {
         shadow.fed = true;
         shadow.lines = Some(Lines { heap, bytes: size, made: Mutex::new(Vec::new()) });
         Some((shadow, mapped))
+    }
+
+    /// Provenance of this exact buffer, not inferred from title addresses.
+    pub(crate) fn constant_uav_proof(&self) -> crate::constant_uav::Proof {
+        self.constant_uav_proof
     }
 
     /// Whether the copy's bytes can be had in a buffer on another element
@@ -4680,6 +4688,10 @@ fn mirrored(start: u64, len: u64) -> Option<Shadow> {
     if card.is_none() && size < CARD_LEAST {
         SMALL[0].fetch_add(1, Ordering::Relaxed);
     }
+    // Both shared_buffer and card_for allocate committed resources. No
+    // on_element grids exist for this copy; every other constructor stays
+    // unproven, including placed owned/fed/taken/object/piece buffers.
+    shadow.constant_uav_proof = crate::constant_uav::Proof::CommittedMirror;
     shadow.card = card;
     Some(shadow)
 }

@@ -1,0 +1,55 @@
+name: Scoped constant UAV experiment
+on:
+  push:
+    branches: [experiment/scoped-constant-uav]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test scope policy
+        shell: cmd
+        run: |
+          rustc --edition=2024 --test crates/jaxe-gpu/src/constant_uav.rs -O -o constant-uav-tests.exe
+          if errorlevel 1 exit /b 1
+          constant-uav-tests.exe
+      - name: Build isolated x64 engine
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo build --locked --release -p aurora --features orbit-live
+      - name: Check diagnostics build
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p jaxe-gpu --features diagnostics
+      - name: Package engine only
+        shell: powershell
+        run: |
+          $out = 'target/Scoped-Constant-UAV'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/aurora.exe "$out/Aurora.exe"
+          Copy-Item docs/Scoped-Constant-UAV.md "$out/README.md"
+          "Experiment: $env:GITHUB_SHA`nBase: 0f48336e027d95849c7761e83a7c84de58e7bbca`nGPU validation and performance pending" | Set-Content "$out/SOURCE.txt"
+          $hash = (Get-FileHash "$out/Aurora.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Aurora.exe" | Set-Content "$out/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-scoped-constant-uav-${{ github.sha }}-engine-only
+          path: target/Scoped-Constant-UAV/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-scoped-constant-uav-${{ github.sha }}-symbols
+          path: target/release/aurora.pdb
+          if-no-files-found: warn
+          retention-days: 14
