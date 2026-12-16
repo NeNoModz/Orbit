@@ -35,6 +35,7 @@ use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use jaxe_formats::bcpack::{self, Tables};
 use jaxe_gpu::mips::Destination;
 
+mod completion;
 mod destinations;
 mod stats;
 mod store;
@@ -373,7 +374,7 @@ struct Scheduler {
     /// Requests to start, or staging space freed.
     work: Condvar,
     /// A request finished (for full queues and `close`).
-    finished: Condvar,
+    finished: completion::Completion,
 }
 
 /// Priority weights per class (low, normal, high and real-time), as the
@@ -461,7 +462,11 @@ fn scheduler() -> Option<&'static Scheduler> {
                     lane_now: [0; 3],
                 }),
                 work: Condvar::new(),
-                finished: Condvar::new(),
+                finished: completion::Completion::new({
+                    let on = std::env::var("JAXE_STORAGE_WAKE_FILTER").is_ok_and(|v| v.trim() == "1");
+                    if on { tracing::info!("dstorage: selective completion wakes enabled (JAXE_STORAGE_WAKE_FILTER=1)"); }
+                    on
+                }),
             })
         })
         .as_ref()?;
@@ -541,7 +546,7 @@ fn work(scheduler: &'static Scheduler) {
         if std::mem::take(&mut lanes.starved) {
             scheduler.work.notify_all();
         }
-        scheduler.finished.notify_all();
+        scheduler.finished.notify_all(&lanes);
     }
 }
 
@@ -716,7 +721,7 @@ fn close_lane(id: u64) {
             .unwrap_or_else(|e| e.into_inner());
     }
     lanes.lanes.remove(&id);
-    scheduler.finished.notify_all();
+    scheduler.finished.notify_all(&lanes);
     drop(lanes);
     drop(dropped);
 }

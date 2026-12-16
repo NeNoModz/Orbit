@@ -72,6 +72,8 @@ pub const FIRST: u32 = 32;
 pub const MODULE: u32 = DEAD | FOLD | REUSE | FACTS | LOADS | FIXED;
 /// Every pass.
 pub const ALL: u32 = MODULE | FIRST;
+/// Opt-in exact integer cast chains; separate from existing numeric options.
+pub const INT_CAST: u32 = 1 << 20;
 
 /// [`Module::heap_index_kinds`]: the index of a heap handle that is not marked non-uniform.
 const UNIFORM_INDEX: u8 = 1;
@@ -466,7 +468,7 @@ pub(super) fn effect(f: &Func) -> Effect {
 impl Module {
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub(crate) fn optimise(&mut self, passes: u32) {
-        if !self.blocks.is_empty() && passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
+        if !self.blocks.is_empty() && passes & (FOLD | REUSE | FACTS | LOADS | FIXED | INT_CAST) != 0 {
             // Values merged in one round can make two joins the same in
             // the next (a loop's registers that only go round), and a
             // branch that goes one way leaves blocks with one way in.
@@ -869,6 +871,39 @@ impl Module {
         }
     }
 
+    /// Adapted from ByBogdy/victory-bogdy v2.4.0 c04aca8, opt.rs
+    /// (GPL-3.0): compose only integer extensions/truncations. In particular,
+    /// zext(sext(x)) must preserve the intermediate sign bits.
+    fn integer_cast_chain(&mut self, i: u32, changed: &mut bool, index_kinds: &[u8]) -> Option<V> {
+        let inst = &self.insts[i as usize];
+        let Op::Cast(outer @ (Cast::Trunc | Cast::ZExt | Cast::SExt), V::Inst(inner)) = inst.op else {
+            return None;
+        };
+        let Op::Cast(extension @ (Cast::ZExt | Cast::SExt), x) = self.insts[inner as usize].op else {
+            return None;
+        };
+        // Preserve the AMD driver's distinct handle-index SSA identities.
+        if index_kinds[inner as usize] != 0
+            || matches!(x, V::Inst(source) if index_kinds[source as usize] != 0) {
+            return None;
+        }
+        let to = self.int_bits(inst.ty)?;
+        let from = self.int_bits(self.type_of(x))?;
+        let cast = match outer {
+            Cast::Trunc => match to.cmp(&from) {
+                std::cmp::Ordering::Less => Cast::Trunc,
+                std::cmp::Ordering::Equal => return Some(x),
+                std::cmp::Ordering::Greater => extension,
+            },
+            Cast::SExt => extension,
+            Cast::ZExt if extension == Cast::ZExt => Cast::ZExt,
+            _ => return None,
+        };
+        self.insts[i as usize].op = Op::Cast(cast, x);
+        *changed = true;
+        None
+    }
+
     /// What kind of instruction `i` is for merging.
     fn class(&self, effects: &[Effect], i: u32) -> Effect {
         match &self.insts[i as usize].op {
@@ -1168,6 +1203,14 @@ impl Module {
                 }
                 if passes & FOLD != 0
                     && let Some(v) = self.simplify(i, &mut changed)
+                {
+                    repl[i as usize] = Some(v);
+                    changed = true;
+                    continue;
+                }
+                if passes & INT_CAST != 0
+                    && index_kinds[i as usize] == 0
+                    && let Some(v) = self.integer_cast_chain(i, &mut changed, &index_kinds)
                 {
                     repl[i as usize] = Some(v);
                     changed = true;
@@ -1777,10 +1820,133 @@ mod tests {
 
     use super::*;
 
+    fn cast_bits(op: Cast, input: u64, from: u32, to: u32) -> u64 {
+        let mask = |bits| if bits == 64 { u64::MAX } else { (1u64 << bits) - 1 };
+        let input = input & mask(from);
+        let value = if op == Cast::SExt && input & (1u64 << (from - 1)) != 0 {
+            input | !mask(from)
+        } else { input };
+        value & mask(to)
+    }
+
+    fn cast_value(m: &Module, value: V, input: u64) -> u64 {
+        let V::Inst(i) = value else { panic!("expected loaded input or cast") };
+        match m.insts[i as usize].op {
+            Op::Load(_) => input,
+            Op::Cast(op, x) => cast_bits(op, cast_value(m, x, input),
+                m.int_bits(m.type_of(x)).unwrap(), m.int_bits(m.type_of(value)).unwrap()),
+            _ => panic!("unexpected operation"),
+        }
+    }
+
+    #[test]
+    fn integer_cast_chains_exhaustive_small_inputs_and_wide_boundaries() {
+        // Test every source bit pattern for 8/16 bits and signed boundaries
+        // for 32 bits. Exercise the actual optimizer and compare stored output.
+        for bits in [8, 16, 32] {
+            for inner in [Cast::ZExt, Cast::SExt] {
+                for (outer, to) in [(Cast::Trunc, bits / 2), (Cast::Trunc, bits),
+                    (Cast::Trunc, bits + 1), (Cast::ZExt, 64), (Cast::SExt, 64)] {
+                    let mut m = Module::default();
+                    let b = m.new_block();
+                    let src = m.int(bits);
+                    let through = if bits == 32 { 48 } else { bits * 2 };
+                    let middle = m.int(through);
+                    let dest = m.int(to);
+                    let global = m.global("input", src, 3);
+                    let output = m.global("output", dest, 3);
+                    let x = m.load(b, global);
+                    let a = m.cast(b, inner, x, middle);
+                    let y = m.cast(b, outer, a, dest);
+                    m.store(b, output, y);
+                    m.terminate(b, Term::Ret);
+                    m.optimise(INT_CAST | DEAD);
+                    let stored = m.blocks[b].body.iter().find_map(|&i| match m.insts[i as usize].op {
+                        Op::Store(_, v) => Some(v), _ => None,
+                    }).unwrap();
+                    let inputs: Box<dyn Iterator<Item=u64>> = if bits < 32 {
+                        Box::new(0..(1u64 << bits))
+                    } else { Box::new([0, 1, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff].into_iter()) };
+                    for input in inputs {
+                        assert_eq!(cast_bits(outer, cast_bits(inner, input, bits, through), through, to), cast_value(&m, stored, input),
+                            "bits={bits} inner={inner:?} outer={outer:?} to={to} input={input}");
+                    }
+                    // zext(sext(x)) must retain the intermediate extension.
+                    if outer == Cast::ZExt && inner == Cast::SExt {
+                        assert!(matches!(m.insts[match stored { V::Inst(i) => i as usize, _ => unreachable!() }].op,
+                            Op::Cast(Cast::ZExt, v) if v == a));
+                    } else {
+                        assert!(stored == x || matches!(m.insts[match stored { V::Inst(i) => i as usize, _ => unreachable!() }].op,
+                            Op::Cast(_, v) if v == x));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn integer_cast_chains_leave_existing_default_output_unchanged() {
+        let mut m = Module::default();
+        let b = m.new_block();
+        let t8 = m.int(8); let t16 = m.int(16); let t32 = m.int(32);
+        let global = m.global("input", t8, 3);
+        let x = m.load(b, global);
+        let inner = m.cast(b, Cast::ZExt, x, t16);
+        let outer = m.cast(b, Cast::SExt, inner, t32);
+        m.terminate(b, Term::Ret);
+        m.optimise(ALL);
+        assert!(matches!(m.insts[match outer { V::Inst(i) => i as usize, _ => unreachable!() }].op,
+            Op::Cast(Cast::SExt, v) if v == inner));
+        assert_eq!(ALL & INT_CAST, 0);
+    }
+
+    #[test]
+    fn integer_cast_chains_keep_amd_tagged_heap_index_provenance() {
+        // Three legal shapes: the source, intermediate extension, or
+        // outer truncation is an i32 heap index. The last shape also
+        // names the source with the opposite nonUniformIndex flag.
+        // An identity trunc must not reunite the two index SSA values.
+        for (tagged_position, widths) in [(0, [32, 64, 16]), (1, [16, 32, 16]), (2, [32, 64, 32])] {
+            let mut m = Module::default();
+            let b = m.new_block();
+            let [source_ty, inner_ty, dest_ty] = widths.map(|n| m.int(n));
+            let i32t = m.int(32);
+            let bool_t = m.int(1);
+            let void = m.void();
+            let input = m.global("source", source_ty, 3);
+            let output = m.global("output", dest_ty, 3);
+            let heap_ty = m.func_ty(i32t, vec![i32t, i32t, bool_t, bool_t]);
+            let heap = m.function("dx.op.createHandleFromHeap", heap_ty, Some(Attr::ReadNone), false);
+            let sink_ty = m.func_ty(void, vec![i32t]);
+            let sink = m.function("dx.op.sink", sink_ty, Some(Attr::NoUnwind), false);
+            let opcode = m.i32(218);
+            let no = m.bool(false);
+            let yes = m.bool(true);
+            let source = m.load(b, input);
+            let inner = m.cast(b, Cast::ZExt, source, inner_ty);
+            let outer = m.cast(b, Cast::Trunc, inner, dest_ty);
+            let tagged = [source, inner, outer][tagged_position];
+            let h = m.call(b, heap, vec![opcode, tagged, no, no]);
+            m.call(b, sink, vec![h]);
+            if tagged_position == 2 {
+                let other = m.call(b, heap, vec![opcode, source, no, yes]);
+                m.call(b, sink, vec![other]);
+            }
+            m.store(b, output, outer);
+            m.terminate(b, Term::Ret);
+            m.optimise(INT_CAST | REUSE | DEAD);
+            let V::Inst(outer_id) = outer else { unreachable!() };
+            assert!(m.blocks[b].body.contains(&outer_id));
+            assert!(matches!(m.insts[outer_id as usize].op, Op::Cast(Cast::Trunc, v) if v == inner));
+            let V::Inst(handle_id) = h else { unreachable!() };
+            assert!(matches!(&m.insts[handle_id as usize].op, Op::Call(_, args) if args[1] == tagged));
+        }
+    }
+
     // Frozen R7 scheduling: rebuild independently before every merge and
     // AMD threading pass. Transformations themselves are unchanged.
     fn optimise_rebuilding(m: &mut Module, passes: u32, amd: bool) {
-        if passes & (FOLD | REUSE | FACTS | LOADS | FIXED) != 0 {
+        if passes & (FOLD | REUSE | FACTS | LOADS | FIXED | INT_CAST) != 0 {
             for _ in 0..4 {
                 let mut changed = if m.blocks.is_empty() { false } else {
                     let tree = m.dominator_tree();

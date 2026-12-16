@@ -307,6 +307,13 @@ const FOLDED_PROGRAMS: &[u64] = &[
 pub fn shader_opt() -> u32 {
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     let asked = *PASSES.get_or_init(|| parse_shader_opt(std::env::var("JAXE_SHADER_OPT").ok().as_deref()));
+    // This independent opt-in never reuses another fork's numeric pass mask.
+    static CASTS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let casts = *CASTS.get_or_init(|| {
+        let on = std::env::var("JAXE_INTEGER_CASTS").is_ok_and(|v| v.trim() == "1");
+        on
+    });
+    let asked = asked | if casts { bitcode::opt::INT_CAST } else { 0 };
     // A host device without native 16-bit operations: the rounding on the bits.
     if HOST_NATIVE_16BIT.load(std::sync::atomic::Ordering::Relaxed) == NO {
         asked & !OPT_NATIVE_F16

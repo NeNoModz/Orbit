@@ -1,0 +1,69 @@
+name: Bogdy three bounded experiments
+on:
+  push:
+    branches: [experiment/bogdy-three]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test production stride and completion helpers
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          rustc --edition=2024 --test tools/renderer/bogdy_three_probe.rs -O -Dwarnings -o bogdy-three-tests.exe
+          if errorlevel 1 exit /b 1
+          bogdy-three-tests.exe
+      - name: Test integer simplifications and existing optimizer regressions
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo test --locked -p jaxe-shader --lib emit::bitcode::opt::tests -- --test-threads=1
+      - name: Check live engine integration
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p aurora --features orbit-live
+      - name: Check diagnostics build
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p jaxe-hle --features diagnostics
+      - name: Check profiling configuration
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p jaxe-gpu --features bench,diagnostics
+      - name: Build isolated engine
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo build --locked --release -p aurora --features orbit-live
+      - name: Package engine only
+        shell: powershell
+        run: |
+          $out = 'target/Bogdy-Three'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/aurora.exe "$out/Aurora.exe"
+          Copy-Item docs/Bogdy-Three.md "$out/README.md"
+          "Experiment: $env:GITHUB_SHA`nParent: 375d401; Base: 0f48336`nNative FPS and Radeon gameplay validation pending" | Set-Content "$out/SOURCE.txt"
+          $hash = (Get-FileHash "$out/Aurora.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Aurora.exe" | Set-Content "$out/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aurora-bogdy-three-${{ github.sha }}-engine-only
+          path: target/Bogdy-Three/
+          if-no-files-found: error
+          retention-days: 14

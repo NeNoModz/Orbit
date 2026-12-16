@@ -16,6 +16,20 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use super::{VIEW_TAG, View, view_at};
 use crate::host::host;
 
+#[path = "stride_mirror.rs"]
+mod stride_mirror;
+
+fn stride_mirror_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("JAXE_STRIDE_MIRROR").is_ok_and(|v| v.trim() == "1");
+        if on {
+            tracing::info!("descriptor stride CPU mirror enabled (JAXE_STRIDE_MIRROR=1); identical mapped writes may be skipped");
+        }
+        on
+    })
+}
+
 /// Opt-in experiment: independent slots can be made in parallel.
 /// One partition preserves the prior path for A/B comparison. No shader key changes.
 fn descriptor_partitions() -> usize {
@@ -80,6 +94,9 @@ pub(crate) struct HostHeap {
     /// (`jaxe_shader::emit::SLOT_STRIDES`): an upload buffer of
     /// `SLOT_STRIDES_COUNT` dwords, its GPU address and its mapping.
     strides: Option<(ID3D12Resource, u64, usize)>,
+    /// Optional CPU mirror of the same zero-initialized table. Accessed
+    /// only by note_buffer with the slot's existing made lock held.
+    stride_mirror: Option<stride_mirror::StrideMirror>,
     /// View heaps: the bytes (0, 4, 8 or 12) by which the raw buffer view
     /// at each host slot begins before the console's view it was made from
     /// (`jaxe_shader::emit::SLOT_SHIFTS`; 0 for any other view), written
@@ -456,6 +473,9 @@ impl HostHeap {
                 .flatten()
         };
         let strides = table("element strides by view heap slot");
+        let stride_mirror = (strides.is_some() && stride_mirror_enabled()).then(|| {
+            stride_mirror::StrideMirror::new(count.min(jaxe_shader::emit::SLOT_STRIDES_COUNT) as usize)
+        });
         let shifts = table("raw view shifts by view heap slot")
             .map(|(buffer, gpu, data)| (buffer, gpu, std::sync::Arc::new(Shifts::new(data as *mut u32))));
         // A view heap: [0, count) the title's, `title_null` null, the single
@@ -490,6 +510,7 @@ impl HostHeap {
             free: std::sync::atomic::AtomicU32::new(dynamic.saturating_sub(fixed)),
             too_long: std::sync::atomic::AtomicU32::new(u32::MAX),
             strides,
+            stride_mirror,
             shifts,
             buffers: Mutex::default(),
             changed: Mutex::default(),
@@ -1273,9 +1294,15 @@ impl HostHeap {
         if let Some((_, _, data)) = &self.strides
             && index < jaxe_shader::emit::SLOT_STRIDES_COUNT
         {
-            // SAFETY: inside the mapping; shaders read it while we write (a
-            // dword, either value is one the slot had).
-            unsafe { (*data as *mut u32).add(index as usize).write_volatile(stride.unwrap_or(0)) };
+            // The made lock serializes every write to this slot. The CPU
+            // mirror starts at zero with this mapping and is advanced
+            // only after writing the mapped dword. All other publication
+            // and buffer membership work below still runs.
+            stride_mirror::publish(self.stride_mirror.as_ref(), index as usize, stride.unwrap_or(0), |value| {
+                // SAFETY: inside the mapping; shaders read it while we
+                // write (a dword, either value is one the slot had).
+                unsafe { (*data as *mut u32).add(index as usize).write_volatile(value) };
+            });
         }
         let mut buffers = self.buffers.lock().unwrap_or_else(|e| e.into_inner());
         let was = if stride.is_some() {
