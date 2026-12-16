@@ -246,10 +246,10 @@ const fn untested(
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
     Setting {
-        key: "fps_mode", page: Page::Picture, label: "Population performance preset",
-        about: "Explicit population reduction. On uses 60% crowd/traffic; Max uses 35% crowd/40% traffic. Density multipliers also apply. Graphics settings remain unchanged. No FPS gain guaranteed.",
+        key: "fps_mode", page: Page::Picture, label: "FPS quality preset",
+        about: "Explicit quality reduction: low local shadows/reflections/mirrors, small-object cull 1, and 60% crowd/traffic. Max uses 35% crowd/40% traffic. Individual explicit graphics choices win. Effective preset fields are never saved as user choices. No FPS gain guaranteed.",
         target: Target::Startup, choices: &[c("off",0.0),c("on",1.0),c("max",2.0)],
-        when: When::Start("population detours"), env: None,
+        when: When::Start("runtime quality preset and population detours"), env: None,
     },
     Setting {
         key: "crowd_density", page: Page::Picture, label: "Crowd density",
@@ -353,6 +353,20 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Start("read by the launcher before engine startup"),
         env: None,
     },
+    Setting {
+        key: "title_rt_preset", page: Page::Picture, label: "Title RT quality preset",
+        about: "Off selects the title's lowest RT shadow/BVH settings; Lite retains medium sun/moving shadows with other RT fields low; Full preserves normal title/profile settings. Explicit individual choices win. This does not disable host ray tracing or change BVH refit frequency. Restart required.",
+        target: Target::Startup, choices: &[c("off",0.0),c("lite",1.0),c("full",2.0)],
+        when: When::Start("title ray-tracing quality settings"), env: None,
+    },
+
+    Setting {
+        key: "heat_haze", page: Page::Picture, label: "Heat haze",
+        about: "On preserves the original shimmer distortion. Off uses the built-in no-haze path only in recognized shaders. Unmatched shaders and existing replacements remain unchanged. Restart required; cache variants are separate.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("shader translation effect variant"), env: None,
+    },
+
     Setting {
         key: "host_ray_tracing",
         page: Page::Picture,

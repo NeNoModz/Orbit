@@ -820,6 +820,55 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
     }
 }
 
+// Title fields and values adapted from ByBogdy/victory-bogdy v2.4.0
+// c04aca8 (GPL-3.0). No RT command scheduling/refit changes are included.
+const TITLE_RT_FIELDS: [(&str, f64); 5] = [
+    ("rt_directional_shadows", 1.0), ("rt_local_shadows", 0.0),
+    ("rt_lod_light_shadows", 0.0), ("rt_dynamic_shadows", 1.0), ("bvh_quality", 1.0),
+];
+
+fn title_rt_value(preset: &str, lite: f64, explicit: bool) -> Option<f64> {
+    if explicit { return None; }
+    match preset { "off" => Some(0.0), "lite" => Some(lite), _ => None }
+}
+
+fn fps_quality_value(mode: &str, key: &str, explicit: bool) -> Option<f64> {
+    if explicit || !matches!(mode, "on" | "max") { return None; }
+    match key {
+        "local_shadow_quality" | "reflection_quality" | "mirror_quality" => Some(0.0),
+        "small_cull_threshold" => Some(1.0),
+        _ => None,
+    }
+}
+
+/// Runtime-only overrides; never serialized into the user's settings file.
+/// Safety: `block` is the title's writable BLOCK_SIZE settings block.
+unsafe fn apply_title_rt_preset(block: *mut u8, opts: &[Opt]) {
+    static PRESET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let preset = PRESET.get_or_init(|| std::env::var("JAXE_RT_PRESET").unwrap_or_default());
+    static FPS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let fps = FPS.get_or_init(|| std::env::var("JAXE_FPS_MODE").unwrap_or_default());
+    // SAFETY: inherited writable block contract.
+    unsafe { apply_runtime_quality(block, opts, preset, fps) };
+}
+
+unsafe fn apply_runtime_quality(block: *mut u8, opts: &[Opt], preset: &str, fps: &str) {
+    for o in opts {
+        if let Some(value) = fps_quality_value(fps, o.def.key, o.written().is_some()) {
+            // SAFETY: every eligible key is a verified field in SETTINGS.
+            unsafe { put(block, o.def.target, value) };
+        }
+    }
+    for (key, lite) in TITLE_RT_FIELDS {
+        if let Some(o) = opts.iter().find(|o| o.def.key == key)
+            && let Some(value) = title_rt_value(preset, lite, o.written().is_some())
+        {
+            // SAFETY: the validated settings table supplies each field offset.
+            unsafe { put(block, o.def.target, value) };
+        }
+    }
+}
+
 /// Puts an option's value into a settings block; nothing for one of the
 /// layer's own options.
 ///
@@ -906,6 +955,8 @@ pub unsafe fn applying(block: *mut u8) {
             }
         }
     }
+    // SAFETY: the caller's writable block; explicit row values win.
+    unsafe { apply_title_rt_preset(block, &s.opts) };
     if first {
         println!(
             "settings       the title's first settings apply: {}",
@@ -1029,3 +1080,59 @@ fn thread() -> String {
 
 /// Co-op's page in the F10 menu: not shown in this build (co-op has its own menu, F6).
 pub fn set_other_page(_page: jaxe_abi::page::OtherPage) {}
+
+#[cfg(test)]
+mod title_rt_preset_tests {
+    use super::*;
+    #[test]
+    fn quality_presets_write_real_field_types_without_changing_user_picks() {
+        let mut opts: Vec<Opt> = SETTINGS.iter().map(|def| Opt {
+            def, wanted: None, running: None, queued: None, title: None, env: None,
+        }).collect();
+        let mirror = opts.iter_mut().find(|o| o.def.key == "mirror_quality").unwrap();
+        mirror.running = mirror.def.choices.iter().position(|c| c.text == "high");
+        assert!(mirror.running.is_some());
+        let mut storage = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+        let block = storage.as_mut_ptr().cast::<u8>();
+        let target = |key: &str| SETTINGS.iter().find(|s| s.key == key).unwrap().target;
+        // SAFETY: aligned owned BLOCK_SIZE allocation; table offsets are bounded.
+        unsafe {
+            put(block, target("mirror_quality"), 2.0);
+            put(block, target("local_shadow_quality"), 2.0);
+            put(block, target("bvh_quality"), 3.0);
+            apply_runtime_quality(block, &opts, "full", "off");
+            assert_eq!(get(block, target("local_shadow_quality")), Some(2.0));
+            apply_runtime_quality(block, &opts, "lite", "on");
+            assert_eq!(get(block, target("local_shadow_quality")), Some(0.0));
+            assert_eq!(get(block, target("mirror_quality")), Some(2.0));
+            assert_eq!(get(block, target("small_cull_threshold")), Some(1.0));
+            assert_eq!(get(block, target("rt_dynamic_shadows")), Some(1.0));
+            assert_eq!(get(block, target("bvh_quality")), Some(1.0));
+        }
+        assert!(opts.iter().all(|o| o.wanted.is_none()));
+        assert!(opts.iter().find(|o| o.def.key == "mirror_quality").unwrap().running.is_some());
+    }
+
+    #[test]
+    fn fps_quality_is_runtime_only_and_explicit_rows_win() {
+        for mode in ["", "off", "on", "max"] {
+            assert_eq!(fps_quality_value(mode, "mirror_quality", true), None);
+        }
+        assert_eq!(fps_quality_value("off", "mirror_quality", false), None);
+        assert_eq!(fps_quality_value("on", "mirror_quality", false), Some(0.0));
+        assert_eq!(fps_quality_value("max", "small_cull_threshold", false), Some(1.0));
+        assert_eq!(fps_quality_value("max", "texture_detail", false), None);
+    }
+
+    #[test]
+    fn full_and_explicit_rows_preserve_baseline() {
+        for preset in ["", "full", "off", "lite"] {
+            assert_eq!(title_rt_value(preset, 1.0, true), None);
+        }
+        assert_eq!(title_rt_value("full", 1.0, false), None);
+        assert_eq!(title_rt_value("", 1.0, false), None);
+        assert_eq!(title_rt_value("off", 1.0, false), Some(0.0));
+        assert_eq!(title_rt_value("lite", 1.0, false), Some(1.0));
+        assert_eq!(title_rt_value("lite", 0.0, false), Some(0.0));
+    }
+}

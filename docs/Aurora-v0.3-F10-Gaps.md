@@ -2,7 +2,7 @@
 
 Compared Bogdy engine v2.4.0 (c04aca807b4d06e7c4804273bcea3725d55d1eba), primarily `crates/bogdy-game/src/settings.rs` and `crates/bogdy-hle/src/settings/menu.rs`, against Orbit's pre2 engine. Launcher source reference: 1.7.3 (8fbff64).
 
-This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. Pre2 defaults remain unchanged. Explicit population presets reduce crowd and traffic; they are optional and make no measured FPS claim.
+This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. Pre2 defaults remain unchanged. Explicit FPS presets reduce selected graphics quality, crowd and traffic; they are optional and make no measured FPS claim.
 
 ## Available through existing backends
 
@@ -30,16 +30,17 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 | FSR HUDless switch | Verified pre2 capture is already passed to FSR Configure.hudless after its interface composite and consumed by present. Added independent startup switch to omit this optional FSR input. Default remains on; DLSS/XeSS unchanged. In-flight ring reuse still needs stress validation. |
 | NVAPI CPU-visible VRAM | Implemented optional JAXE_CVV=1 for selected NVIDIA adapter with expanded BAR and sufficient free aperture, only when native GPU upload heaps are unsupported. Existing fallback and direct-feed heap untouched. Hardware validation pending. |
 | Reflex 2 Frame Warp | Initial NVIDIA signed-model native full-size HUDless path ported. FG, scaled/HDR paths and complete camera lock/reset integration remain. Not feature complete. |
-| FPS mode | Population portion ported as an explicit startup preset. Graphics portion deferred until effective preset values are separated from saved user intent, so disabling cannot leave reduced settings behind. Gameplay validation pending. |
+| FPS mode | Runtime-only low local-shadow/reflection/mirror and small-object-cull overrides plus population multipliers. Explicit rows win; effective low values never serialize to settings.ini. Generated profile fields return on disabling. Compile/gameplay validation pending. |
 | First person FOV | Ported exact-title-hash and prologue-checked optional startup hook, range 80–120 degrees. Compile and aspect/gameplay validation pending. |
-| Aim vignette, dark edges, heat haze | Verify independent title/shader effects and safe shader cache variants; no guessed toggles. |
+| Heat haze | Opt-in no-haze path for named PS/CS programs with a unique verified instruction guard and branch target. Existing replacement/code rules preserved; per-program rule cache discriminator. Compile/image validation pending. |
+| Aim vignette, dark edges | Not ported. Current final-composite replacement variants consume gradient constants; stripping only exposure-grid gradient can introduce visible exposure blocks. Requires coordinated replacement variants and comparison testing. |
 | Discord presence, skip intro | Existing launch/gameplay hooks must support these semantics or implement opt-in behavior and correct lifecycle. |
 | Draw distance scale | Composite title fields with per-field overrides, normal-value restore and settings manager ordering; independent LOD settings already available. |
 | Crowd and traffic density | Optional exact-title-hash/prologue-checked getter hooks. Failed groups retain 100% scale; default installs no hooks. Compile and gameplay validation pending. |
 | F9 performance overlay size | Real text-grid layout scale and fit-to-output support, preserve existing selectable HUD items. |
 | Anisotropic filtering | F10 startup setting mapped to existing AURORA_AF backend (4x/8x/16x). Only eligible existing anisotropic samplers change; comparison/reduction/non-anisotropic samplers preserved. Default unchanged. |
 | VRAM target / kept mips / inflate cache readouts | Display actual Orbit runtime configuration values, not borrowed Bogdy values. |
-| Title RT preset Off/Lite/Full | Composite shadow and BVH fields with explicit reduced-quality disclosure. Host RT Off is a different option and already exposed. |
+| Title RT preset Off/Lite/Full | Runtime-only title-field preset with explicit individual choices taking precedence; launcher profile defaults restored when cleared. Off means lowest title shadow/BVH settings, not disabling host tracing. Does not yet port Bogdy's every-other-frame BVH refit policy. Compile/gameplay validation pending. |
 | DS triggers/haptics/lightbar/left-right strength | Existing master DualSense effects control and live/configured lightbar/combined trigger-strength internals; per-effect settings and distinct trigger-side overrides need mapped backend support. |
 
 No unimplemented option is shown as functional. No new gameplay benchmarking was performed for this audit.

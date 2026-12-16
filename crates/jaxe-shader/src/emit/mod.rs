@@ -99,6 +99,7 @@
 mod alike;
 mod bitcode;
 pub(crate) mod by_hash;
+mod heat_haze;
 pub use by_hash::{code_key, rules_for};
 pub mod sites;
 mod container;
@@ -614,7 +615,12 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
 fn translate_for_host(container: &[u8]) -> Result<HostShader, ShaderError> {
     let _zone = jaxe_tracy::zone!("shader: translate");
     let c = Container::parse(container)?;
-    let native = translated_program(&c)?;
+    let mut native = translated_program(&c)?;
+    if heat_haze::requested() && heat_haze::named(c.raw, native.stage) {
+        if let Some(patch) = heat_haze::patch_for(c.raw, &native, by_hash::baseline_rules_for(c.raw)) {
+            heat_haze::apply(&mut native, patch);
+        }
+    }
     let p = crate::spill::build(&native)?;
     // Host ray queries in place of listed structure walks ([`sites`]); as before if that
     // form does not translate.

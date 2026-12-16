@@ -403,7 +403,7 @@ public static bool On() {
 # are read before the runtime's OnceLocks/early hooks. For ordinary settings,
 # the explicit ownership marker records which rows the editor owns rather than
 # accidentally overriding profile defaults from an old settings.ini.
-function Apply-AuroraSettings($directory, $game, $e) {
+function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
     $file = Join-Path $directory 'settings.ini'
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
     $values = @{}
@@ -411,8 +411,32 @@ function Apply-AuroraSettings($directory, $game, $e) {
         if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
     }
     # Explicit quality presets never change the normal pre2 defaults.
+    if($values['title_rt_preset'] -in 'off','lite','full') { $e.JAXE_RT_PRESET=$values['title_rt_preset'] }
+    if($values['title_rt_preset'] -in 'off','lite') {
+        $markers=Join-Path $directory 'aurora-managed-keys.txt'
+        $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
+        foreach($key in 'rt_directional_shadows','rt_local_shadows','rt_lod_light_shadows','rt_dynamic_shadows','bvh_quality') {
+            $explicit=($key -in $ownedKeys -and $values[$key] -and $values[$key] -ne 'default')
+            if($preferences -and $preferences.Contains('D_'+$key) -and $preferences['D_'+$key] -and $preferences['D_'+$key] -ne 'Profile') { $explicit=$true }
+            # Remove generated launcher profile values only. The runtime applies
+            # the preset after reading the original title values; it never saves
+            # its effective low/medium fields into settings.ini.
+            if(!$explicit -and $game.ContainsKey($key)) { $game[$key]='default' }
+        }
+    }
     $fpsMode=$values['fps_mode']
     if($fpsMode -in 'on','max') { $e.JAXE_FPS_MODE=$fpsMode; $e.JAXE_POPULATION_HOOKS=1 }
+    if($fpsMode -in 'on','max') {
+        $markers=Join-Path $directory 'aurora-managed-keys.txt'
+        $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
+        foreach($key in 'reflection_quality','small_cull_threshold') {
+            $explicit=($key -in $ownedKeys -and $values[$key] -and $values[$key] -ne 'default')
+            if($preferences -and $preferences.Contains('D_'+$key) -and $preferences['D_'+$key] -and $preferences['D_'+$key] -ne 'Profile') { $explicit=$true }
+            if(!$explicit -and $game.ContainsKey($key)) { $game[$key]='default' }
+        }
+        # Local-shadow/mirror keys are not launcher profile keys. Leave their
+        # file values intact; the runtime changes only rows still at default.
+    }
     foreach($pair in @(@('crowd_density','JAXE_CROWD_DENSITY'),@('traffic_density','JAXE_TRAFFIC_DENSITY'))) {
         if($values[$pair[0]] -match '^(25|50|75|100|125|150)%$') {
             $e[$pair[1]]=(([int]$Matches[1])/100.0).ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -433,6 +457,7 @@ function Apply-AuroraSettings($directory, $game, $e) {
         'hardware' { $e.JAXE_RT = 'hardware' }
         'off' { $e.JAXE_RT = 'off' }
     }
+    if ($values['heat_haze'] -in 'on','off') { $e.JAXE_HEAT_HAZE=$values['heat_haze'] }
     if ($values['vignette'] -in 'on','off') { $e.JAXE_VIGNETTE = $values['vignette'] }
     if ($values['depth_of_field'] -in 'on','off') { $e.JAXE_DOF = $values['depth_of_field'] }
     switch ($values['weather_fix']) { 'on' { $e.JAXE_WEATHER_FIX = 1 }; 'off' { $e.JAXE_WEATHER_FIX = 0 } }
@@ -655,7 +680,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     # shader cache key, so a change rebuilds every shader once. Auto = the widest the card runs (64 on Radeon).
     if ($s.WaveWidth -in '32', '64') { $e.JAXE_HOST_MAX_WAVE = $s.WaveWidth }
     if ($TitleId -match '^[0-9A-Fa-f]{8}$' -and $TitleId -ne '00000000' -and -not $s._Bench) {
-        Apply-AuroraSettings (Join-Path $Root "data\$TitleId") $game $e
+        Apply-AuroraSettings (Join-Path $Root "data\$TitleId") $game $e $s
     }
     # Advanced switches: KEY=value pairs separated by ';' (values may contain spaces).
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }

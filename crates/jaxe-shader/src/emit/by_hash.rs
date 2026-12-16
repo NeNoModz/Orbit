@@ -465,6 +465,25 @@ pub const NO_RULES: [u8; 32] = [0; 32];
 /// entry edited, added or removed changes the key of the programs it applies to and of no
 /// other. What an entry's fields mean is this file's and the lowering's code, which are.
 pub fn rules_for(container: &[u8]) -> [u8; 32] {
+    let baseline = baseline_rules_for(container);
+    if baseline == NO_RULES && super::heat_haze::requested() {
+        if let Ok(c) = Container::parse(container) {
+            if let Ok(native) = super::translated_program(&c) {
+                if let Some(patch) = super::heat_haze::patch_for(c.raw, &native, baseline) {
+                    let mut key = blake3::Hasher::new();
+                    key.update(b"aurora-heat-haze-off-v1");
+                    key.update(&(patch.0 as u64).to_le_bytes());
+                    key.update(&patch.1.to_le_bytes());
+                    return *key.finalize().as_bytes();
+                }
+            }
+        }
+    }
+    baseline
+}
+
+/// Existing translation rule key, excluding optional postfx.
+pub(super) fn baseline_rules_for(container: &[u8]) -> [u8; 32] {
     let Ok(c) = Container::parse(container) else {
         return NO_RULES;
     };

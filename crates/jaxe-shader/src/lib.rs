@@ -75,6 +75,7 @@ const OWN_SOURCES: &[(&str, &str)] = &[
     ("emit/container.rs", include_str!("emit/container.rs")),
     ("emit/counted.rs", include_str!("emit/counted.rs")),
     ("emit/halves.rs", include_str!("emit/halves.rs")),
+    ("emit/heat_haze.rs", include_str!("emit/heat_haze.rs")),
     ("emit/host.rs", include_str!("emit/host.rs")),
     ("emit/intersect.rs", include_str!("emit/intersect.rs")),
     ("emit/lower.rs", include_str!("emit/lower.rs")),
