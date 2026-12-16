@@ -845,9 +845,9 @@ fn fps_quality_value(mode: &str, key: &str, explicit: bool) -> Option<f64> {
 /// Safety: `block` is the title's writable BLOCK_SIZE settings block.
 unsafe fn apply_title_rt_preset(block: *mut u8, opts: &[Opt]) {
     static PRESET: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let preset = PRESET.get_or_init(|| std::env::var("JAXE_RT_PRESET").unwrap_or_default());
+    let preset = PRESET.get_or_init(|| std::env::var("JAXE_RT_PRESET").unwrap_or_default().trim().to_ascii_lowercase());
     static FPS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let fps = FPS.get_or_init(|| std::env::var("JAXE_FPS_MODE").unwrap_or_default());
+    let fps = FPS.get_or_init(|| std::env::var("JAXE_FPS_MODE").unwrap_or_default().trim().to_ascii_lowercase());
     // SAFETY: inherited writable block contract.
     unsafe { apply_runtime_quality(block, opts, preset, fps) };
 }

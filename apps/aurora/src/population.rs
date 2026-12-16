@@ -91,7 +91,7 @@ pub fn population(blake3_hex: &str, base: usize) {
     let parse = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
     jaxe_hle::population::set_crowd(parse("JAXE_CROWD_DENSITY"));
     jaxe_hle::population::set_traffic(parse("JAXE_TRAFFIC_DENSITY"));
-    let preset = match std::env::var("JAXE_FPS_MODE").ok().as_deref() {
+    let preset = match std::env::var("JAXE_FPS_MODE").ok().map(|s| s.trim().to_ascii_lowercase()).as_deref() {
         Some("on") => Some((0.6,0.6)), Some("max") => Some((0.35,0.4)), _ => None,
     };
     jaxe_hle::population::set_fps_mode(preset);

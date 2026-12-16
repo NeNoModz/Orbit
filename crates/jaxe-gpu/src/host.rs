@@ -14939,6 +14939,21 @@ impl Host {
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
             crate::cardzones::layer(list, false, "layer: the present's copy");
+            // Warp's read/restore bracket must finish before the outer
+            // presentation bracket. Nested brackets both infer the original
+            // title layout and would disagree about the current GPU state.
+            let warped = if whole && !crate::xefg::on() && crate::framewarp::active() {
+                crate::dlssfg::take_for_framewarp().and_then(|inputs| {
+                    let mut work = crate::framewarp::WarpWork::default();
+                    let result = crate::framewarp::record_warp(
+                        self, list, base.0, [width,height], format, &inputs,
+                        crate::framewarp::WarpPath::Direct, &mut work,
+                    );
+                    let output = result.and_then(|_| work.output.clone());
+                    copy.hold(Box::new((inputs.depth, work)));
+                    output
+                })
+            } else { None };
             let reads = if whole { crate::barriers::ACCESS_COPY_SOURCE } else { crate::barriers::ACCESS_SHADER_RESOURCE };
             let mut batch = crate::barriers::TextureBatch::default();
             batch.add(base.0, reads);
@@ -14975,20 +14990,6 @@ impl Host {
             };
             if whole {
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                // Warp the HUDless scene, then composite interface planes
-                // through the original path. XeSS retains its own presentation.
-                let warped = if !crate::xefg::presents() && crate::framewarp::active() {
-                    crate::dlssfg::take_for_framewarp().and_then(|inputs| {
-                        let mut work = crate::framewarp::WarpWork::default();
-                        let result = crate::framewarp::record_warp(
-                            self, list, base.0, [width,height], format, &inputs,
-                            crate::framewarp::WarpPath::Direct, &mut work,
-                        );
-                        let output = result.and_then(|_| work.output.clone());
-                        copy.hold(Box::new((inputs.depth, work)));
-                        output
-                    })
-                } else { None };
                 list.CopyResource(&back, warped.as_ref().unwrap_or(&base.0.texture));
             }
             if drawn {

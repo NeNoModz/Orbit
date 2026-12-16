@@ -405,14 +405,25 @@ public static bool On() {
 # accidentally overriding profile defaults from an old settings.ini.
 function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
     $file = Join-Path $directory 'settings.ini'
-    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
     $values = @{}
-    foreach ($line in [IO.File]::ReadAllLines($file)) {
-        if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
+    if (Test-Path -LiteralPath $file -PathType Leaf) {
+        foreach ($line in [IO.File]::ReadAllLines($file)) {
+            if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
+        }
     }
     # Explicit quality presets never change the normal pre2 defaults.
-    if($values['title_rt_preset'] -in 'off','lite','full') { $e.JAXE_RT_PRESET=$values['title_rt_preset'] }
-    if($values['title_rt_preset'] -in 'off','lite') {
+    $rtPreset=([string]$values['title_rt_preset']).Trim().ToLowerInvariant()
+    $fpsMode=([string]$values['fps_mode']).Trim().ToLowerInvariant()
+    # Resolve final advanced overrides before clearing generated profile fields.
+    # The general Extra loop still runs last for every environment variable.
+    foreach($kv in ($preferences.Extra -split ';')) {
+        if($kv.Trim() -match '^(JAXE_RT_PRESET|JAXE_FPS_MODE)=(.*)$') {
+            $value=$Matches[2].Trim().ToLowerInvariant()
+            if($Matches[1] -eq 'JAXE_RT_PRESET'){ $rtPreset=$value }else{ $fpsMode=$value }
+        }
+    }
+    if($rtPreset -in 'off','lite','full') { $e.JAXE_RT_PRESET=$rtPreset }
+    if($rtPreset -in 'off','lite') {
         $markers=Join-Path $directory 'aurora-managed-keys.txt'
         $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
         foreach($key in 'rt_directional_shadows','rt_local_shadows','rt_lod_light_shadows','rt_dynamic_shadows','bvh_quality') {
@@ -424,8 +435,8 @@ function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
             if(!$explicit -and $game.ContainsKey($key)) { $game[$key]='default' }
         }
     }
-    $fpsMode=$values['fps_mode']
-    if($fpsMode -in 'on','max') { $e.JAXE_FPS_MODE=$fpsMode; $e.JAXE_POPULATION_HOOKS=1 }
+    if($fpsMode -in 'off','on','max') { $e.JAXE_FPS_MODE=$fpsMode }
+    if($fpsMode -in 'on','max') { $e.JAXE_POPULATION_HOOKS=1 }
     if($fpsMode -in 'on','max') {
         $markers=Join-Path $directory 'aurora-managed-keys.txt'
         $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})

@@ -60,7 +60,7 @@ try{
     Set-AuroraSetting $ini 'fps_mode' 'off'
     $game=@{local_shadow_quality='high';mirror_quality='high'};$e=[ordered]@{}
     Apply-AuroraSettings $data $game $e
-    if($e.Contains('JAXE_FPS_MODE') -or $game.local_shadow_quality -ne 'high' -or $game.mirror_quality -ne 'high'){throw 'Disabled population preset changed graphics'}
+    if($e.JAXE_FPS_MODE -ne 'off' -or $game.local_shadow_quality -ne 'high' -or $game.mirror_quality -ne 'high'){throw 'Disabled population preset changed graphics'}
     Set-AuroraSetting $ini 'title_rt_preset' 'lite'
     Set-AuroraSetting $ini 'rt_local_shadows' 'high'
     $game=@{rt_directional_shadows='high';rt_local_shadows='medium';bvh_quality='ultra'};$e=[ordered]@{}
@@ -70,6 +70,18 @@ try{
     $game=@{bvh_quality='ultra'};$e=[ordered]@{}
     Apply-AuroraSettings $data $game $e
     if($e.Contains('JAXE_RT_PRESET') -or $game.bvh_quality -ne 'ultra'){throw 'Cleared RT preset failed to restore launcher baseline'}
+    Set-AuroraSetting $ini 'title_rt_preset' 'LITE'
+    Set-AuroraSetting $ini 'fps_mode' 'MAX'
+    $game=@{bvh_quality='ultra';small_cull_threshold='0'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e @{Extra='JAXE_RT_PRESET=FULL;JAXE_FPS_MODE=OFF'}
+    if($game.bvh_quality -ne 'ultra' -or $game.small_cull_threshold -ne '0' -or $e.JAXE_RT_PRESET -ne 'full' -or $e.JAXE_FPS_MODE -ne 'off'){throw 'Advanced disable failed to preserve profile values'}
+    $game=@{bvh_quality='ultra'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e
+    if($e.JAXE_RT_PRESET -ne 'lite' -or $e.JAXE_FPS_MODE -ne 'max' -or $game.bvh_quality -ne 'default'){throw 'Preset case normalization mismatch'}
+    $empty=Join-Path $root 'new-profile';New-Item -ItemType Directory $empty | Out-Null
+    $game=@{bvh_quality='ultra';reflection_quality='medium'};$e=[ordered]@{}
+    Apply-AuroraSettings $empty $game $e @{Extra='JAXE_RT_PRESET=lite;JAXE_FPS_MODE=on'}
+    if($game.bvh_quality -ne 'default' -or $game.reflection_quality -ne 'default' -or $e.JAXE_POPULATION_HOOKS -ne 1){throw 'Advanced enable failed on fresh settings folder'}
     $zip=Join-Path $root 'bad.zip'
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
