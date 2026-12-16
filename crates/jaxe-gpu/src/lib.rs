@@ -30,6 +30,7 @@ mod pix;
 mod rgp;
 mod made;
 mod heaps;
+mod held_cache;
 mod sparse;
 pub mod cardmem;
 mod aurora_memory;

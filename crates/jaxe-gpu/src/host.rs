@@ -2424,8 +2424,15 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<bool> {
     Ok(supported.is_ok() && bias.DynamicDepthBiasSupported.as_bool() && list.cast::<ID3D12GraphicsCommandList9>().is_ok())
 }
 
-/// Places of a list's `held_lately`.
-const HELD_LATELY: usize = 8;
+/// Opt-in larger retained-resource identity cache; ownership is unchanged.
+fn wide_held_cache() -> bool {
+    static WIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WIDE.get_or_init(|| {
+        let wide = std::env::var("JAXE_HELD_CACHE").is_ok_and(|v| v.trim() == "1");
+        tracing::info!(wide, "retained resource cache: legacy 8 slots or opt-in 64 two-way sets; ownership unchanged");
+        wide
+    })
+}
 
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
@@ -2446,7 +2453,7 @@ pub(crate) struct HostList {
     /// its address falls on, 0 for none: [`HostList::hold_copy`] of one of
     /// them returns with no lock. Written with `deferred` locked, and
     /// emptied with it ([`HostList::clear`]), so a copy found here is held.
-    held_lately: [std::sync::atomic::AtomicUsize; HELD_LATELY],
+    held_lately: crate::held_cache::HeldCache,
     /// Upload memory for data the list's draws make (expanded vertices),
     /// reused after a reset.
     scratch: Mutex<Scratch>,
@@ -7182,7 +7189,7 @@ impl Host {
                 list7,
                 list9,
                 deferred: Mutex::default(),
-                held_lately: Default::default(),
+                held_lately: crate::held_cache::HeldCache::new(wide_held_cache()),
                 scratch: Mutex::default(),
                 named: Mutex::default(),
                 entries: Mutex::default(),
@@ -11460,9 +11467,7 @@ impl HostList {
         {
             let mut deferred = self.deferred();
             deferred.clear();
-            for held in &self.held_lately {
-                held.store(0, Ordering::Relaxed);
-            }
+            self.held_lately.clear();
         }
         #[cfg(feature = "diagnostics")]
         crate::texlevels::reset(std::ptr::from_ref(self) as usize);
@@ -12656,8 +12661,7 @@ impl HostList {
     pub(crate) fn hold_copy(&self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> bool {
         let copy = std::sync::Arc::as_ptr(shadow) as usize;
         // (A copy is its own line of memory at least: the bits above 6.)
-        let lately = &self.held_lately[(copy >> 6) % HELD_LATELY];
-        let first = if lately.load(Ordering::Relaxed) == copy {
+        let first = if self.held_lately.contains(copy) {
             false
         } else {
             let mut deferred = self.deferred();
@@ -12668,7 +12672,7 @@ impl HostList {
                 }
                 std::collections::hash_map::Entry::Occupied(_) => false,
             };
-            lately.store(copy, Ordering::Relaxed);
+            self.held_lately.retained(copy);
             first
         };
         #[cfg(feature = "diagnostics")]
