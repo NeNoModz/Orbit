@@ -116,8 +116,9 @@ struct List {
     /// calls record into (decision 0007), and the draw state the title set.
     uploads: std::sync::Mutex<Vec<Vec<u8>>>,
     host: Option<crate::host::HostList>,
-    state: std::sync::Mutex<crate::draw::State>,
+    state: StateCell,
     pending: Option<crate::state_stream::Pending>,
+    flight: Option<std::sync::Mutex<Option<crate::state_worker::Ticket>>>,
     /// The parts of the recording before `host`, in order, each closed: the
     /// list is cut at its waits for memory values ([`cut`]).
     earlier: Vec<Part>,
@@ -134,15 +135,54 @@ struct List {
     syncs: std::sync::atomic::AtomicU32,
 }
 
-// Phase 1 only: bounded synchronous replay of copied scalar state. No worker
-// owns a List/HostList pointer; table/heap/pipeline and GPU calls remain immediate.
-fn deferred_state_enabled() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| {
-        let on = std::env::var("JAXE_DEFER_STATE").is_ok_and(|v| v.trim() == "1");
-        if on { tracing::info!("deferred state prototype: copied scalar commands, bounded synchronous replay; no background workers"); }
-        on
+// Owned state carrier: the baseline retains its inline mutex. Only worker
+// mode shares state, never a raw List or HostList pointer.
+enum StateCell {
+    Inline(std::sync::Mutex<crate::draw::State>),
+    Shared(std::sync::Arc<std::sync::Mutex<crate::draw::State>>),
+}
+impl StateCell {
+    fn new(state: crate::draw::State) -> Self {
+        if deferred_state_mode() == 2 {
+            Self::Shared(std::sync::Arc::new(std::sync::Mutex::new(state)))
+        } else { Self::Inline(std::sync::Mutex::new(state)) }
+    }
+    fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, crate::draw::State>> {
+        match self { Self::Inline(s) => s.lock(), Self::Shared(s) => s.lock() }
+    }
+    fn for_worker(&self) -> Option<std::sync::Arc<std::sync::Mutex<crate::draw::State>>> {
+        match self { Self::Shared(s) => Some(s.clone()), Self::Inline(_) => None }
+    }
+}
+fn deferred_state_mode() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        let mode = match std::env::var("JAXE_DEFER_STATE").as_deref().map(str::trim) {
+            Ok("1") => 1, Ok("2") => 2, _ => 0,
+        };
+        if mode != 0 { tracing::info!(mode, "deferred state prototype: copied scalar commands only; 1 synchronous, 2 bounded single worker; performance unmeasured"); }
+        mode
     })
+}
+fn state_worker() -> Option<&'static crate::state_worker::Worker<crate::draw::State>> {
+    static WORKER: std::sync::OnceLock<Option<crate::state_worker::Worker<crate::draw::State>>> = std::sync::OnceLock::new();
+    WORKER.get_or_init(|| match crate::state_worker::Worker::new(apply_state) {
+        Ok(worker) => Some(worker),
+        Err(error) => { tracing::warn!(%error, "deferred state: worker unavailable, replaying inline"); None }
+    }).as_ref()
+}
+fn finish_state_worker(list: &List) {
+    let Some(flight) = &list.flight else { return; };
+    // Release the flight mutex before waiting; never wait holding draw state.
+    let ticket = flight.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(ticket) = ticket { ticket.wait().expect("deferred state worker failed; recording cannot continue"); }
+}
+impl Drop for List {
+    fn drop(&mut self) {
+        // Worker drops its Arc before completion; State destruction stays on
+        // the original list owner's thread, including abandoned recordings.
+        finish_state_worker(self);
+    }
 }
 fn apply_state(state: &mut crate::draw::State, command: crate::state_stream::Command) {
     match command {
@@ -157,6 +197,7 @@ fn replay_state(list: &List, commands: std::vec::Drain<'_, crate::state_stream::
     for command in commands { apply_state(&mut state, command); }
 }
 fn drain_pending(list: &List) {
+    finish_state_worker(list);
     if let Some(pending) = &list.pending {
         pending.flush(|commands| replay_state(list, commands));
     }
@@ -173,10 +214,26 @@ fn enqueue_state(this: This, command: crate::state_stream::Command) -> bool {
     let list = unsafe { &*this.cast::<List>() };
     let Some(pending) = &list.pending else { return false };
     if list.host.is_none() { return false; }
-    pending.enqueue(command, |commands| replay_state(list, commands));
+    pending.enqueue(command, |commands| {
+        finish_state_worker(list);
+        if let Some(flight) = &list.flight
+            && let Some(state) = list.state.for_worker()
+            && let Some(worker) = state_worker()
+        {
+            let commands: Vec<_> = commands.collect();
+            let count = commands.len();
+            let ticket = worker.submit(state, commands);
+            *flight.lock().unwrap_or_else(|e| e.into_inner()) = Some(ticket);
+            static BATCHES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            if BATCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 4 {
+                tracing::info!(count, "deferred state: a full scalar batch handed to bounded worker (inline on backpressure)");
+            }
+        } else { replay_state(list, commands); }
+    });
     true
 }
 fn discard_pending(list: &List) {
+    finish_state_worker(list);
     if let Some(pending) = &list.pending { pending.discard(); }
 }
 
@@ -1180,9 +1237,10 @@ fn new_list(
         state: {
             let mut state = crate::draw::State::default();
             state.set_pipeline(pipeline);
-            std::sync::Mutex::new(state)
+            StateCell::new(state)
         },
-        pending: deferred_state_enabled().then(crate::state_stream::Pending::new),
+        pending: (deferred_state_mode() != 0).then(crate::state_stream::Pending::new),
+        flight: (deferred_state_mode() == 2).then(|| std::sync::Mutex::new(None)),
         earlier: Vec::new(),
         gate: Vec::new(),
         taken: std::sync::atomic::AtomicBool::new(false),

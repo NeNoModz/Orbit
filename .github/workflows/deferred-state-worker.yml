@@ -1,0 +1,35 @@
+name: Deferred state worker prototype
+on:
+  push:
+    branches: [experiment/deferred-state-worker]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  engine:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test production stream and worker
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          rustc --edition=2024 --test tools/renderer/state_stream_probe.rs -O -o state-stream-tests.exe
+          if errorlevel 1 exit /b 1
+          state-stream-tests.exe
+      - name: Check live engine integration
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p aurora --features orbit-live
+      - name: Check diagnostics build
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p jaxe-gpu --features diagnostics
