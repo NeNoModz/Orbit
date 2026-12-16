@@ -80,12 +80,13 @@ fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
         "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" | "vsync" => TAB_PICTURE,
         "fsr_version" | "fsr_hudless" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
             | "dlss_preset" | "upscaler_sharpener" | "neural_rendering" | "neural_rendering_scale" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
+        "frame_rate" | "performance_overlay_scale" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" | "heat_haze" => TAB_IMAGE,
         "host_ray_tracing" | "title_rt_preset" | "bvh_quality" | "ray_reconstruction" => TAB_RT,
         "texture_detail" | "anisotropic_filtering" => TAB_TEXTURES,
         "first_person" | "first_person_fov" | "crowd_density" | "traffic_density" | "dualsense" | "weather_fix" => TAB_GAME,
+        key if key.starts_with("dualsense_") => TAB_GAME,
         key if key.starts_with("rt_") => TAB_RT,
         key if key.starts_with("tex_lod_scale_") => TAB_TEXTURES,
         _ if def.page == Page::Untested => TAB_UNTESTED,
@@ -1314,6 +1315,16 @@ fn show(s: &State) {
     }
     let line = s.menu.note.clone().unwrap_or(state_line);
     rows.push(row(Band::Plain, vec![span(1, line, Tone::Later)]));
+    if page == TAB_TEXTURES {
+        if let Some((used, budget, target)) = jaxe_gpu::cardmem::memory_readout() {
+            rows.push(row(Band::Plain, vec![span(1,
+                format!("VRAM: {} / {} MiB used/budget; target {} MiB", used >> 20, budget >> 20, target >> 20), Tone::Dim)]));
+        }
+        if let Some(ceiling) = jaxe_gpu::mips::kept_ceiling_bytes() {
+            let value = if ceiling == 0 { "uncapped".to_owned() } else { format!("{} MiB", ceiling >> 20) };
+            rows.push(row(Band::Plain, vec![span(1, format!("Kept mip ceiling: {value}"), Tone::Dim)]));
+        }
+    }
     if s.manager.is_none() && selected.is_some_and(|o| o.def.target.in_block()) {
         let last = rows.len() - 1;
         rows[last] = row(

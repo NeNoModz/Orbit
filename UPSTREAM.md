@@ -21,3 +21,8 @@ Original upstream notices and authorship remain with that project and the
 projects credited in its NOTICE. Aurora keeps its own engine, assets, branding,
 normal launch route and dependency licenses. See docs-F10-compatibility.md for
 backend-dependent features that are not claimed as implemented.
+
+The optional heat-haze pattern port follows Bogdy's attribution to Darner /
+VIda (TrustNo1, GPL-3.0 / GPL-3.0-or-later, release v2026.12.04.01).
+NVIDIA model files are not added by these source ports; vendor SDK/runtime
+components keep their own licenses and capability requirements.

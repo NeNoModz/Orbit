@@ -230,6 +230,12 @@ pub(crate) fn figures() -> Option<Figures> {
     look().0
 }
 
+/// Cached live policy figures for UI: used bytes, effective budget, target.
+/// Read-only; shares the same refresh and policy as allocation decisions.
+pub fn memory_readout() -> Option<(u64, u64, u64)> {
+    figures().map(|f| (f.used, f.budget, f.target()))
+}
+
 /// The texture detail the player asked for (`jaxe_game` `settings.rs`
 /// `Target::TextureDetail`): how many levels below the title's choice every
 /// streamed texture is asked for, 0 to 2. The title's own band choice is

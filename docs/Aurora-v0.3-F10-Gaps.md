@@ -37,10 +37,10 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 | Discord presence, skip intro | Existing launch/gameplay hooks must support these semantics or implement opt-in behavior and correct lifecycle. |
 | Draw distance scale | Composite title fields with per-field overrides, normal-value restore and settings manager ordering; independent LOD settings already available. |
 | Crowd and traffic density | Optional exact-title-hash/prologue-checked getter hooks. Failed groups retain 100% scale; default installs no hooks. Compile and gameplay validation pending. |
-| F9 performance overlay size | Real text-grid layout scale and fit-to-output support, preserve existing selectable HUD items. |
+| F9 performance overlay size | Optional 50–200% startup scale applied only to the performance corner panel, retains DPI scaling and fits to the output. F10 and loading panels unchanged; default unchanged. Compile/UI validation pending. |
 | Anisotropic filtering | F10 startup setting mapped to existing AURORA_AF backend (4x/8x/16x). Only eligible existing anisotropic samplers change; comparison/reduction/non-anisotropic samplers preserved. Default unchanged. |
-| VRAM target / kept mips / inflate cache readouts | Display actual Orbit runtime configuration values, not borrowed Bogdy values. |
+| VRAM target / kept mips / inflate cache readouts | Textures page shows cached live Orbit used/budget/target and the actual kept-mip ceiling policy. No copied Bogdy budget or fictitious RAM inflate cache. Inflate-cache parity remains unported. |
 | Title RT preset Off/Lite/Full | Runtime-only title-field preset with explicit individual choices taking precedence; launcher profile defaults restored when cleared. Off means lowest title shadow/BVH settings, not disabling host tracing. Does not yet port Bogdy's every-other-frame BVH refit policy. Compile/gameplay validation pending. |
-| DS triggers/haptics/lightbar/left-right strength | Existing master DualSense effects control and live/configured lightbar/combined trigger-strength internals; per-effect settings and distinct trigger-side overrides need mapped backend support. |
+| DS triggers/haptics/lightbar/left-right strength | Added independent adaptive-trigger/notch gate and L/R strength with legacy/live master precedence. F10 startup rows also map existing haptics and color backends. Default shared strength retained on both sides; ordinary motor output preserved. Compile/physical-controller validation pending. |
 
 No unimplemented option is shown as functional. No new gameplay benchmarking was performed for this audit.

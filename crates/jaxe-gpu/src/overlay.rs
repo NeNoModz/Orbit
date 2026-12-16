@@ -816,6 +816,13 @@ mod copy {
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * 8.0).round() / 8.0).clamp(0.5, 4.0)
     }
 
+    fn performance_multiplier() -> Option<f32> {
+        static SCALE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+        *SCALE.get_or_init(|| std::env::var("JAXE_PERF_SCALE").ok()
+            .and_then(|s| s.trim().parse::<f32>().ok())
+            .filter(|s| s.is_finite() && (0.5..=2.0).contains(s)))
+    }
+
     static DRAWN: [Mutex<Option<Drawn>>; 3] = [const { Mutex::new(None) }; 3];
 
     fn texel(format: DXGI_FORMAT) -> Option<Texel> {
@@ -884,7 +891,13 @@ mod copy {
                 (s > 0).then(|| Look::menu(s))
             }
             Place::Corner | Place::Top => {
-                let look = Look { bare: place == Place::Corner && super::perf::fps_only(), ..Look::corner(corner_scale(height)) };
+                let mut look = Look { bare: place == Place::Corner && super::perf::fps_only(), ..Look::corner(corner_scale(height)) };
+                if place == Place::Corner && let Some(multiplier) = performance_multiplier() {
+                    let (w, h) = size(panel, &look);
+                    let fits = (width as f32 / (w + 2 * CORNER_INSET) as f32)
+                        .min(height as f32 / (h + 2 * CORNER_INSET) as f32);
+                    look.scale = (look.scale * multiplier).min(fits);
+                }
                 let (w, h) = size(panel, &look);
                 (look.px(w + 2 * CORNER_INSET) <= width && look.px(h + 2 * CORNER_INSET) <= height).then_some(look)
             }

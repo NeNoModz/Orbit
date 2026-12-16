@@ -455,6 +455,16 @@ function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
         }
     }
     if($values['first_person_fov'] -match '^(80|90|100|110|120)$') { $e.JAXE_FIRST_PERSON_FOV=$values['first_person_fov'] }
+    foreach($pair in @(@('dualsense_adaptive_triggers','JAXE_DS_ADAPTIVE_TRIGGERS'),@('dualsense_haptics','JAXE_DS_HAPTICS'))) {
+        if($values[$pair[0]] -in 'auto','on','off') { $e[$pair[1]]=([string]$values[$pair[0]]).ToLowerInvariant() }
+    }
+    if($values['dualsense_lightbar'] -in 'auto','blue','red','amber','magenta','white','off') { $e.JAXE_DS_LIGHTBAR=([string]$values['dualsense_lightbar']).ToLowerInvariant() }
+    foreach($pair in @(@('dualsense_trigger_strength_l','JAXE_DS_TRIGGER_STRENGTH_L'),@('dualsense_trigger_strength_r','JAXE_DS_TRIGGER_STRENGTH_R'))) {
+        if($values[$pair[0]] -in 'strong','medium','weak','off') { $e[$pair[1]]=([string]$values[$pair[0]]).ToLowerInvariant() }
+    }
+    if($values['performance_overlay_scale'] -match '^(50|75|100|125|150|200)%$') {
+        $e.JAXE_PERF_SCALE=(([int]$Matches[1])/100.0).ToString([Globalization.CultureInfo]::InvariantCulture)
+    }
     if($values['anisotropic_filtering'] -match '^(4|8|16)x$') { $e.AURORA_AF=$Matches[1] }
     if($values['anti_lag_cap'] -match '^(0|30|40|60|90|120|144|165|240)$') { $e.JAXE_ANTILAG2_MAX_FPS=$values['anti_lag_cap'] }
     switch ($values['fsr_hudless']) { 'on' { $e.JAXE_FSR_HUDLESS=1 }; 'off' { $e.JAXE_FSR_HUDLESS=0 } }

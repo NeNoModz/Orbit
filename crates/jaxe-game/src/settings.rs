@@ -368,6 +368,48 @@ pub const SETTINGS: &[Setting] = &[
     },
 
     Setting {
+        key: "performance_overlay_scale", page: Page::Picture, label: "Performance overlay size",
+        about: "Scale the F9 performance panel relative to its normal DPI-aware size. The requested panel is reduced to fit the output if necessary. Loading panels and the F10 menu are unchanged. Restart required.",
+        target: Target::Startup, choices: &[c("50%",0.5),c("75%",0.75),c("100%",1.0),c("125%",1.25),c("150%",1.5),c("200%",2.0)],
+        when: When::Start("performance panel raster size"), env: None,
+    },
+
+    Setting {
+        key: "dualsense_adaptive_triggers", page: Page::Picture, label: "DualSense adaptive triggers",
+        about: "Separate adaptive-trigger and R2-notch control. Off preserves ordinary rumble, haptics and lightbar. Legacy controller/master settings still apply. Restart required.",
+        target: Target::Startup, choices: &[c("auto",0.0),c("on",1.0),c("off",2.0)],
+        when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
+        key: "dualsense_haptics", page: Page::Picture, label: "DualSense haptics",
+        about: "Use the existing game/device haptics policy (Auto), explicitly enable it or disable it. Ordinary rumble follows the existing backend policy. Restart required.",
+        target: Target::Startup, choices: &[c("auto",0.0),c("on",1.0),c("off",2.0)],
+        when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
+        key: "dualsense_lightbar", page: Page::Picture, label: "DualSense lightbar",
+        about: "Auto follows the title/existing policy; other choices override the lightbar color. Requires the existing DualSense HID reader. Restart required.",
+        target: Target::Startup, choices: &[c("auto",0.0),c("blue",1.0),c("red",2.0),c("amber",3.0),c("magenta",4.0),c("white",5.0),c("off",6.0)],
+        when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
+        key: "dualsense_trigger_strength_l", page: Page::Picture, label: "DualSense left trigger strength",
+        about: "Left adaptive-trigger strength. Default follows the shared strength; a live shared intensity or master Off still wins. Restart required.",
+        target: Target::Startup, choices: &[c("strong",3.0),c("medium",2.0),c("weak",1.0),c("off",0.0)],
+        when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
+        key: "dualsense_trigger_strength_r", page: Page::Picture, label: "DualSense right trigger strength",
+        about: "Right adaptive-trigger strength. Default follows the shared strength; a live shared intensity or master Off still wins. Restart required.",
+        target: Target::Startup, choices: &[c("strong",3.0),c("medium",2.0),c("weak",1.0),c("off",0.0)],
+        when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
         key: "host_ray_tracing",
         page: Page::Picture,
         label: "Host ray tracing",

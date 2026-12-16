@@ -2742,6 +2742,12 @@ fn kept_limit(target: u64, cap: Option<u64>) -> u64 {
     cap.unwrap_or((target / 24).clamp(128 << 20, 512 << 20))
 }
 
+/// Configured ceiling using the same current target and cap as the store.
+/// Zero means uncapped; no budget means the kept store cannot operate.
+pub fn kept_ceiling_bytes() -> Option<u64> {
+    crate::cardmem::figures().map(|f| kept_limit(f.target(), kept_cap()))
+}
+
 /// `JAXE_KEPT_MIPS_MB=<n>`: [`kept_limit`] in MiB (0: no ceiling). Read once.
 fn kept_cap() -> Option<u64> {
     static CAP: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();

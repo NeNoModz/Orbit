@@ -42,6 +42,8 @@ jobs:
           if errorlevel 1 exit /b 1
           cargo test --locked -p jaxe-gpu --lib framewarp::tests -- --test-threads=1
           if errorlevel 1 exit /b 1
+          cargo test --locked -p jaxe-hle --lib independent_trigger_options_preserve_defaults_and_live_master
+          if errorlevel 1 exit /b 1
           cargo test --locked -p jaxe-hle --lib title_rt_preset_tests
           if errorlevel 1 exit /b 1
           cargo test --locked -p jaxe-hle --lib population::tests -- --test-threads=1

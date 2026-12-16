@@ -221,7 +221,7 @@ pub(super) fn enabled() -> bool {
 #[cfg(windows)]
 fn sync_active_hooks() {
     let active = enabled();
-    jaxe_loader::vehicle_notch::set_active(active);
+    jaxe_loader::vehicle_notch::set_active(active && adaptive_triggers_allowed());
     jaxe_loader::ps5_rumble::set_active(active);
 }
 
@@ -268,7 +268,7 @@ fn parse_lightbar_color(raw: &str) -> Option<[u8; 3]> {
         return Some(title_presets::LIGHTBAR_WHITE);
     }
     let hex = s.strip_prefix('#').unwrap_or(s);
-    if hex.len() != 6 {
+    if hex.len() != 6 || !hex.is_ascii() {
         return None;
     }
     let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
@@ -374,12 +374,68 @@ fn configured_trigger_intensity() -> super::ps5_trigger::Intensity {
     *INTENSITY
 }
 
-pub(super) fn trigger_intensity() -> super::ps5_trigger::Intensity {
-    let raw = LIVE_TRIGGER_INTENSITY.load(std::sync::atomic::Ordering::Acquire);
-    if raw == 0xFF {
-        configured_trigger_intensity()
+// Independent-side startup intensity adapted from ByBogdy/victory-bogdy
+// v2.4.0 c04aca8 (GPL-3.0). Unlike the donor, an absent right-side setting
+// retains Aurora's shared intensity, and the live master toggle wins.
+fn side_intensity(raw: Option<&str>) -> Option<super::ps5_trigger::Intensity> {
+    use super::ps5_trigger::Intensity;
+    match raw?.trim().to_ascii_lowercase().as_str() {
+        "strong" => Some(Intensity::Strong),
+        "medium" | "mid" => Some(Intensity::Medium),
+        "weak" | "low" => Some(Intensity::Weak),
+        "off" | "0" | "false" | "none" => Some(Intensity::Off),
+        _ => None,
+    }
+}
+
+/// Live shared intensity (including the F10 effects master Off) has final
+/// precedence; otherwise specific startup values override the shared default.
+fn resolve_side_intensities(
+    shared: super::ps5_trigger::Intensity,
+    live: Option<super::ps5_trigger::Intensity>,
+    left: Option<super::ps5_trigger::Intensity>,
+    right: Option<super::ps5_trigger::Intensity>,
+) -> (super::ps5_trigger::Intensity, super::ps5_trigger::Intensity) {
+    if let Some(live) = live {
+        (live, live)
     } else {
-        super::ps5_trigger::Intensity::from_raw(raw)
+        (left.unwrap_or(shared), right.unwrap_or(shared))
+    }
+}
+
+fn side_intensities() -> (super::ps5_trigger::Intensity, super::ps5_trigger::Intensity) {
+    use super::ps5_trigger::Intensity;
+    static SIDES: std::sync::LazyLock<(Option<Intensity>, Option<Intensity>)> =
+        std::sync::LazyLock::new(|| (
+            side_intensity(std::env::var("JAXE_DS_TRIGGER_STRENGTH_L").ok().as_deref()),
+            side_intensity(std::env::var("JAXE_DS_TRIGGER_STRENGTH_R").ok().as_deref()),
+        ));
+    let raw = LIVE_TRIGGER_INTENSITY.load(std::sync::atomic::Ordering::Acquire);
+    let live = (raw != 0xFF).then(|| Intensity::from_raw(raw));
+    resolve_side_intensities(configured_trigger_intensity(), live, SIDES.0, SIDES.1)
+}
+
+/// Separate startup control for adaptive trigger reports and the R2 notch.
+/// The legacy JAXE_DS_TRIGGERS switch still governs hook activation. Off
+/// cannot turn off the title lightbar, ordinary motor rumble, or PadHaptics.
+fn adaptive_setting(raw: Option<&str>) -> bool {
+    !matches!(parse_trigger_setting(raw), TriggerSetting::Off)
+}
+
+fn adaptive_triggers_allowed() -> bool {
+    static ALLOWED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+        adaptive_setting(std::env::var("JAXE_DS_ADAPTIVE_TRIGGERS").ok().as_deref())
+    });
+    *ALLOWED
+}
+
+fn scale_triggers(
+    raw: Triggers,
+    (left, right): (super::ps5_trigger::Intensity, super::ps5_trigger::Intensity),
+) -> Triggers {
+    Triggers {
+        left: super::ps5_trigger::scale_encoded(raw.left, left),
+        right: super::ps5_trigger::scale_encoded(raw.right, right),
     }
 }
 
@@ -396,9 +452,9 @@ pub(super) fn clear_live_trigger_intensity() {
 
 /// The effects to send: the title's own effects (from the hook) when it
 /// built any this frame, otherwise the trigger levels GameInput's
-/// `SetRumble` carries, scaled by the active [`trigger_intensity`].
+/// `SetRumble` carries, scaled by the active [`side_intensities`].
 pub(super) fn triggers() -> Triggers {
-    if RELEASING.load(std::sync::atomic::Ordering::Acquire) || !enabled() {
+    if RELEASING.load(std::sync::atomic::Ordering::Acquire) || !enabled() || !adaptive_triggers_allowed() {
         return Triggers::default();
     }
     // Debug sanity modes (`JAXE_DS_TRIGGERS=2` test, `3` demo) bypass intensity
@@ -408,15 +464,8 @@ pub(super) fn triggers() -> Triggers {
         TriggerSetting::Demo => return title_demo_effect(),
         _ => {}
     }
-    let intensity = trigger_intensity();
-    if intensity == super::ps5_trigger::Intensity::Off {
-        return Triggers::default();
-    }
     let raw = per_trigger(lock_triggers(&HOOKED), lock_triggers(&LEVELS));
-    Triggers {
-        left: super::ps5_trigger::scale_encoded(raw.left, intensity),
-        right: super::ps5_trigger::scale_encoded(raw.right, intensity),
-    }
+    scale_triggers(raw, side_intensities())
 }
 
 /// Each trigger's effect: the title's own (from the hook) when it has one on
@@ -485,7 +534,7 @@ fn vibration(level: f32) -> Trigger {
 }
 
 fn vibration_for_mode(level: f32, wall: bool) -> Trigger {
-    if level <= 0.0 {
+    if !level.is_finite() || level <= 0.0 {
         return [0u8; 11];
     }
     let clamped = level.clamp(0.0, 1.0);
@@ -644,7 +693,7 @@ pub(super) fn install_hook() {
     // SAFETY: `base` is the mapped title image (`size` bytes) and title
     // code is not running yet.
     unsafe {
-        jaxe_loader::vehicle_notch::install(base, size, log, active);
+        jaxe_loader::vehicle_notch::install(base, size, log, active && adaptive_triggers_allowed());
         jaxe_loader::ps5_rumble::install(base, size, active);
     }
 }
@@ -2614,6 +2663,41 @@ mod tests {
         assert_eq!(parse_lightbar_color("#FF0080"), Some([0xFF, 0x00, 0x80]));
         assert_eq!(parse_lightbar_color("red "), Some(title_presets::LIGHTBAR_RED));
         assert_eq!(parse_lightbar_color("invalid"), None);
+        assert_eq!(parse_lightbar_color("€abc"), None);
+        assert_eq!(parse_lightbar_color("ééé"), None);
+    }
+
+    #[test]
+    fn independent_trigger_options_preserve_defaults_and_live_master() {
+        use super::super::ps5_trigger::Intensity;
+        let (strong, medium, weak, off) = (Intensity::Strong, Intensity::Medium, Intensity::Weak, Intensity::Off);
+        assert_eq!(resolve_side_intensities(strong, None, None, None), (strong, strong));
+        assert_eq!(resolve_side_intensities(medium, None, None, None), (medium, medium));
+        assert_eq!(resolve_side_intensities(strong, None, Some(weak), Some(off)), (weak, off));
+        assert_eq!(resolve_side_intensities(strong, Some(off), Some(weak), Some(strong)), (off, off));
+        assert_eq!(resolve_side_intensities(strong, Some(medium), Some(off), Some(strong)), (medium, medium));
+        assert_eq!(side_intensity(Some(" WEAK ")), Some(weak));
+        for invalid in [None, Some(""), Some("bad"), Some("NaN")] { assert_eq!(side_intensity(invalid), None); }
+        for enabled in [None, Some("auto"), Some("on"), Some("bad")] { assert!(adaptive_setting(enabled)); }
+        for disabled in [Some("off"), Some("0"), Some(" false ")] { assert!(!adaptive_setting(disabled)); }
+
+        let effect = super::super::ps5_trigger::encode(super::super::ps5_trigger::Trigger::Weapon {
+            start: 2, end: 6, strength: 8,
+        });
+        let raw = Triggers { left: effect, right: effect };
+        let wanted = scale_triggers(raw, (weak, off));
+        assert_eq!(wanted.left[3], 2);
+        assert_eq!(wanted.right, [0; 11]);
+        let released = resolve_trigger_transition(raw, wanted);
+        assert_eq!(released.right, effect_off());
+        // Releasing adaptive effects leaves the ordinary motor report alone.
+        let report = rumble_report_with_lightbar(Sony::DualSense, false, 48, 0x8000, 0x4000, released, Some([1,2,3]));
+        assert_eq!(&report[3..5], &[0x40,0x80]);
+        assert_eq!(&report[45..48], &[1,2,3]);
+        for invalid in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(vibration_for_mode(invalid, false), [0;11]);
+            assert_eq!(vibration_for_mode(invalid, true), [0;11]);
+        }
     }
 
     static STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
