@@ -468,6 +468,7 @@ function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
     if($values['anisotropic_filtering'] -match '^(4|8|16)x$') { $e.AURORA_AF=$Matches[1] }
     if($values['anti_lag_cap'] -match '^(0|30|40|60|90|120|144|165|240)$') { $e.JAXE_ANTILAG2_MAX_FPS=$values['anti_lag_cap'] }
     switch ($values['fsr_hudless']) { 'on' { $e.JAXE_FSR_HUDLESS=1 }; 'off' { $e.JAXE_FSR_HUDLESS=0 } }
+    if($values['expert_settings'] -in 'on','off') { $e.JAXE_EXPERT_SETTINGS=([string]$values['expert_settings']).ToLowerInvariant() }
     switch ($values['vsync']) { 'on' { $e.JAXE_VSYNC = 1 }; 'off' { $e.JAXE_VSYNC = 0 } }
     switch ($values['frame_warp']) { 'on' { $e.JAXE_FRAME_WARP = 1 }; 'off' { $e.JAXE_FRAME_WARP = 0 } }
     switch ($values['hdr']) {

@@ -11282,6 +11282,14 @@ impl Host {
     }
 }
 
+impl Drop for HostList {
+    fn drop(&mut self) {
+        // A list that was never submitted must release its pending capture
+        // metadata as well as the recording loan held by its fields.
+        crate::hudless::cancelled(self.take_hudless());
+    }
+}
+
 impl HostList {
     /// The timestamp heap and its read-back buffer (diagnostics, timing on).
     #[cfg(feature = "diagnostics")]
@@ -11481,6 +11489,7 @@ impl HostList {
     }
 
     fn clear_inner(&self, chunks_out: Option<&mut Vec<(Chunk, u64)>>) -> u64 {
+        crate::hudless::cancelled(self.take_hudless());
         self._alive.used();
         self.id.store(fresh_id(), Ordering::Relaxed);
         {
@@ -11515,7 +11524,6 @@ impl HostList {
             self.card_reads.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         self.repeat.store(0, Ordering::Relaxed);
-        self.hudless.store(0, Ordering::Relaxed);
         if dirty & (1 << 6) != 0
             && let Some(c) = self.card_constants.lock().unwrap_or_else(|e| e.into_inner()).as_mut()
         {
@@ -14942,7 +14950,17 @@ impl Host {
             // Warp's read/restore bracket must finish before the outer
             // presentation bracket. Nested brackets both infer the original
             // title layout and would disagree about the current GPU state.
-            let warped = if whole && !crate::xefg::on() && crate::framewarp::active() {
+            // A separate interface plane is required: an already composited
+            // scene cannot be warped safely without also moving its HUD.
+            let warp_eligible = whole && !over.is_empty() && !crate::xefg::on();
+            if crate::framewarp::active() && !warp_eligible {
+                crate::framewarp::missed_present();
+                static SAID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+                if !SAID.swap(true, Ordering::Relaxed) {
+                    tracing::info!("frame warp: unsupported composition retained unchanged; requires native full-size scene and separate interface planes without XeSS FG");
+                }
+            }
+            let warped = if warp_eligible && crate::framewarp::active() {
                 crate::dlssfg::take_for_framewarp().and_then(|inputs| {
                     let mut work = crate::framewarp::WarpWork::default();
                     let result = crate::framewarp::record_warp(

@@ -37,11 +37,12 @@ try{
     $game=@{texture_detail='full'};$e=[ordered]@{JAXE_HDR=0}
     Apply-AuroraSettings $data $game $e
     if($e.JAXE_HDR -ne 0){throw 'Default did not preserve launcher profile'}
-    foreach($key in 'JAXE_FPS_MODE','JAXE_POPULATION_HOOKS','JAXE_FIRST_PERSON_FOV','JAXE_VSYNC','JAXE_ANTILAG2_MAX_FPS','AURORA_AF','JAXE_FSR_HUDLESS','JAXE_RT_PRESET','JAXE_HEAT_HAZE','JAXE_PERF_SCALE','JAXE_DS_ADAPTIVE_TRIGGERS','JAXE_DS_HAPTICS','JAXE_DS_LIGHTBAR','JAXE_DS_TRIGGER_STRENGTH_L','JAXE_DS_TRIGGER_STRENGTH_R'){if($e.Contains($key)){throw "Absent optional control changed default: $key"}}
+    foreach($key in 'JAXE_FPS_MODE','JAXE_POPULATION_HOOKS','JAXE_FIRST_PERSON_FOV','JAXE_VSYNC','JAXE_ANTILAG2_MAX_FPS','AURORA_AF','JAXE_FSR_HUDLESS','JAXE_RT_PRESET','JAXE_HEAT_HAZE','JAXE_EXPERT_SETTINGS','JAXE_PERF_SCALE','JAXE_DS_ADAPTIVE_TRIGGERS','JAXE_DS_HAPTICS','JAXE_DS_LIGHTBAR','JAXE_DS_TRIGGER_STRENGTH_L','JAXE_DS_TRIGGER_STRENGTH_R'){if($e.Contains($key)){throw "Absent optional control changed default: $key"}}
     Set-AuroraSetting $ini 'fps_mode' 'max'
     Set-AuroraSetting $ini 'crowd_density' '75%'
     Set-AuroraSetting $ini 'first_person_fov' '100'
     Set-AuroraSetting $ini 'vsync' 'on'
+    Set-AuroraSetting $ini 'expert_settings' 'off'
     Set-AuroraSetting $ini 'performance_overlay_scale' '150%'
     Set-AuroraSetting $ini 'dualsense_adaptive_triggers' 'off'
     Set-AuroraSetting $ini 'dualsense_haptics' 'auto'
@@ -54,7 +55,7 @@ try{
     Set-AuroraSetting $ini 'anisotropic_filtering' '16x'
     $s=@{};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2';small_cull_threshold='0'}
     Apply-AuroraSettings $data $game $e
-    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.JAXE_PERF_SCALE -ne '1.5' -or $e.JAXE_HEAT_HAZE -ne 'off' -or $e.JAXE_FSR_HUDLESS -ne 0 -or $e.JAXE_ANTILAG2_MAX_FPS -ne '60' -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '2' -or $game.small_cull_threshold -ne 'default'){throw 'Preset failed to leave effective quality to runtime'}
+    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.JAXE_EXPERT_SETTINGS -ne 'off' -or $e.JAXE_PERF_SCALE -ne '1.5' -or $e.JAXE_HEAT_HAZE -ne 'off' -or $e.JAXE_FSR_HUDLESS -ne 0 -or $e.JAXE_ANTILAG2_MAX_FPS -ne '60' -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '2' -or $game.small_cull_threshold -ne 'default'){throw 'Preset failed to leave effective quality to runtime'}
     if($e.JAXE_DS_ADAPTIVE_TRIGGERS -ne 'off' -or $e.JAXE_DS_HAPTICS -ne 'auto' -or $e.JAXE_DS_LIGHTBAR -ne 'red' -or $e.JAXE_DS_TRIGGER_STRENGTH_L -ne 'weak' -or $e.JAXE_DS_TRIGGER_STRENGTH_R -ne 'medium'){throw 'Independent controller mapping failed'}
     Set-AuroraSetting $ini 'local_shadow_quality' 'high'
     $s=@{D_reflection_quality='high'};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2'}

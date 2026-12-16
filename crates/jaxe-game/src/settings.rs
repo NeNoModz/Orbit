@@ -306,7 +306,7 @@ pub const SETTINGS: &[Setting] = &[
 
     Setting {
         key: "frame_warp", page: Page::Picture, label: "Reflex 2 Frame Warp",
-        about: "Experimental NVIDIA-signed late-warp model. Restart required. Native full-size presentation only; disable frame generation. Unsupported surfaces retain the original frame.",
+        about: "Experimental NVIDIA-signed late-warp model. Restart required. Native full-size scene with separate interface planes only; disable frame generation. Embedded HUD, scaled and HDR-composited surfaces retain the original frame.",
         target: Target::Startup, choices: SWITCH,
         when: When::Start("NGX model search paths and input hooks initialized at startup"), env: None,
     },
@@ -407,6 +407,13 @@ pub const SETTINGS: &[Setting] = &[
         about: "Right adaptive-trigger strength. Default follows the shared strength; a live shared intensity or master Off still wins. Restart required.",
         target: Target::Startup, choices: &[c("strong",3.0),c("medium",2.0),c("weak",1.0),c("off",0.0)],
         when: When::Start("controller output policy"), env: None,
+    },
+
+    Setting {
+        key: "expert_settings", page: Page::Picture, label: "Show advanced settings",
+        about: "Show or hide the Advanced F10 page. This only changes menu visibility; saved values still apply. Default preserves Aurora's existing visible Advanced page. Restart required.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("menu page visibility"), env: None,
     },
 
     Setting {

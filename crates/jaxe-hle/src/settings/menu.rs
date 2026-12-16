@@ -74,13 +74,32 @@ const TAB_NAMES: [(&str, &str); PAGE_COUNT] = [
     ("menu.tab.untested", "Advanced"),
 ];
 
+fn expert_visible() -> bool {
+    static SHOW: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SHOW.get_or_init(|| !std::env::var("JAXE_EXPERT_SETTINGS")
+        .is_ok_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "off" | "0" | "false")))
+}
+
+fn page_neighbor_with(page: usize, forward: bool, expert: bool) -> usize {
+    let mut next = page % PAGE_COUNT;
+    for _ in 0..PAGE_COUNT {
+        next = if forward { (next + 1) % PAGE_COUNT } else { (next + PAGE_COUNT - 1) % PAGE_COUNT };
+        if expert || next != TAB_UNTESTED { return next; }
+    }
+    TAB_PICTURE
+}
+
+fn page_neighbor(page: usize, forward: bool) -> usize {
+    page_neighbor_with(page, forward, expert_visible())
+}
+
 /// Categorization of the existing settings, independent of INI sections.
 fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
     match def.key {
         "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" | "vsync" => TAB_PICTURE,
         "fsr_version" | "fsr_hudless" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
             | "dlss_preset" | "upscaler_sharpener" | "neural_rendering" | "neural_rendering_scale" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "performance_overlay_scale" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
+        "frame_rate" | "expert_settings" | "performance_overlay_scale" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" | "heat_haze" => TAB_IMAGE,
         "host_ray_tracing" | "title_rt_preset" | "bvh_quality" | "ray_reconstruction" => TAB_RT,
@@ -615,9 +634,9 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[page] = (at + 1) % list.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (page + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(page, false);
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (page + 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(page, true);
     } else if act & CONFIRM != 0 {
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
@@ -817,9 +836,9 @@ fn act_on_controls(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[TAB_CONTROLS] = (at + 1) % rows.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_CONTROLS + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_CONTROLS, false);
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_CONTROLS + 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_CONTROLS, true);
     } else if act & CONFIRM != 0 {
         match cur {
             ControlRow::Bind(control_idx) => {
@@ -991,7 +1010,7 @@ fn title_row(page: usize) -> Row {
     let mut title = vec![span(1, heading, Tone::Heading)];
     // Eleven categories cannot all fit on a single line. Keep previous, current
     // and next visible, Navigation remains Left/Right or shoulders.
-    let tabs = [(page + PAGE_COUNT - 1) % PAGE_COUNT, page, (page + 1) % PAGE_COUNT];
+    let tabs = [page_neighbor(page, false), page, page_neighbor(page, true)];
     let names: Vec<String> = tabs.iter().map(|&i| {
         let (key, fallback) = TAB_NAMES[i];
         let name = jaxe_core::i18n::lookup(key).unwrap_or(fallback);
@@ -1437,9 +1456,9 @@ fn act_on_hud(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[TAB_HUD] = (at + 1) % rows.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_HUD + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_HUD, false);
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_HUD + 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_HUD, true);
     } else if act & CONFIRM != 0 {
         match cur {
             HudRow::Mode => {
@@ -1712,9 +1731,9 @@ fn act_on_pad(s: &mut State, act: u32) {
     } else if act & DOWN != 0 {
         s.menu.cursor[TAB_PAD] = (at + 1) % rows.len();
     } else if act & (LEFT | PREV_PAGE) != 0 {
-        s.menu.page = (TAB_PAD + PAGE_COUNT - 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_PAD, false);
     } else if act & (RIGHT | NEXT_PAGE) != 0 {
-        s.menu.page = (TAB_PAD + 1) % PAGE_COUNT;
+        s.menu.page = page_neighbor(TAB_PAD, true);
     } else if act & CONFIRM != 0 {
         match cur {
             PadRow::Info => {}
@@ -1827,6 +1846,23 @@ fn show_pad(s: &State) {
 #[cfg(test)]
 mod category_tests {
     use super::*;
+
+    #[test]
+    fn hidden_advanced_page_is_skipped_in_both_directions() {
+        assert_eq!(page_neighbor_with(TAB_PICTURE, false, false), TAB_HUD);
+        assert_eq!(page_neighbor_with(TAB_HUD, true, false), TAB_PICTURE);
+        assert_eq!(page_neighbor_with(TAB_HUD, true, true), TAB_UNTESTED);
+        let mut page = TAB_PICTURE;
+        let mut visited = Vec::new();
+        for _ in 0..PAGE_COUNT-1 {
+            visited.push(page);
+            page = page_neighbor_with(page, true, false);
+        }
+        assert_eq!(page, TAB_PICTURE);
+        assert!(!visited.contains(&TAB_UNTESTED));
+        visited.sort_unstable(); visited.dedup();
+        assert_eq!(visited.len(), PAGE_COUNT-1);
+    }
 
     #[test]
     fn categorized_settings_have_nonempty_pages_and_keep_unified_fg() {

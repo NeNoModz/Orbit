@@ -18,7 +18,7 @@
 //! for it since the target's last present.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
@@ -68,7 +68,42 @@ struct Copied {
     id: u64,
     /// The host texture copied (its address).
     target: usize,
-    texture: ID3D12Resource,
+    texture: Loan,
+}
+
+/// A texture loan is held by every recording and GPU reader, not just by
+/// the pending/submitted metadata. Cloning keeps its reservation alive.
+#[derive(Clone)]
+pub(crate) struct Loan {
+    pub(crate) texture: ID3D12Resource,
+    _reservation: Arc<()>,
+}
+
+const HUD_SLOTS: usize = 4;
+
+/// Weak reservations are changed only under HUD_TEXTURES. A slot is free
+/// precisely when the last recording, metadata or GPU-flight loan is gone.
+#[derive(Default)]
+struct Reservations {
+    slots: [Weak<()>; HUD_SLOTS],
+}
+
+impl Reservations {
+    fn reserve(&mut self, id: u64) -> Option<(usize, Arc<()>)> {
+        for offset in 0..HUD_SLOTS {
+            let pick = ((id % HUD_SLOTS as u64) as usize + offset) % HUD_SLOTS;
+            if self.slots[pick].strong_count() == 0 {
+                let lease = Arc::new(());
+                self.slots[pick] = Arc::downgrade(&lease);
+                return Some((pick, lease));
+            }
+        }
+        None
+    }
+
+    fn busy(&self) -> bool {
+        self.slots.iter().any(|slot| slot.strong_count() != 0)
+    }
 }
 
 /// The copies recorded in lists not submitted yet, and those submitted and
@@ -82,7 +117,8 @@ static HUD_NEXT_ID: AtomicU64 = AtomicU64::new(0);
 struct HudlessTextures {
     size: [u32; 2],
     format: i32,
-    textures: [ID3D12Resource; 4],
+    textures: [ID3D12Resource; HUD_SLOTS],
+    reservations: Reservations,
 }
 
 static HUD_TEXTURES: Mutex<Option<HudlessTextures>> = Mutex::new(None);
@@ -171,14 +207,18 @@ pub(crate) fn before_target_draw(list: &HostList, target: This, pipeline: &HostP
     // SAFETY: an open list; the source is in a copy-source layout in it,
     // ours is a copy's destination; same size, one level, formats of one
     // family.
-    unsafe { list.list.CopyResource(&copy, texture) };
+    unsafe { list.list.CopyResource(&copy.texture, texture) };
     crate::barriers::record_textures(&list.list, std::slice::from_ref(&back));
-    list.keep(&copy);
+    // Keep the write's own reservation through recording and GPU execution.
+    // Even if pending metadata is cancelled or dropped, this texture cannot
+    // be recycled before the recording itself is released.
+    list.hold(Box::new(copy.clone()));
     // The host copy outlives the title's release of its resource until the
     // list has run.
     list.hold(Box::new(host_texture));
     let mut pending = lock(&HUD_PENDING);
-    pending.retain(|c| id.saturating_sub(c.id) < 16);
+    // Four reservations bound the pending queue; do not discard a live
+    // copy merely because later busy attempts consumed capture IDs.
     pending.push(Copied { id, target: shown, texture: copy });
     drop(pending);
     list.mark_hudless(id);
@@ -200,11 +240,11 @@ pub(crate) fn before_target_draw(list: &HostList, target: This, pipeline: &HostP
 }
 
 /// One of the four textures the colour without the interface is copied to
-/// (the first of them, from `id` on, that no pending or submitted copy
-/// still names), made like `target` in the swap chain's format; `None` if
+/// (the first of them, from `id` on, with no live reservation),
+/// made like `target` in the swap chain's format; `None` if
 /// `target` is no plain 2D texture of a format that is shown, or all four
 /// are in use.
-fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<ID3D12Resource> {
+fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<Loan> {
     // SAFETY: a live texture.
     let desc = unsafe { target.GetDesc() };
     let plain = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D
@@ -228,33 +268,44 @@ fn hudless_texture(target: &ID3D12Resource, id: u64) -> Option<ID3D12Resource> {
     let size = [desc.Width as u32, desc.Height];
     let mut slot = lock(&HUD_TEXTURES);
     if slot.as_ref().is_none_or(|t| t.size != size || t.format != format.0) {
+        if let Some(old) = slot.as_ref() {
+            // Captures of the old extent/format are not suitable for the new
+            // target. Drop metadata only: their owning command lists and
+            // generation flights keep independent loans through completion.
+            lock(&HUD_PENDING).clear();
+            lock(&HUD_SUBMITTED).clear();
+            if old.reservations.busy() {
+                HUD_COUNTS[HUD_BUSY].fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
+        }
+        // Never temporarily allocate a second ring while a previous ring is
+        // still alive. With no reservations, all four old resources can go.
+        *slot = None;
         let mut ours = desc;
         ours.Format = format;
         ours.Flags = D3D12_RESOURCE_FLAG_NONE;
         ours.Alignment = 0;
-        let textures = (0..4)
+        let textures = (0..HUD_SLOTS)
             .map(|_| crate::dlssfg::texture(&ours, D3D12_RESOURCE_STATE_COPY_DEST))
             .collect::<Option<Vec<_>>>()?;
-        let textures: [ID3D12Resource; 4] = textures.try_into().ok()?;
-        *slot = Some(HudlessTextures { size, format: format.0, textures });
+        let textures: [ID3D12Resource; HUD_SLOTS] = textures.try_into().ok()?;
+        *slot = Some(HudlessTextures { size, format: format.0, textures, reservations: Reservations::default() });
     }
-    let textures = &slot.as_ref()?.textures;
-    // A texture a copy still to be presented names is not written over.
-    let pending = lock(&HUD_PENDING);
-    let submitted = lock(&HUD_SUBMITTED);
-    let busy = |t: &ID3D12Resource| {
-        let at = t.as_raw() as usize;
-        pending.iter().chain(submitted.iter()).any(|c| c.texture.as_raw() as usize == at)
-    };
-    for i in 0..4 {
-        let pick = (id as usize + i) % 4;
-        if !busy(&textures[pick]) {
-            return Some(textures[pick].clone());
-        }
+    let ring = slot.as_mut()?;
+    if let Some((pick, reservation)) = ring.reservations.reserve(id) {
+        return Some(Loan { texture: ring.textures[pick].clone(), _reservation: reservation });
     }
-    drop((pending, submitted));
     HUD_COUNTS[HUD_BUSY].fetch_add(1, Ordering::Relaxed);
     None
+}
+
+/// A recording was reset, released, or dropped without submitting its copy.
+/// Submitted metadata belongs to its present and is left alone.
+pub(crate) fn cancelled(id: u64) {
+    if id != 0 {
+        lock(&HUD_PENDING).retain(|c| c.id != id);
+    }
 }
 
 /// A host list that recorded copy `id` of the colour without the interface
@@ -282,7 +333,7 @@ pub(crate) fn submitted(id: u64) {
 /// if any, is the frame's colour without the interface. Called for every
 /// present, frame generation or not: a copy is never left for a later
 /// frame's present to take.
-pub(crate) fn presented(shown: &ID3D12Resource) -> Option<ID3D12Resource> {
+pub(crate) fn presented(shown: &ID3D12Resource) -> Option<Loan> {
     let shown_addr = shown.as_raw() as usize;
     if !SHOWN.iter().any(|s| s.load(Ordering::Relaxed) == shown_addr) {
         SHOWN[SHOWN_NEXT.fetch_add(1, Ordering::Relaxed) as usize % SHOWN.len()].store(shown_addr, Ordering::Relaxed);
@@ -315,4 +366,46 @@ pub(crate) fn presented(shown: &ID3D12Resource) -> Option<ID3D12Resource> {
         );
     }
     first.map(|c| c.texture)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aurora_hudless_reservations_hold_until_last_recording_or_reader() {
+        let mut ring = Reservations::default();
+        let (slot, pending) = ring.reserve(0).unwrap();
+        assert_eq!(slot, 0);
+        let recording = pending.clone();
+        let submitted = pending.clone();
+        drop(pending);
+        let fg_flight = submitted.clone();
+        drop(submitted); // present consumed the only metadata
+        let other = (1..HUD_SLOTS as u64).map(|id| ring.reserve(id).unwrap()).collect::<Vec<_>>();
+        assert!(ring.reserve(0).is_none());
+        drop(recording); // copy completed, reader still in flight
+        assert!(ring.reserve(0).is_none());
+        drop(fg_flight); // generation fence completed
+        assert_eq!(ring.reserve(0).unwrap().0, slot);
+        assert!(ring.busy());
+        drop(other);
+        assert!(!ring.busy());
+    }
+
+    #[test]
+    fn aurora_hudless_cancel_abandoned_recording_and_resize_gate() {
+        let mut ring = Reservations::default();
+        let (_, metadata) = ring.reserve(3).unwrap();
+        let recording = metadata.clone();
+        drop(metadata); // reset cancels pending ID before releasing held data
+        assert!(ring.busy()); // incompatible extent must fall back
+        drop(recording);
+        assert!(!ring.busy()); // old ring can be replaced without overlap
+        let (slot, reservation) = ring.reserve(3).unwrap();
+        assert_eq!(slot, 3);
+        assert!(ring.busy());
+        drop(reservation);
+        assert!(!ring.busy());
+    }
 }
