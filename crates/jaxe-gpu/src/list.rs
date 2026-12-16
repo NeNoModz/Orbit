@@ -2472,7 +2472,7 @@ mod state {
         with_state(this, |_, s| s.set_table(false, slot, handle));
     }
     pub(super) extern "system" fn compute_constant(this: This, slot: u32, value: u32, offset: u32) {
-        if enqueue_state(this, crate::state_stream::Command::Constant { compute: true, slot, value, offset }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::Constant { compute: true, slot, value, offset }) { return; }
         with_state(this, |_, s| s.set_constants(true, slot, &[value], offset));
     }
     pub(super) extern "system" fn graphics_constant(
@@ -2481,7 +2481,7 @@ mod state {
         value: u32,
         offset: u32,
     ) {
-        if enqueue_state(this, crate::state_stream::Command::Constant { compute: false, slot, value, offset }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::Constant { compute: false, slot, value, offset }) { return; }
         with_state(this, |_, s| s.set_constants(false, slot, &[value], offset));
     }
     pub(super) extern "system" fn compute_constants(
@@ -2513,14 +2513,14 @@ mod state {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         #[cfg(feature = "diagnostics")]
         crate::writers::view(true, slot, address, false);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: 0 }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: 0 }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, 0));
     }
     pub(super) extern "system" fn graphics_view(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         #[cfg(feature = "diagnostics")]
         crate::writers::view(false, slot, address, false);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: 0 }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: 0 }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, 0));
     }
     /// The size the engine's setter stored for a root view bound now on
@@ -2544,25 +2544,25 @@ mod state {
     pub(super) extern "system" fn compute_srv(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(true, false, slot, address);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, size));
     }
     pub(super) extern "system" fn graphics_srv(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(false, false, slot, address);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, size));
     }
     pub(super) extern "system" fn compute_uav(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(true, true, slot, address);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, size));
     }
     pub(super) extern "system" fn graphics_uav(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(false, true, slot, address);
-        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
+        if super::enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, size));
     }
     pub(super) extern "system" fn index_buffer(this: This, view: *const IndexView) {
