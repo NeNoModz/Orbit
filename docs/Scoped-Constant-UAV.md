@@ -1,5 +1,13 @@
 # Constant-copy UAV barrier scope experiment
 
+**HOLD: do not enable scoped mode for gameplay.** Allocation provenance alone
+does not prove the source copy-state/access contract. Independent review found
+that the unchanged baseline does not show an explicit source COPY_SOURCE
+transition at this call. Before a scoped-path runtime test, resolve promotion,
+decay and unrelated UAV dependencies in the complete barrier model. Audit mode
+retains the original GPU barriers; compilation and the policy tests do not
+resolve this gap. This branch is not the descriptor address-wait experiment.
+
 Base: `0f48336e027d95849c7761e83a7c84de58e7bbca`. This changes engine barrier
 scope, not shader code, graphics settings, XeSS/FG, streaming or command count.
 It is isolated from all earlier iterator, stripe, LAND, counter and shader
