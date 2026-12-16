@@ -106,11 +106,24 @@ fn target(device: &ID3D12Device) -> ID3D12Resource {
     texture.unwrap()
 }
 
-fn render(captured: bool) -> Vec<u8> {
+fn render(captured: bool, indexed: bool) -> Vec<u8> {
     let device = device();
     let (root, pso) = pipeline(&device);
     let texture = target(&device);
     let readback = buffer(&device, D3D12_HEAP_TYPE_READBACK);
+    let index_buffer = indexed.then(|| {
+        let upload = buffer(&device, D3D12_HEAP_TYPE_UPLOAD);
+        let indices = [0u16, 1, 2];
+        // SAFETY: the upload buffer owns 1024 mapped bytes and the
+        // three indices are copied before it is used by the recording.
+        unsafe {
+            let mut mapped = std::ptr::null_mut();
+            upload.Map(0, None, Some(&mut mapped)).unwrap();
+            std::ptr::copy_nonoverlapping(indices.as_ptr(), mapped.cast::<u16>(), indices.len());
+            upload.Unmap(0, None);
+        }
+        upload
+    });
     let (_allocator, native) = list(&device);
 
     // SAFETY: the test owns the texture, view heap and open list. The
@@ -141,10 +154,28 @@ fn render(captured: bool) -> Vec<u8> {
         unsafe {
             handle.SetPipelineState(&pso);
             handle.SetGraphicsRootSignature(&root);
-            for _ in 0..5 {
+            if let Some(index) = &index_buffer {
                 handle.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                {
+                    let view = D3D12_INDEX_BUFFER_VIEW {
+                        BufferLocation: index.GetGPUVirtualAddress(),
+                        SizeInBytes: 6,
+                        Format: DXGI_FORMAT_R16_UINT,
+                    };
+                    // The stack view is copied at recording time. Its
+                    // scope ends before the eighth command sends the batch.
+                    handle.IASetIndexBuffer(Some(&view));
+                }
+                for _ in 0..3 {
+                    handle.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                }
+                handle.DrawIndexedInstanced(3, 1, 0, 0, 0);
+            } else {
+                for _ in 0..5 {
+                    handle.IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                }
+                handle.DrawInstanced(3, 1, 0, 0);
             }
-            handle.DrawInstanced(3, 1, 0, 0);
         }
     }
     if captured {
@@ -201,6 +232,7 @@ fn render(captured: bool) -> Vec<u8> {
         }
         readback.Unmap(0, None);
         drop(rtv_heap);
+        drop(index_buffer);
         assert_eq!(actual, COLOR.repeat((WIDTH * HEIGHT) as usize));
         actual
     }
@@ -208,5 +240,10 @@ fn render(captured: bool) -> Vec<u8> {
 
 #[test]
 fn driver_stream_warp_draw_matches_immediate_pixels() {
-    assert_eq!(render(false), render(true));
+    assert_eq!(render(false, false), render(true, false));
+}
+
+#[test]
+fn driver_stream_warp_indexed_draw_matches_immediate_pixels() {
+    assert_eq!(render(false, true), render(true, true));
 }

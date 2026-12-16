@@ -1,0 +1,24 @@
+name: Additional driver WARP coverage
+on:
+  push:
+    branches: [experiment/deferred-driver-tests]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  warp:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify production recording code is unchanged
+        run: git diff --exit-code HEAD^ HEAD -- crates/jaxe-gpu/src/driver_stream.rs crates/jaxe-gpu/src/host.rs crates/jaxe-gpu/src/draw.rs crates/jaxe-gpu/src/list.rs crates/jaxe-gpu/src/lib.rs crates/jaxe-gpu/src/rgp.rs
+      - name: Test indexed and nonindexed WARP output and alias escapes
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo test --locked -p jaxe-gpu --lib driver_stream_ -- --test-threads=1

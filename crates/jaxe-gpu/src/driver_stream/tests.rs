@@ -120,3 +120,46 @@ fn driver_stream_warp_root_constants_snapshot_at_recording_call() {
     }
     inner.commands.clear();
 }
+
+#[test]
+fn driver_stream_warp_alias_escape_shares_scope_barrier() {
+    let device = device();
+    let upload = buffer(&device, D3D12_HEAP_TYPE_UPLOAD);
+    let readback = buffer(&device, D3D12_HEAP_TYPE_READBACK);
+    let (_allocator, native) = list(&device);
+    let recorder = Recorder::for_test(&native);
+    let base = Handle::new(native.clone(), Some(recorder.clone()));
+    let alias = Handle::new(native, Some(recorder.clone()));
+    // Inspect the shared recording state only. This list is never submitted.
+    let check = |depth, capturing, queued| {
+        let inner = recorder.inner.lock().unwrap();
+        assert_eq!((inner.depth, inner.capturing, inner.commands.len()), (depth, capturing, queued));
+        assert!(inner.flight.is_none());
+    };
+    {
+        let _outer = base.capture_scope();
+        // SAFETY: the two handles record serially on the same open list.
+        // All four copies use live buffers and distinct in-bounds destinations.
+        unsafe { base.CopyBufferRegion(&readback, 0, &upload, 0, 4); }
+        check(1, true, 1);
+        let _: &ID3D12GraphicsCommandList = &alias;
+        check(1, false, 0);
+        {
+            let _nested = alias.capture_scope();
+            check(2, false, 0);
+            unsafe { base.CopyBufferRegion(&readback, 4, &upload, 4, 4); }
+            check(2, false, 0);
+        }
+        unsafe { alias.CopyBufferRegion(&readback, 8, &upload, 8, 4); }
+        check(1, false, 0);
+    }
+    check(0, false, 0);
+    {
+        let _fresh = alias.capture_scope();
+        unsafe { base.CopyBufferRegion(&readback, 12, &upload, 12, 4); }
+        check(1, true, 1);
+    }
+    check(0, false, 0);
+    // SAFETY: the final scope has drained the list and all owners remain live.
+    unsafe { base.Close().unwrap(); }
+}
