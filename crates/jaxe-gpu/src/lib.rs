@@ -31,6 +31,7 @@ mod rgp;
 mod made;
 mod heaps;
 mod held_cache;
+mod typed_keep;
 mod state_stream;
 mod state_worker;
 mod sparse;

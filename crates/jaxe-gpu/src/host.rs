@@ -21,6 +21,7 @@ use windows::core::{Interface, PCWSTR, w};
 
 use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
+use crate::typed_keep::{Keep, Retain};
 
 #[cfg(feature = "orbit-live")]
 mod orbit_live_ranges;
@@ -2569,6 +2570,13 @@ pub(crate) struct HostList {
     barrier_marks: Mutex<crate::barriers::Marks>,
 }
 
+#[cfg(test)]
+#[test]
+fn typed_keep_host_list_send_probe() {
+    fn assert_send<T: Send>() {}
+    assert_send::<HostList>();
+}
+
 /// An allocator and a closed list of their own (the card copies' lists,
 /// [`Host::own_pair`]).
 type Prelude = (ID3D12CommandAllocator, ID3D12GraphicsCommandList);
@@ -4015,7 +4023,7 @@ struct Deferred {
     /// Host objects the list's commands name (pipelines, root signatures,
     /// descriptor heaps): the title may release its objects before it
     /// submits the list.
-    kept: Vec<windows::core::IUnknown>,
+    kept: Vec<Keep>,
     /// The objects of `kept`, by interface pointer: each is kept once
     /// however often the list's commands name it.
     kept_ids: FastSet<usize>,
@@ -4079,7 +4087,32 @@ struct Deferred {
     ends_at_write: bool,
 }
 
+#[cfg(test)]
+#[test]
+fn typed_keep_warp_deduplicates_recording_ownership() {
+    let (_device, resource) = crate::typed_keep::warp_resource();
+    let address = resource.as_raw() as usize;
+    let mut deferred = Deferred::default();
+    deferred.retain_object(&resource);
+    deferred.retain_object(&resource);
+    assert_eq!(deferred.kept.len(), 1);
+    assert_eq!(deferred.kept_ids.len(), 1);
+    assert!(deferred.kept_ids.contains(&address));
+    drop(resource);
+    let Keep::Resource(resource) = &deferred.kept[0] else { panic!("wrong retained type") };
+    assert_eq!(resource.as_raw() as usize, address);
+    // SAFETY: the recording owns this typed resource reference.
+    assert_eq!(unsafe { resource.GetDesc() }.Width, 4096);
+}
+
 impl Deferred {
+    /// Retain each typed interface pointer once for this recording.
+    fn retain_object(&mut self, object: &impl Retain) {
+        if self.kept_ids.insert(object.as_raw() as usize) {
+            self.kept.push(object.retained());
+        }
+    }
+
     /// Holds `buffer` (`size` bytes of upload memory) until the list is
     /// reset.
     fn hold_upload(&mut self, buffer: ID3D12Resource, size: u64) {
@@ -12700,41 +12733,28 @@ impl HostList {
         let resource = make(size)?;
         // SAFETY: live UAV buffer, owned below until the recording retires.
         let base = unsafe { resource.GetGPUVirtualAddress() };
-        let held = resource.cast::<windows::core::IUnknown>().ok()?;
         let mut deferred = self.deferred();
         // This buffer is private to this method. Retain exactly once on
         // creation, including earlier smaller buffers after a growth.
-        deferred.kept.push(held);
+        deferred.kept.push(Keep::Resource(resource.clone()));
         deferred.rt_workspace.retain(base, size);
         Some(base)
     }
 
     /// Keeps `object` alive until the list is reset.
-    pub(crate) fn keep(&self, object: &impl Interface) {
+    pub(crate) fn keep(&self, object: &impl Retain) {
         let mut deferred = self.deferred();
         // Once per list: a pipeline and its root signature are named at
         // every change of pipeline, and one hold keeps them.
-        if deferred.kept_ids.insert(object.as_raw() as usize)
-            && let Ok(object) = object.cast::<windows::core::IUnknown>()
-        {
-            deferred.kept.push(object);
-        }
+        deferred.retain_object(object);
     }
 
     /// Keeps two objects alive until the list is reset under a single lock
     /// acquisition, avoiding back-to-back deferred mutex locks on pipeline binds.
-    pub(crate) fn keep_pair(&self, first: &impl Interface, second: &impl Interface) {
+    pub(crate) fn keep_pair(&self, first: &impl Retain, second: &impl Retain) {
         let mut deferred = self.deferred();
-        if deferred.kept_ids.insert(first.as_raw() as usize)
-            && let Ok(object) = first.cast::<windows::core::IUnknown>()
-        {
-            deferred.kept.push(object);
-        }
-        if deferred.kept_ids.insert(second.as_raw() as usize)
-            && let Ok(object) = second.cast::<windows::core::IUnknown>()
-        {
-            deferred.kept.push(object);
-        }
+        deferred.retain_object(first);
+        deferred.retain_object(second);
     }
 
     #[cfg(test)]
