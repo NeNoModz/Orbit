@@ -2206,6 +2206,9 @@ pub(crate) fn vehicle_seat_with_menu(in_menu: bool) -> VehicleSeat {
         VehicleSeat::Passenger => 2,
         VehicleSeat::AircraftPilot => 3,
     };
+    if jaxe_gpu::framewarp::active() {
+        jaxe_gpu::framewarp::set_vehicle(!matches!(seat, VehicleSeat::None));
+    }
     if LAST_LOGGED_SEAT.swap(code, Ordering::Relaxed) != code {
         tracing::info!(?seat, "vehicle seat state changed");
     }

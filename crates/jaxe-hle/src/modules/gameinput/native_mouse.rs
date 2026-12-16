@@ -1262,6 +1262,7 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
     if !mouse_captured() {
         RAW_DX.store(0, Ordering::Relaxed);
         RAW_DY.store(0, Ordering::Relaxed);
+        jaxe_gpu::framewarp::discard_mouse();
         return (0, 0);
     }
     if cached_radial_wheel_active() || right_stick_mouse_active() {
@@ -1274,6 +1275,7 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
             *ws = WheelState::default();
             RAW_DX.store(0, Ordering::Relaxed);
             RAW_DY.store(0, Ordering::Relaxed);
+            jaxe_gpu::framewarp::discard_mouse();
             *lock(&BLEND_LATCH) = (0, 0, 0, 0);
             return (0, 0);
         }
@@ -1284,6 +1286,7 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
             *rs = RightStickMouseState::default();
             RAW_DX.store(0, Ordering::Relaxed);
             RAW_DY.store(0, Ordering::Relaxed);
+            jaxe_gpu::framewarp::discard_mouse();
             *lock(&BLEND_LATCH) = (0, 0, 0, 0);
             return (0, 0);
         }
@@ -1550,6 +1553,7 @@ pub fn apply_effective_capture(
     }
     RAW_DX.store(0, Ordering::Relaxed);
     RAW_DY.store(0, Ordering::Relaxed);
+    jaxe_gpu::framewarp::discard_mouse();
     clear_map_inputs();
     let target_hwnd = if !hwnd.is_null() {
         GAME_HWND.store(hwnd as usize, Ordering::Relaxed);
@@ -2189,6 +2193,13 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
                 let auto_rs = last_look != 0
                     && now_us.saturating_sub(last_look) >= AUTO_RIGHT_STICK_IDLE_US;
                 let active_rs = manual_rs || auto_rs;
+                if jaxe_gpu::framewarp::active() {
+                    // Existing fallback detects title camera locks/minigames.
+                    // Do not extrapolate raw camera look while mouse input
+                    // instead drives the virtual right stick.
+                    jaxe_gpu::framewarp::set_look_locked(active_rs);
+                    if active_rs { jaxe_gpu::framewarp::discard_mouse(); }
+                }
                 let mut rs = lock(&RIGHT_STICK_STATE);
                 if active_rs {
                     let dx = RAW_DX.swap(0, Ordering::AcqRel);
@@ -2210,6 +2221,7 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
                         *rs = RightStickMouseState::default();
                         RAW_DX.store(0, Ordering::Relaxed);
                         RAW_DY.store(0, Ordering::Relaxed);
+                        jaxe_gpu::framewarp::discard_mouse();
                         *lock(&BLEND_LATCH) = (0, 0, 0, 0);
                     }
                     (0.0, 0.0)

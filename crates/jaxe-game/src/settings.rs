@@ -278,6 +278,13 @@ pub const SETTINGS: &[Setting] = &[
     },
 
     Setting {
+        key: "anti_lag_cap", page: Page::Picture, label: "Anti-Lag 2 driver cap",
+        about: "AMD driver-side cap, only while Anti-Lag 2 is active. Zero disables this cap. XeSS FG keeps its existing provider pacing and disables Anti-Lag 2. Restart required.",
+        target: Target::Startup, choices: &[c("0",0.0),c("30",30.0),c("40",40.0),c("60",60.0),c("90",90.0),c("120",120.0),c("144",144.0),c("165",165.0),c("240",240.0)],
+        when: When::Start("AMD driver Anti-Lag cap"), env: None,
+    },
+
+    Setting {
         key: "vsync", page: Page::Picture, label: "Host VSync",
         about: "Synchronize presentation to display refresh. Changes presentation interval, not the title clock. May limit FPS or add latency. Restart required.",
         target: Target::Startup, choices: SWITCH,
@@ -848,7 +855,7 @@ pub fn required_vendor(key: &str) -> Option<u32> {
     match key {
         "neural_rendering" | "neural_rendering_scale" | "ray_reconstruction" |
         "dlss_preset" | "nvapi_cvv" | "frame_warp" | "upscaler_sharpener" => Some(0x10de),
-        "anti_lag" | "antilag2_max_fps" => Some(0x1002),
+        "anti_lag" | "anti_lag_cap" => Some(0x1002),
         _ => None,
     }
 }

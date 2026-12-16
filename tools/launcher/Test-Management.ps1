@@ -41,10 +41,11 @@ try{
     Set-AuroraSetting $ini 'crowd_density' '75%'
     Set-AuroraSetting $ini 'first_person_fov' '100'
     Set-AuroraSetting $ini 'vsync' 'on'
+    Set-AuroraSetting $ini 'anti_lag_cap' '60'
     Set-AuroraSetting $ini 'anisotropic_filtering' '16x'
     $s=@{};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2';small_cull_threshold='0'}
     Apply-AuroraSettings $data $game $e
-    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '0' -or $game.small_cull_threshold -ne '1'){throw 'Quality preset mapping failed'}
+    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.JAXE_ANTILAG2_MAX_FPS -ne '60' -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '0' -or $game.small_cull_threshold -ne '1'){throw 'Quality preset mapping failed'}
     Set-AuroraSetting $ini 'local_shadow_quality' 'high'
     $s=@{D_reflection_quality='high'};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2'}
     Apply-AuroraSettings $data $game $e

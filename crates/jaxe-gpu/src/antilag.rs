@@ -78,6 +78,17 @@ fn wanted() -> bool {
     }
 }
 
+/// Optional driver cap; zero preserves the existing uncapped Anti-Lag policy.
+/// This is a startup choice so every mode transition uses the same cap.
+fn driver_cap() -> u32 {
+    static CAP: OnceLock<u32> = OnceLock::new();
+    *CAP.get_or_init(|| parse_driver_cap(std::env::var("JAXE_ANTILAG2_MAX_FPS").ok().as_deref()))
+}
+
+fn parse_driver_cap(text: Option<&str>) -> u32 {
+    text.and_then(|s| s.trim().parse::<u32>().ok()).unwrap_or(0).min(1000)
+}
+
 /// The driver was told off ([`frame_start`] after the settings turned Anti-Lag 2 off), and is told on again when
 /// they turn it back on.
 static DRIVER_OFF: AtomicBool = AtomicBool::new(false);
@@ -117,8 +128,8 @@ fn create(device: &windows::Win32::Graphics::Direct3D12::ID3D12Device) -> Result
         return Err(format!("the driver gave no Anti-Lag 2 interface ({hr:?})"));
     }
     let api = Api(out);
-    // On, at no frame cap, as the SDK's Update does on a change.
-    let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: 0 };
+    // On, with the explicitly requested driver cap (default zero).
+    let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: driver_cap() };
     let hr = api.update((&raw mut data).cast());
     if hr.is_err() {
         return Err(format!("the driver refused Anti-Lag 2 ({hr:?})"));
@@ -206,7 +217,7 @@ pub fn frame_start() {
         if let Some(api) = API.get().and_then(Option::as_ref)
             && !DRIVER_OFF.swap(true, Relaxed)
         {
-            let mut data = ApiDataV1 { size: 32, version: 1, mode: 2, control: std::ptr::null(), control_len: 0, max_fps: 0 };
+            let mut data = ApiDataV1 { size: 32, version: 1, mode: 2, control: std::ptr::null(), control_len: 0, max_fps: driver_cap() };
             let _ = api.update((&raw mut data).cast());
             tracing::info!("Anti-Lag 2 off (settings)");
         }
@@ -216,23 +227,34 @@ pub fn frame_start() {
         // Turned back on: on again in the driver.
         if DRIVER_OFF.swap(false, Relaxed) {
             PAUSED_FOR_FG.store(false, Relaxed);
-            let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: 0 };
+            let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: driver_cap() };
             let _ = api.update((&raw mut data).cast());
             tracing::info!("Anti-Lag 2 on again (settings)");
         }
         if fg_active() {
             if !PAUSED_FOR_FG.swap(true, Relaxed) {
-                let mut data = ApiDataV1 { size: 32, version: 1, mode: 2, control: std::ptr::null(), control_len: 0, max_fps: 0 };
+                let mut data = ApiDataV1 { size: 32, version: 1, mode: 2, control: std::ptr::null(), control_len: 0, max_fps: driver_cap() };
                 let _ = api.update((&raw mut data).cast());
             }
             return;
         }
         if PAUSED_FOR_FG.swap(false, Relaxed) {
-            let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: 0 };
+            let mut data = ApiDataV1 { size: 32, version: 1, mode: 1, control: std::ptr::null(), control_len: 0, max_fps: driver_cap() };
             let _ = api.update((&raw mut data).cast());
         }
         if api.update(std::ptr::null_mut()).is_ok() {
             UPDATES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+}
+
+#[cfg(test)]
+mod cap_tests {
+    use super::*;
+    #[test]
+    fn invalid_caps_preserve_uncapped_default_and_large_caps_are_bounded() {
+        for value in [None,Some(""),Some("bad"),Some("-1")] { assert_eq!(parse_driver_cap(value),0); }
+        assert_eq!(parse_driver_cap(Some(" 60 ")),60);
+        assert_eq!(parse_driver_cap(Some("2000")),1000);
     }
 }

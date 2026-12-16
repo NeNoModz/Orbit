@@ -24,7 +24,7 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 | Vendor filtered settings and Expert-only advanced | Native vendor filtering uses actual selected adapter; launcher filters only unambiguous hardware. Expert-only visibility and broader backend capability filtering remain. |
 | Picture mode / startup preset bundles | Map to Orbit's launcher profile system and avoid replacing its validated graphics, output and FG switches. |
 | Host VSync | Implemented startup JAXE_VSYNC with interval/tearing pairing; default unchanged. FG-provider and Radeon pacing need playtesting. |
-| AMD Anti-Lag 2 cap | Confirm SDK/driver cap interface and integrate with frame pacing; existing Anti-Lag toggle retained. |
+| AMD Anti-Lag 2 cap | Startup cap mapped to existing SDK ApiDataV1.max_fps on every mode transition. Zero remains uncapped; existing XeSS FG disable guard retained. Driver pacing validation pending. |
 | Selectable sharpening algorithm | Implemented optional JAXE_SHARPENER=rcas/cas with existing NIS default, current copy/barriers and HDR/SDR variant compile tests. Hardware picture quality still requires validation. |
 | DLSS Ray Reconstruction / Neural Rendering / neural rendering scale | Source ports integrated with NVIDIA/capability/signed-model gates, SR/original fallback and retained GPU resources. Compile/tests and vendor hardware validation pending. Not available on Radeon. |
 | FSR HUDless switch | Verify FSR consumes the correctly phased HUDless resource; existing DLSS HUDless capture does not imply equivalent FSR usage. |
