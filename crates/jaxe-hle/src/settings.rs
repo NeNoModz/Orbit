@@ -820,6 +820,69 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
     }
 }
 
+// Draw-distance field selection and math adapted from ByBogdy/victory-bogdy
+// v2.4.0 c04aca8 (GPL-3.0). This port is startup-only; the saved setting
+// remains the user's choice, never the effective per-field values.
+// Draw-distance math adapted from ByBogdy/victory-bogdy v2.4.0
+// c04aca8 (GPL-3.0); kept restart-only to preserve startup precedence.
+fn is_draw_scale_controlled(key: &str) -> bool {
+    matches!(key, "lod_scale" | "grass_lod" | "small_cull_threshold")
+}
+
+fn parse_draw_scale(raw: Option<&str>) -> Option<f64> {
+    raw?.trim().parse::<f64>().ok()
+        .filter(|v| v.is_finite() && (0.20..=1.50).contains(v))
+}
+
+fn draw_scale_value() -> Option<f64> {
+    static SCALE: std::sync::OnceLock<Option<f64>> = std::sync::OnceLock::new();
+    *SCALE.get_or_init(|| parse_draw_scale(std::env::var("JAXE_DRAW_SCALE").ok().as_deref()))
+}
+
+/// The unscaled title baseline stays fixed across callbacks while the
+/// composite is active. Other fields retain the old title observation policy.
+fn remember_title_value(o: &mut Opt, was: f64, first: bool, draw_scale: Option<f64>) {
+    if first || (o.written().is_none()
+        && (o.title.is_none() || !(draw_scale.is_some() && is_draw_scale_controlled(o.def.key))))
+    {
+        o.title = Some(was);
+    }
+}
+
+fn scaled_draw_value(key: &str, base: f64, scale: f64) -> Option<f64> {
+    if !base.is_finite() || !scale.is_finite() || !(0.20..=1.50).contains(&scale) {
+        return None;
+    }
+    Some(match key {
+        "lod_scale" if base > 0.0 => (base * scale).clamp(0.15, 4.0),
+        "grass_lod" if base > 0.0 => (base * scale).clamp(0.10, 4.0),
+        "small_cull_threshold" if scale < 1.0 => {
+            if base > 0.0 {
+                (base / scale).min(4.0)
+            } else {
+                ((1.0 - scale) * 2.5).clamp(0.0, 4.0)
+            }
+        }
+        "lod_scale" | "grass_lod" | "small_cull_threshold" => base,
+        _ => return None,
+    })
+}
+
+/// Write only unowned, known draw fields from their captured title defaults.
+/// Safety: block is a writable title settings block of BLOCK_SIZE bytes.
+unsafe fn apply_draw_scale(block: *mut u8, opts: &[Opt], scale: Option<f64>) {
+    let Some(scale) = scale else { return };
+    for o in opts {
+        if !is_draw_scale_controlled(o.def.key) || o.written().is_some() {
+            continue;
+        }
+        if let Some(value) = o.title.and_then(|base| scaled_draw_value(o.def.key, base, scale)) {
+            // SAFETY: the caller's block and validated settings field.
+            unsafe { put(block, o.def.target, value) };
+        }
+    }
+}
+
 // Title fields and values adapted from ByBogdy/victory-bogdy v2.4.0
 // c04aca8 (GPL-3.0). No RT command scheduling/refit changes are included.
 const TITLE_RT_FIELDS: [(&str, f64); 5] = [
@@ -913,6 +976,38 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
     }
 }
 
+/// Observe title fields, then apply explicit individual settings just as the
+/// original apply callback did. This receives the latched draw scale so its
+/// base values are not re-read from an already scaled block.
+unsafe fn apply_title_options(block: *mut u8, opts: &mut [Opt], first: bool, scale: Option<f64>) -> Vec<String> {
+    let mut ours = Vec::new();
+    for o in opts {
+        // SAFETY: the caller's block.
+        let Some(was) = (unsafe { get(block, o.def.target) }) else {
+            continue;
+        };
+        remember_title_value(o, was, first, scale);
+        if let Some(v) = o.written() {
+            // SAFETY: as above, and writable (the caller).
+            unsafe { put(block, o.def.target, v) };
+            if first {
+                ours.push(format!(
+                    "{} {} (the title's {})",
+                    o.def.key,
+                    o.number(v),
+                    o.number(was)
+                ));
+            }
+            if o.def.env == Some("JAXE_FRAME_RATE") && o.env.is_some() && was != v {
+                println!(
+                    "frame rate     the title's settings held a cap of {was} frames a second: made {v} (JAXE_FRAME_RATE)"
+                );
+            }
+        }
+    }
+    ours
+}
+
 /// At the entry of `frame_settings_mgr_apply(manager, block, flag)`: our
 /// values into `block`, which the title is about to make current; the
 /// title's own values read from it first where ours are not in it.
@@ -925,35 +1020,13 @@ pub unsafe fn applying(block: *mut u8) {
     let Some(s) = guard.as_mut() else { return };
     let first = !s.applied;
     s.applied = true;
-    let mut ours = Vec::new();
-    for o in &mut s.opts {
-        // SAFETY: the caller's block.
-        let Some(was) = (unsafe { get(block, o.def.target) }) else {
-            continue;
-        };
-        match o.written() {
-            None => o.title = Some(was),
-            Some(v) => {
-                if first {
-                    o.title = Some(was);
-                }
-                // SAFETY: as above, and writable (the caller).
-                unsafe { put(block, o.def.target, v) };
-                if first {
-                    ours.push(format!(
-                        "{} {} (the title's {})",
-                        o.def.key,
-                        o.number(v),
-                        o.number(was)
-                    ));
-                }
-                if o.def.env == Some("JAXE_FRAME_RATE") && o.env.is_some() && was != v {
-                    println!(
-                        "frame rate     the title's settings held a cap of {was} frames a second: made {v} (JAXE_FRAME_RATE)"
-                    );
-                }
-            }
-        }
+    let scale = draw_scale_value();
+    // SAFETY: the caller's block, as above.
+    let mut ours = unsafe { apply_title_options(block, &mut s.opts, first, scale) };
+    // SAFETY: apply the scale before FPS mode, whose culling takes precedence.
+    unsafe { apply_draw_scale(block, &s.opts, scale) };
+    if first && let Some(scale) = scale {
+        ours.push(format!("draw_scale {}%", (scale * 100.0).round() as u32));
     }
     // SAFETY: the caller's writable block; explicit row values win.
     unsafe { apply_title_rt_preset(block, &s.opts) };
@@ -1134,5 +1207,123 @@ mod title_rt_preset_tests {
         assert_eq!(title_rt_value("off", 1.0, false), Some(0.0));
         assert_eq!(title_rt_value("lite", 1.0, false), Some(1.0));
         assert_eq!(title_rt_value("lite", 0.0, false), Some(0.0));
+    }
+}
+
+#[cfg(test)]
+mod draw_scale_tests {
+    use super::*;
+
+    fn opts() -> Vec<Opt> {
+        SETTINGS.iter().map(|def| Opt {
+            def, wanted: None, running: None, queued: None, title: None, env: None,
+        }).collect()
+    }
+
+    fn target(key: &str) -> Target {
+        SETTINGS.iter().find(|d| d.key == key).unwrap().target
+    }
+
+    #[test]
+    fn draw_scale_repeat_uses_original_block_and_explicit_rows_win() {
+        let mut opts = opts();
+        let mut storage = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+        let block = storage.as_mut_ptr().cast::<u8>();
+        // SAFETY: aligned owned BLOCK_SIZE allocation and catalog fields.
+        unsafe {
+            put(block, target("lod_scale"), 2.0);
+            put(block, target("grass_lod"), 1.0);
+            put(block, target("small_cull_threshold"), 0.5);
+            for first in [true, false, false] {
+                apply_title_options(block, &mut opts, first, Some(0.5));
+                apply_draw_scale(block, &opts, Some(0.5));
+                assert_eq!(get(block, target("lod_scale")), Some(1.0));
+                assert_eq!(get(block, target("grass_lod")), Some(0.5));
+                assert_eq!(get(block, target("small_cull_threshold")), Some(1.0));
+            }
+            assert_eq!(opts.iter().find(|o| o.def.key == "lod_scale").unwrap().title, Some(2.0));
+            let grass = opts.iter_mut().find(|o| o.def.key == "grass_lod").unwrap();
+            grass.running = grass.def.choices.iter().position(|c| c.text == "1.5");
+            assert!(grass.running.is_some());
+            apply_title_options(block, &mut opts, false, Some(0.5));
+            apply_draw_scale(block, &opts, Some(0.5));
+            assert_eq!(get(block, target("grass_lod")), Some(1.5));
+            // FPS culling comes after the draw scale. With an active draw
+            // factor of 0.25 the cull is 2 first, then FPS sets it to 1.
+            apply_draw_scale(block, &opts, Some(0.25));
+            assert_eq!(get(block, target("small_cull_threshold")), Some(2.0));
+            apply_runtime_quality(block, &opts, "", "on");
+            assert_eq!(get(block, target("small_cull_threshold")), Some(1.0));
+            let explicit = opts.iter_mut().find(|o| o.def.key == "small_cull_threshold").unwrap();
+            explicit.running = explicit.def.choices.iter().position(|c| c.text == "4");
+            assert!(explicit.running.is_some());
+            apply_title_options(block, &mut opts, false, Some(0.5));
+            apply_draw_scale(block, &opts, Some(0.5));
+            apply_runtime_quality(block, &opts, "", "on");
+            assert_eq!(get(block, target("small_cull_threshold")), Some(4.0));
+        }
+        // Runtime scale is never serialized into wanted choices.
+        assert!(opts.iter().all(|o| o.wanted.is_none()));
+    }
+
+    #[test]
+    fn draw_scale_unset_invalid_and_restart_keep_normal_path() {
+        for invalid in [None, Some(""), Some("off"), Some("NaN"), Some("inf"), Some("-0.2"), Some("0.19"), Some("1.51")] {
+            assert_eq!(parse_draw_scale(invalid), None);
+        }
+        assert_eq!(parse_draw_scale(Some(" 0.20 ")), Some(0.20));
+        assert_eq!(parse_draw_scale(Some("1.50")), Some(1.50));
+        let mut previous = opts();
+        let mut old = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+        let block = old.as_mut_ptr().cast::<u8>();
+        // SAFETY: aligned owned test allocations with known catalog offsets.
+        unsafe {
+            put(block, target("lod_scale"), 2.0);
+            apply_title_options(block, &mut previous, true, Some(0.5));
+            apply_draw_scale(block, &previous, Some(0.5));
+            assert_eq!(get(block, target("lod_scale")), Some(1.0));
+            // Restart with no override: fresh title baseline, not a saved
+            // effective value. The next ordinary title callback can update it.
+            let mut restarted = opts();
+            let mut fresh = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+            let fresh = fresh.as_mut_ptr().cast::<u8>();
+            put(fresh, target("lod_scale"), 2.0);
+            apply_title_options(fresh, &mut restarted, true, None);
+            apply_draw_scale(fresh, &restarted, None);
+            assert_eq!(get(fresh, target("lod_scale")), Some(2.0));
+            put(fresh, target("lod_scale"), 1.5);
+            apply_title_options(fresh, &mut restarted, false, parse_draw_scale(Some("NaN")));
+            assert_eq!(restarted.iter().find(|o| o.def.key == "lod_scale").unwrap().title, Some(1.5));
+        }
+    }
+
+    #[test]
+    fn draw_scale_clamps_and_does_not_invent_invalid_fields() {
+        assert_eq!(scaled_draw_value("lod_scale", 0.01, 0.2), Some(0.15));
+        assert_eq!(scaled_draw_value("grass_lod", 0.01, 0.2), Some(0.10));
+        assert_eq!(scaled_draw_value("lod_scale", 4.0, 1.5), Some(4.0));
+        assert_eq!(scaled_draw_value("grass_lod", 4.0, 1.5), Some(4.0));
+        assert_eq!(scaled_draw_value("small_cull_threshold", 2.0, 0.2), Some(4.0));
+        assert_eq!(scaled_draw_value("small_cull_threshold", 0.0, 0.2), Some(2.0));
+        assert_eq!(scaled_draw_value("small_cull_threshold", 0.5, 1.5), Some(0.5));
+        assert_eq!(scaled_draw_value("lod_scale", 0.0, 0.2), Some(0.0));
+        assert_eq!(scaled_draw_value("lod_scale", f64::NAN, 0.2), None);
+        assert_eq!(scaled_draw_value("lod_scale", 1.0, f64::INFINITY), None);
+        assert_eq!(scaled_draw_value("texture_detail", 2.0, 0.5), None);
+
+        let mut opts = opts();
+        let mut storage = vec![0u128; BLOCK_SIZE.div_ceil(16)];
+        let block = storage.as_mut_ptr().cast::<u8>();
+        // SAFETY: real F32 fields in an aligned, owned settings block.
+        unsafe {
+            put(block, target("lod_scale"), 0.01);
+            put(block, target("grass_lod"), 0.01);
+            put(block, target("small_cull_threshold"), 2.0);
+            apply_title_options(block, &mut opts, true, Some(0.2));
+            apply_draw_scale(block, &opts, Some(0.2));
+            assert_eq!(get(block, target("lod_scale")), Some(f64::from(0.15f32)));
+            assert_eq!(get(block, target("grass_lod")), Some(f64::from(0.10f32)));
+            assert_eq!(get(block, target("small_cull_threshold")), Some(4.0));
+        }
     }
 }

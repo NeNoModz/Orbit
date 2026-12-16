@@ -145,9 +145,9 @@ fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
         "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" | "vsync" => TAB_PICTURE,
         "fsr_version" | "fsr_hudless" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
             | "dlss_preset" | "upscaler_sharpener" | "neural_rendering" | "neural_rendering_scale" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "expert_settings" | "performance_overlay_scale" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
+        "frame_rate" | "draw_scale" | "expert_settings" | "performance_overlay_scale" | "anti_lag" | "anti_lag_cap" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
-            | "vignette" | "depth_of_field" | "heat_haze" => TAB_IMAGE,
+            | "vignette" | "aim_vignette" | "depth_of_field" | "heat_haze" => TAB_IMAGE,
         "host_ray_tracing" | "title_rt_preset" | "bvh_quality" | "ray_reconstruction" => TAB_RT,
         "texture_detail" | "anisotropic_filtering" => TAB_TEXTURES,
         "first_person" | "first_person_fov" | "crowd_density" | "traffic_density" | "dualsense" | "weather_fix" => TAB_GAME,

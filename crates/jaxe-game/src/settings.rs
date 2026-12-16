@@ -252,6 +252,13 @@ pub const SETTINGS: &[Setting] = &[
         when: When::Start("runtime quality preset and population detours"), env: None,
     },
     Setting {
+        key: "draw_scale", page: Page::Picture, label: "Draw distance scale",
+        about: "Scales title object and grass detail distances; below 100% also raises small-object culling. Individual explicit graphics choices and FPS preset culling take precedence. Default leaves title/profile values unchanged. Restart required.",
+        target: Target::Startup,
+        choices: &[c("20%",0.20),c("30%",0.30),c("40%",0.40),c("50%",0.50),c("60%",0.60),c("70%",0.70),c("80%",0.80),c("90%",0.90),c("100%",1.0),c("125%",1.25),c("150%",1.50)],
+        when: When::Start("runtime draw-distance scale"), env: None,
+    },
+    Setting {
         key: "crowd_density", page: Page::Picture, label: "Crowd density",
         about: "Ambient pedestrian multiplier. Requires the verified title build and restart; default preserves population. FPS preset multiplies this value.",
         target: Target::Startup, choices: &[c("25%",0.25),c("50%",0.5),c("75%",0.75),c("100%",1.0),c("125%",1.25),c("150%",1.5)],
@@ -358,6 +365,13 @@ pub const SETTINGS: &[Setting] = &[
         about: "Off selects the title's lowest RT shadow/BVH settings; Lite retains medium sun/moving shadows with other RT fields low; Full preserves normal title/profile settings. Explicit individual choices win. This does not disable host ray tracing or change BVH refit frequency. Restart required.",
         target: Target::Startup, choices: &[c("off",0.0),c("lite",1.0),c("full",2.0)],
         when: When::Start("title ray-tracing quality settings"), env: None,
+    },
+
+    Setting {
+        key: "aim_vignette", page: Page::Picture, label: "Aim and speed vignette",
+        about: "Off suppresses the title's aim/speed vignette request paths and associated spot-meter exposure changes, on the verified 1.0.2.1 build only. On preserves the original paths; the global vignette setting still applies. Restart required.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("verified title spot-meter branch pair"), env: None,
     },
 
     Setting {

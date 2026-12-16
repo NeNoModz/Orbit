@@ -414,12 +414,29 @@ function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
     # Explicit quality presets never change the normal pre2 defaults.
     $rtPreset=([string]$values['title_rt_preset']).Trim().ToLowerInvariant()
     $fpsMode=([string]$values['fps_mode']).Trim().ToLowerInvariant()
+    $drawText=$null
+    if($values['draw_scale'] -match '^(20|30|40|50|60|70|80|90|100|125|150)%$') {
+        $drawText=(([int]$Matches[1])/100.0).ToString([Globalization.CultureInfo]::InvariantCulture)
+    }
     # Resolve final advanced overrides before clearing generated profile fields.
     # The general Extra loop still runs last for every environment variable.
     foreach($kv in ($preferences.Extra -split ';')) {
-        if($kv.Trim() -match '^(JAXE_RT_PRESET|JAXE_FPS_MODE)=(.*)$') {
+        if($kv.Trim() -match '^(JAXE_RT_PRESET|JAXE_FPS_MODE|JAXE_DRAW_SCALE)=(.*)$') {
             $value=$Matches[2].Trim().ToLowerInvariant()
-            if($Matches[1] -eq 'JAXE_RT_PRESET'){ $rtPreset=$value }else{ $fpsMode=$value }
+            if($Matches[1] -eq 'JAXE_RT_PRESET'){ $rtPreset=$value }elseif($Matches[1] -eq 'JAXE_FPS_MODE'){ $fpsMode=$value }else{ $drawText=$value }
+        }
+    }
+    $drawValue=0.0
+    $drawValid=([double]::TryParse([string]$drawText,[Globalization.NumberStyles]::Float,[Globalization.CultureInfo]::InvariantCulture,[ref]$drawValue) -and
+        -not [double]::IsNaN($drawValue) -and -not [double]::IsInfinity($drawValue) -and $drawValue -ge 0.20 -and $drawValue -le 1.50)
+    if($drawValid) {
+        $e.JAXE_DRAW_SCALE=$drawValue.ToString([Globalization.CultureInfo]::InvariantCulture)
+        $markers=Join-Path $directory 'aurora-managed-keys.txt'
+        $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
+        foreach($key in 'lod_scale','grass_lod','small_cull_threshold') {
+            $explicit=($key -in $ownedKeys -and $values[$key] -and $values[$key] -ne 'default')
+            if($preferences -and $preferences.Contains('D_'+$key) -and $preferences['D_'+$key] -and $preferences['D_'+$key] -ne 'Profile') { $explicit=$true }
+            if(!$explicit -and $game.ContainsKey($key)) { $game[$key]='default' }
         }
     }
     if($rtPreset -in 'off','lite','full') { $e.JAXE_RT_PRESET=$rtPreset }
@@ -479,6 +496,7 @@ function Apply-AuroraSettings($directory, $game, $e, $preferences=@{}) {
         'hardware' { $e.JAXE_RT = 'hardware' }
         'off' { $e.JAXE_RT = 'off' }
     }
+    if ($values['aim_vignette'] -in 'on','off') { $e.JAXE_AIM_VIGNETTE=([string]$values['aim_vignette']).ToLowerInvariant() }
     if ($values['heat_haze'] -in 'on','off') { $e.JAXE_HEAT_HAZE=$values['heat_haze'] }
     if ($values['vignette'] -in 'on','off') { $e.JAXE_VIGNETTE = $values['vignette'] }
     if ($values['depth_of_field'] -in 'on','off') { $e.JAXE_DOF = $values['depth_of_field'] }
@@ -685,7 +703,7 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     if (-not $NoGui -and $s.Theme -in 'Red', 'Santos', 'Gold') { $e.JAXE_THEME = 'red' }
     $e.JAXE_THEME_ACCENT = $thx.Accent; $e.JAXE_THEME_BG = $thx.Bg
     # Two-player co-op (experimental): loaded and waiting; host or join from its own menu in game (F6), LAN or a VPN.
-    $e.JAXE_RELEASE = '0.24'
+    $e.JAXE_RELEASE = '0.3.0'
     # The darkened screen edges are off by default (the final pass's replacement draws none); On brings the game's back.
     if ($s.Vignette -eq 'On') { $e.JAXE_VIGNETTE = 'on' }
     # Depth of field: off by default (JAXE_DOF=on keeps the title's): a few programs translate again once.
@@ -2078,7 +2096,7 @@ $s = Load-Settings
 if ($AuroraCheck) {
     if (-not $NoGui -or -not (Set-Title $s.GameDir)) { throw 'Game config not recognized' }
     $launch = Get-Launch $hw $s
-    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.24') { throw 'Aurora overlay profile mismatch' }
+    if ($launch.Env.JAXE_THEME_ACCENT -ne '#59E8C1' -or $launch.Env.JAXE_THEME_BG -ne '#171A1F' -or $launch.Env.JAXE_RELEASE -ne '0.3.0') { throw 'Aurora overlay profile mismatch' }
     if ($launch.Game.resolution -ne '3840x2160' -or $launch.Game.upscaler_mode -ne 'quality' -or
         $launch.Env.JAXE_UPSCALER -ne 'fsr' -or $launch.Game.frame_rate -ne '30' -or $s.ModMenu -ne 'Off') {
         throw "Profile mismatch $(ConvertTo-Json $launch.Game -Compress)"

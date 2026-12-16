@@ -37,7 +37,7 @@ try{
     $game=@{texture_detail='full'};$e=[ordered]@{JAXE_HDR=0}
     Apply-AuroraSettings $data $game $e
     if($e.JAXE_HDR -ne 0){throw 'Default did not preserve launcher profile'}
-    foreach($key in 'JAXE_FPS_MODE','JAXE_POPULATION_HOOKS','JAXE_FIRST_PERSON_FOV','JAXE_VSYNC','JAXE_ANTILAG2_MAX_FPS','AURORA_AF','JAXE_FSR_HUDLESS','JAXE_RT_PRESET','JAXE_HEAT_HAZE','JAXE_EXPERT_SETTINGS','JAXE_PERF_SCALE','JAXE_DS_ADAPTIVE_TRIGGERS','JAXE_DS_HAPTICS','JAXE_DS_LIGHTBAR','JAXE_DS_TRIGGER_STRENGTH_L','JAXE_DS_TRIGGER_STRENGTH_R'){if($e.Contains($key)){throw "Absent optional control changed default: $key"}}
+    foreach($key in 'JAXE_FPS_MODE','JAXE_POPULATION_HOOKS','JAXE_FIRST_PERSON_FOV','JAXE_VSYNC','JAXE_ANTILAG2_MAX_FPS','AURORA_AF','JAXE_FSR_HUDLESS','JAXE_RT_PRESET','JAXE_HEAT_HAZE','JAXE_AIM_VIGNETTE','JAXE_DRAW_SCALE','JAXE_EXPERT_SETTINGS','JAXE_PERF_SCALE','JAXE_DS_ADAPTIVE_TRIGGERS','JAXE_DS_HAPTICS','JAXE_DS_LIGHTBAR','JAXE_DS_TRIGGER_STRENGTH_L','JAXE_DS_TRIGGER_STRENGTH_R'){if($e.Contains($key)){throw "Absent optional control changed default: $key"}}
     Set-AuroraSetting $ini 'fps_mode' 'max'
     Set-AuroraSetting $ini 'crowd_density' '75%'
     Set-AuroraSetting $ini 'first_person_fov' '100'
@@ -50,12 +50,13 @@ try{
     Set-AuroraSetting $ini 'dualsense_trigger_strength_l' 'weak'
     Set-AuroraSetting $ini 'dualsense_trigger_strength_r' 'medium'
     Set-AuroraSetting $ini 'heat_haze' 'off'
+    Set-AuroraSetting $ini 'aim_vignette' 'off'
     Set-AuroraSetting $ini 'fsr_hudless' 'off'
     Set-AuroraSetting $ini 'anti_lag_cap' '60'
     Set-AuroraSetting $ini 'anisotropic_filtering' '16x'
     $s=@{};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2';small_cull_threshold='0'}
     Apply-AuroraSettings $data $game $e
-    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.JAXE_EXPERT_SETTINGS -ne 'off' -or $e.JAXE_PERF_SCALE -ne '1.5' -or $e.JAXE_HEAT_HAZE -ne 'off' -or $e.JAXE_FSR_HUDLESS -ne 0 -or $e.JAXE_ANTILAG2_MAX_FPS -ne '60' -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '2' -or $game.small_cull_threshold -ne 'default'){throw 'Preset failed to leave effective quality to runtime'}
+    if($e.JAXE_FPS_MODE -ne 'max' -or $e.JAXE_POPULATION_HOOKS -ne 1 -or $e.JAXE_CROWD_DENSITY -ne '0.75' -or $e.JAXE_FIRST_PERSON_FOV -ne '100' -or $e.JAXE_VSYNC -ne 1 -or $e.JAXE_EXPERT_SETTINGS -ne 'off' -or $e.JAXE_PERF_SCALE -ne '1.5' -or $e.JAXE_HEAT_HAZE -ne 'off' -or $e.JAXE_AIM_VIGNETTE -ne 'off' -or $e.JAXE_FSR_HUDLESS -ne 0 -or $e.JAXE_ANTILAG2_MAX_FPS -ne '60' -or $e.AURORA_AF -ne '16' -or $game.local_shadow_quality -ne '2' -or $game.small_cull_threshold -ne 'default'){throw 'Preset failed to leave effective quality to runtime'}
     if($e.JAXE_DS_ADAPTIVE_TRIGGERS -ne 'off' -or $e.JAXE_DS_HAPTICS -ne 'auto' -or $e.JAXE_DS_LIGHTBAR -ne 'red' -or $e.JAXE_DS_TRIGGER_STRENGTH_L -ne 'weak' -or $e.JAXE_DS_TRIGGER_STRENGTH_R -ne 'medium'){throw 'Independent controller mapping failed'}
     Set-AuroraSetting $ini 'local_shadow_quality' 'high'
     $s=@{D_reflection_quality='high'};$e=[ordered]@{};$game=@{local_shadow_quality='2';reflection_quality='2';mirror_quality='2'}
@@ -90,6 +91,20 @@ try{
     $game=@{bvh_quality='ultra';reflection_quality='medium'};$e=[ordered]@{}
     Apply-AuroraSettings $empty $game $e @{Extra='JAXE_RT_PRESET=lite;JAXE_FPS_MODE=on'}
     if($game.bvh_quality -ne 'default' -or $game.reflection_quality -ne 'default' -or $e.JAXE_POPULATION_HOOKS -ne 1){throw 'Advanced enable failed on fresh settings folder'}
+    Set-AuroraSetting $ini 'draw_scale' '50%'
+    $game=@{lod_scale='1.5';grass_lod='2';small_cull_threshold='0'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e @{D_grass_lod='2';Extra='JAXE_RT_PRESET=full;JAXE_FPS_MODE=off'}
+    if($e.JAXE_DRAW_SCALE -ne '0.5' -or $game.lod_scale -ne 'default' -or $game.grass_lod -ne '2' -or $game.small_cull_threshold -ne 'default'){throw 'Draw composite erased explicit detail or retained generated profile'}
+    $game=@{lod_scale='1.5';grass_lod='1'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e @{Extra='JAXE_RT_PRESET=full;JAXE_FPS_MODE=off;JAXE_DRAW_SCALE=NaN'}
+    if($e.Contains('JAXE_DRAW_SCALE') -or $game.lod_scale -ne '1.5' -or $game.grass_lod -ne '1'){throw 'Invalid draw override changed baseline'}
+    Set-AuroraSetting $ini 'draw_scale' 'default'
+    $game=@{lod_scale='1.5'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e @{Extra='JAXE_RT_PRESET=full;JAXE_FPS_MODE=off'}
+    if($e.Contains('JAXE_DRAW_SCALE') -or $game.lod_scale -ne '1.5'){throw 'Cleared draw scale did not restore profile'}
+    $game=@{lod_scale='1.5'};$e=[ordered]@{}
+    Apply-AuroraSettings $empty $game $e @{Extra='JAXE_DRAW_SCALE=1.5'}
+    if($e.JAXE_DRAW_SCALE -ne '1.5' -or $game.lod_scale -ne 'default'){throw 'Advanced draw enable failed on new profile'}
     $zip=Join-Path $root 'bad.zip'
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem

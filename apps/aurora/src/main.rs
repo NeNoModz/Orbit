@@ -11,6 +11,7 @@ mod heap_events;
 mod hooks;
 mod population;
 mod first_person_fov;
+mod aim_vignette;
 mod inspect;
 mod mips;
 mod mods;
