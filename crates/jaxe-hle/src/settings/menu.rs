@@ -93,6 +93,52 @@ fn page_neighbor(page: usize, forward: bool) -> usize {
     page_neighbor_with(page, forward, expert_visible())
 }
 
+const SIDEBAR_WIDTH: u16 = 22;
+const SIDEBAR_FIRST_ROW: usize = 3;
+
+fn sidebar_pages(expert: bool) -> Vec<usize> {
+    (0..PAGE_COUNT).filter(|&page| expert || page != TAB_UNTESTED).collect()
+}
+
+fn sidebar_target(row: usize, column: u16, expert: bool) -> Option<usize> {
+    if column >= SIDEBAR_WIDTH { return None; }
+    sidebar_pages(expert).get(row.checked_sub(SIDEBAR_FIRST_ROW)?).copied()
+}
+
+fn sidebar_label(text: &str, max_columns: usize) -> String {
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let width = jaxe_core::i18n::display_width(&ch.to_string());
+        if used + width > max_columns { break; }
+        out.push(ch);
+        used += width;
+    }
+    out
+}
+
+fn panel_with_sidebar(page: usize, mut rows: Vec<Row>, expert: bool) -> Panel {
+    let pages = sidebar_pages(expert);
+    rows.resize_with(rows.len().max(SIDEBAR_FIRST_ROW + pages.len()), || row(Band::Plain, Vec::new()));
+    for row in &mut rows {
+        for span in &mut row.spans { span.column += SIDEBAR_WIDTH; }
+    }
+    if let Some(title) = rows.first_mut() {
+        title.spans.push(span(1, "Aurora", Tone::Heading));
+    }
+    for (offset, tab) in pages.into_iter().enumerate() {
+        let (key, fallback) = TAB_NAMES[tab];
+        let name = sidebar_label(jaxe_core::i18n::lookup(key).unwrap_or(fallback), (SIDEBAR_WIDTH - 4) as usize);
+        let label = format!("{} {name}", if tab == page { ">" } else { " " });
+        rows[SIDEBAR_FIRST_ROW + offset].spans.push(span(1, label, if tab == page { Tone::Value } else { Tone::Text }));
+    }
+    Panel { columns: COLUMNS + SIDEBAR_WIDTH, rows }
+}
+
+fn show_panel(page: usize, rows: Vec<Row>) {
+    overlay::show(panel_with_sidebar(page, rows, expert_visible()));
+}
+
 /// Categorization of the existing settings, independent of INI sections.
 fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
     match def.key {
@@ -349,6 +395,20 @@ fn pointer_action(s: &mut State, pointer: Pointer) -> bool {
         Pointer::Wheel(action) => { act_on(s, action); true }
         Pointer::Click(n, row, col) if overlay::menu_generation_is(n) => {
             let page = s.menu.page;
+            if col < SIDEBAR_WIDTH {
+                if let Some(target) = sidebar_target(row, col, expert_visible()) {
+                    s.menu.edit = None;
+                    s.menu.page = target;
+                    s.menu.note = None;
+                    s.menu.repeat = None;
+                    keep_cursor_in_view(s);
+                    return true;
+                }
+                return false;
+            }
+            // Coordinates come from the actual raster; normalize only the
+            // fixed sidebar columns before existing content hit testing.
+            let col = col - SIDEBAR_WIDTH;
             if row == 0 && s.menu.edit.is_none() {
                 let title = title_row(page);
                 // The three visible tabs follow the heading in the actual title layout.
@@ -1209,10 +1269,7 @@ fn show_controls(s: &State) {
         "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
+    show_panel(TAB_CONTROLS, rows);
 }
 
 /// The panel for the menu as it stands, shown from the next present.
@@ -1362,10 +1419,7 @@ fn show(s: &State) {
         jaxe_core::i18n::text("menu.hints.browse")
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel {
-        columns: COLUMNS,
-        rows,
-    });
+    show_panel(page, rows);
 }
 
 /// hud.ini, beside the settings file ([`load_hud`]).
@@ -1579,7 +1633,7 @@ fn show_hud(s: &State) {
         jaxe_core::i18n::text("menu.hud.hints")
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel { columns: COLUMNS, rows });
+    show_panel(TAB_HUD, rows);
 }
 
 /// Starts the launcher again, once this process is gone, to start the game with the settings file as F10 left it
@@ -1840,12 +1894,32 @@ fn show_pad(s: &State) {
         jaxe_core::i18n::text("menu.pad.hints")
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
-    overlay::show(Panel { columns: COLUMNS, rows });
+    show_panel(TAB_PAD, rows);
 }
 
 #[cfg(test)]
 mod category_tests {
     use super::*;
+
+    #[test]
+    fn sidebar_uses_the_same_rows_and_columns_for_drawing_and_clicks() {
+        let rows = (0..24).map(|_| row(Band::Plain, vec![span(2, "setting", Tone::Text)])).collect();
+        let panel = panel_with_sidebar(TAB_TEXTURES, rows, false);
+        assert_eq!(panel.columns, COLUMNS + SIDEBAR_WIDTH);
+        for (offset, page) in sidebar_pages(false).into_iter().enumerate() {
+            let at = SIDEBAR_FIRST_ROW + offset;
+            assert_eq!(sidebar_target(at, 1, false), Some(page));
+            assert_eq!(panel.rows[at].spans[0].column, SIDEBAR_WIDTH + 2);
+            let label = &panel.rows[at].spans.last().unwrap().text;
+            assert_eq!(label.starts_with('>'), page == TAB_TEXTURES);
+            assert!(jaxe_core::i18n::display_width(label) < SIDEBAR_WIDTH as usize);
+        }
+        assert_eq!(sidebar_target(SIDEBAR_FIRST_ROW, SIDEBAR_WIDTH, true), None);
+        assert_eq!(sidebar_target(0, 1, true), None);
+        assert_eq!(sidebar_target(SIDEBAR_FIRST_ROW + PAGE_COUNT - 1, 1, false), None);
+        assert_eq!(sidebar_target(SIDEBAR_FIRST_ROW + PAGE_COUNT - 1, 1, true), Some(TAB_UNTESTED));
+        assert!(jaxe_core::i18n::display_width(&sidebar_label("界界界", 3)) <= 3);
+    }
 
     #[test]
     fn hidden_advanced_page_is_skipped_in_both_directions() {

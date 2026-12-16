@@ -8,7 +8,7 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 
 | Controls | Integration |
 |---|---|
-| Display, Upscaling & FG, Performance, Image, Ray tracing, Textures, Game, Controls, Pad, HUD, Advanced | Categorized settings menu; retained keyboard and pad navigation, per-page selection and scroll. Existing translation keys or English fallback. The three visible category tabs and options are clickable; wheel navigates or changes an active edit. Hit testing uses the actual recorded panel generation and pixel layout. Windows pointer behavior still requires playtesting. |
+| Display, Upscaling & FG, Performance, Image, Ray tracing, Textures, Game, Controls, Pad, HUD, Advanced | Categorized settings menu; retained keyboard and pad navigation, per-page selection and scroll. Existing translation keys or English fallback. The full persistent category sidebar, previous/next header tabs and options are clickable; wheel navigates or changes an active edit. Hit testing uses the actual recorded panel generation and pixel layout. Windows pointer behavior still requires playtesting. |
 | HDR10, host ray tracing, vignette, depth of field, weather fix, DLSS preset | Persisted startup choices. Launcher must pass the chosen option to the existing JAXE_HDR, JAXE_RT, JAXE_VIGNETTE, JAXE_DOF, JAXE_WEATHER_FIX, JAXE_DLSS_PRESET backend respectively. Absent/default leaves launcher presets intact. |
 | Window mode, render resolution, upscaling, render scale, sharpening, FG, Anti-Lag, Reflex, texture detail, first-person, language | Existing Orbit controls. Keep unified FG line supporting XeSS and FSR. |
 | RT quality and texture LOD fields | Existing title settings with existing offsets and effect timing; grouped into RT and Textures categories. Their host effect remains unverified. |
@@ -19,7 +19,7 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 
 | Bogdy feature | Required work before exposing an operational control |
 |---|---|
-| Full F10 sidebar and graphical neon scene | Pointer navigation now works with the existing compact grid tabs and rows. A full persistent sidebar and a visually separate scene would require broader overlay rendering/layout work. |
+| Full F10 sidebar and graphical neon scene | Persistent sidebar implemented across settings, controls, pad and HUD pages, with shared raster geometry and click mapping. Existing theme/text renderer retained; Bogdy's separate graphical neon scene is not copied. Windows pointer/UI validation pending. |
 | Held input after closing F10 | Retained Orbit's existing per-pad/button and keyboard hold-until-release masks. Sticks/triggers resume immediately; no arbitrary two-second delay added. |
 | Vendor filtered settings and Expert-only advanced | Native vendor filtering uses actual selected adapter; launcher filters only unambiguous hardware. Explicit Advanced visibility control skips its tab in both directions, while saved settings keep applying. Default visible preserved; broader backend capability filtering remains. |
 | Picture mode / startup preset bundles | Map to Orbit's launcher profile system and avoid replacing its validated graphics, output and FG switches. |
