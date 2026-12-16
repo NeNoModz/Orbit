@@ -31,6 +31,7 @@ mod rgp;
 mod made;
 mod heaps;
 mod held_cache;
+mod state_stream;
 mod sparse;
 pub mod cardmem;
 mod aurora_memory;

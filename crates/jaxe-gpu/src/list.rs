@@ -117,6 +117,7 @@ struct List {
     uploads: std::sync::Mutex<Vec<Vec<u8>>>,
     host: Option<crate::host::HostList>,
     state: std::sync::Mutex<crate::draw::State>,
+    pending: Option<crate::state_stream::Pending>,
     /// The parts of the recording before `host`, in order, each closed: the
     /// list is cut at its waits for memory values ([`cut`]).
     earlier: Vec<Part>,
@@ -132,6 +133,53 @@ struct List {
     /// since its last reset ([`sync_wait`]).
     syncs: std::sync::atomic::AtomicU32,
 }
+
+// Phase 1 only: bounded synchronous replay of copied scalar state. No worker
+// owns a List/HostList pointer; table/heap/pipeline and GPU calls remain immediate.
+fn deferred_state_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("JAXE_DEFER_STATE").is_ok_and(|v| v.trim() == "1");
+        if on { tracing::info!("deferred state prototype: copied scalar commands, bounded synchronous replay; no background workers"); }
+        on
+    })
+}
+fn apply_state(state: &mut crate::draw::State, command: crate::state_stream::Command) {
+    match command {
+        crate::state_stream::Command::Constant { compute, slot, value, offset } =>
+            state.set_constants(compute, slot, &[value], offset),
+        crate::state_stream::Command::View { compute, slot, address, size } =>
+            state.set_view(compute, slot, address, size),
+    }
+}
+fn replay_state(list: &List, commands: std::vec::Drain<'_, crate::state_stream::Command>) {
+    let mut state = list.state.lock().unwrap_or_else(|e| e.into_inner());
+    for command in commands { apply_state(&mut state, command); }
+}
+fn drain_pending(list: &List) {
+    if let Some(pending) = &list.pending {
+        pending.flush(|commands| replay_state(list, commands));
+    }
+}
+/// Defensive submission/split boundary. Same original single-recorder contract.
+pub(crate) fn drain_state(this: This) {
+    if this.is_null() { return; }
+    // SAFETY: callers pass one of our title lists, as the original list helpers.
+    drain_pending(unsafe { &*this.cast::<List>() });
+}
+fn enqueue_state(this: This, command: crate::state_stream::Command) -> bool {
+    if this.is_null() { return false; }
+    // SAFETY: entered only from our command-list setter vtables.
+    let list = unsafe { &*this.cast::<List>() };
+    let Some(pending) = &list.pending else { return false };
+    if list.host.is_none() { return false; }
+    pending.enqueue(command, |commands| replay_state(list, commands));
+    true
+}
+fn discard_pending(list: &List) {
+    if let Some(pending) = &list.pending { pending.discard(); }
+}
+
 
 /// One part of a title list cut at its waits: the waits the queue stands
 /// at, then the host list that runs once they are met.
@@ -192,6 +240,7 @@ pub(crate) fn tables_done(lists: &[This]) {
         }
         // SAFETY: the title passes our lists.
         let list = unsafe { &*this.cast::<List>() };
+        drain_pending(list);
         if !waits_in(list) {
             list.state.lock().unwrap_or_else(|e| e.into_inner()).tables_done();
         }
@@ -209,6 +258,7 @@ pub(crate) fn host_parts(this: This) -> Vec<usize> {
     // SAFETY: the title passes one of our lists, closed: nothing records
     // into it.
     let list = unsafe { &*this.cast::<List>() };
+    drain_pending(list);
     (list.earlier.iter().map(|p| &p.host).chain(list.host.as_ref()))
         .map(|h| h.list.as_raw() as usize)
         .collect()
@@ -221,7 +271,9 @@ pub(crate) fn host_list<'a>(this: This) -> Option<&'a crate::host::HostList> {
         return None;
     }
     // SAFETY: the title passes one of our lists.
-    unsafe { (*this.cast::<List>()).host.as_ref() }
+    let list = unsafe { &*this.cast::<List>() };
+    drain_pending(list);
+    list.host.as_ref()
 }
 
 /// Host lists of each closed title list, in submission order: its
@@ -236,6 +288,7 @@ pub(crate) fn host_lists_of<'a>(lists: &[This]) -> crate::host::SubmissionList<&
         }
         // SAFETY: the title passes one of our lists, closed: nothing records into it.
         let list = unsafe { &*this.cast::<List>() };
+        drain_pending(list);
         runs.extend(list.earlier.iter().map(|p| &p.host));
         runs.extend(list.host.as_ref());
     }
@@ -260,6 +313,7 @@ pub(crate) fn with_recording<R>(
     }
     // SAFETY: one of our lists, by its table.
     let list = unsafe { &*this.cast::<List>() };
+    drain_pending(list);
     let host = list.host.as_ref()?;
     let mut state = list.state.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(host, &mut state))
@@ -729,6 +783,7 @@ where
 /// list too ([`end_at_write`]), so that a waiter goes behind what was
 /// recorded before the write and nothing after it.
 fn cut(this: This, wait: ValueWait) {
+    drain_state(this);
     waited_at(&wait);
     if this.is_null() {
         return;
@@ -821,6 +876,7 @@ fn waited(address: u64, bytes: usize) -> bool {
 /// places. Without a new host list the write stays in the host list it was
 /// recorded in and counts when that one has run (said once, counted).
 fn end_at_write(this: This, address: u64, what: Written, bytes: usize) {
+    drain_state(this);
     use crate::queues::{WRITE_ENDED, WRITE_JOINED, WRITE_NO_LIST, write};
     // SAFETY: the title passes one of our lists; a list is recorded by one
     // thread at a time and is not submitted while it records.
@@ -885,6 +941,7 @@ fn waits_in(list: &List) -> bool {
 /// Whether list `this` recorded a wait for a memory value (with waits cut
 /// into lists).
 pub(crate) fn cut_list(this: This) -> bool {
+    drain_state(this);
     if this.is_null() {
         return false;
     }
@@ -911,6 +968,7 @@ pub(crate) type Parts = submission::Groups<ValueWait, Detached>;
 /// it has no wait and its host lists are in the entry being filled;
 /// otherwise the second naming is dropped (logged once).
 pub(crate) fn detach_parts(lists: &[This]) -> Parts {
+    for &this in lists { drain_state(this); }
     let mut parts: Parts = vec![(Vec::new(), Vec::new(), Vec::new())];
     // The lists taken: where its host lists are (entry, places), or none
     // for a list with a wait.
@@ -993,6 +1051,7 @@ fn taking(list: &List, host: &crate::host::HostList) {
 /// writes ([`end_at_write`]) gives its parts in order, its upload memory and
 /// draw state going with the last.
 pub(crate) fn detach(lists: &[This]) -> (Vec<Detached>, Vec<usize>) {
+    for &this in lists { drain_state(this); }
     let mut taken: Vec<Detached> = Vec::new();
     let mut order = submission::Order::default();
     for &this in lists {
@@ -1123,6 +1182,7 @@ fn new_list(
             state.set_pipeline(pipeline);
             std::sync::Mutex::new(state)
         },
+        pending: deferred_state_enabled().then(crate::state_stream::Pending::new),
         earlier: Vec::new(),
         gate: Vec::new(),
         taken: std::sync::atomic::AtomicBool::new(false),
@@ -1165,6 +1225,8 @@ extern "system" fn reset(this: This, allocator: This, pipeline: This) -> HRESULT
     if allocator.is_null() {
         return E_INVALIDARG;
     }
+    // Abandoned CPU-only state belongs to the old recording, never the new one.
+    discard_pending(unsafe { &*this.cast::<List>() });
     jaxe_tracy::title_thread_name("title: records lists");
     let _zone = jaxe_tracy::zone!("list: reset");
     // Every submission of the list has run (submissions are waited for).
@@ -2410,6 +2472,7 @@ mod state {
         with_state(this, |_, s| s.set_table(false, slot, handle));
     }
     pub(super) extern "system" fn compute_constant(this: This, slot: u32, value: u32, offset: u32) {
+        if enqueue_state(this, crate::state_stream::Command::Constant { compute: true, slot, value, offset }) { return; }
         with_state(this, |_, s| s.set_constants(true, slot, &[value], offset));
     }
     pub(super) extern "system" fn graphics_constant(
@@ -2418,6 +2481,7 @@ mod state {
         value: u32,
         offset: u32,
     ) {
+        if enqueue_state(this, crate::state_stream::Command::Constant { compute: false, slot, value, offset }) { return; }
         with_state(this, |_, s| s.set_constants(false, slot, &[value], offset));
     }
     pub(super) extern "system" fn compute_constants(
@@ -2449,12 +2513,14 @@ mod state {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         #[cfg(feature = "diagnostics")]
         crate::writers::view(true, slot, address, false);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: 0 }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, 0));
     }
     pub(super) extern "system" fn graphics_view(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         #[cfg(feature = "diagnostics")]
         crate::writers::view(false, slot, address, false);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: 0 }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, 0));
     }
     /// The size the engine's setter stored for a root view bound now on
@@ -2478,21 +2544,25 @@ mod state {
     pub(super) extern "system" fn compute_srv(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(true, false, slot, address);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, size));
     }
     pub(super) extern "system" fn graphics_srv(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(false, false, slot, address);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, size));
     }
     pub(super) extern "system" fn compute_uav(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(true, true, slot, address);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: true, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(true, slot, address, size));
     }
     pub(super) extern "system" fn graphics_uav(this: This, slot: u32, address: u64) {
         let _zone = jaxe_tracy::zone_fine!("list: root view");
         let size = root_size(false, true, slot, address);
+        if enqueue_state(this, crate::state_stream::Command::View { compute: false, slot, address, size: size }) { return; }
         with_state(this, |_, s| s.set_view(false, slot, address, size));
     }
     pub(super) extern "system" fn index_buffer(this: This, view: *const IndexView) {
