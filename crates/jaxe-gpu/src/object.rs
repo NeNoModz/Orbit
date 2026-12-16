@@ -76,6 +76,14 @@ pub(crate) extern "system" fn add_ref(this: This) -> u32 {
     unsafe { &*this }.refs.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// Pin an existing reference without resurrection or counter overflow.
+/// SAFETY: the caller must hold a lookup guard that prevents freeing the object.
+pub(crate) unsafe fn add_ref_alive(this: This) -> bool {
+    unsafe { &*this }.refs.fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+        if n == 0 { None } else { n.checked_add(1) }
+    }).is_ok()
+}
+
 pub(crate) extern "system" fn release(this: This) -> u32 {
     // SAFETY: `this` is one of our objects.
     let refs = &unsafe { &*this }.refs;
@@ -581,5 +589,23 @@ mod tests {
             "set_name ({SET_ITERS} calls, names_on=false): UTF-16+String {alloc_ms:.2} ms -> fast-path {fast_ms:.2} ms ({:.1}x)",
             alloc_ms / fast_ms.max(0.001)
         );
+    }
+}
+
+#[cfg(test)]
+mod live_ref_tests {
+    use super::*;
+    #[test]
+    fn pin_refuses_dead_or_overflowing_objects() {
+        static TABLE: Table<0> = Table([]);
+        let object = Object::new(&TABLE);
+        let this = &object as This;
+        assert!(!unsafe { add_ref_alive(this) });
+        object.refs.store(1, Ordering::Relaxed);
+        assert!(unsafe { add_ref_alive(this) });
+        assert_eq!(object.refs.load(Ordering::Relaxed), 2);
+        object.refs.store(u32::MAX, Ordering::Relaxed);
+        assert!(!unsafe { add_ref_alive(this) });
+        assert_eq!(object.refs.load(Ordering::Relaxed), u32::MAX);
     }
 }

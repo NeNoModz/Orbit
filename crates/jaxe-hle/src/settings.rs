@@ -192,7 +192,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
     let text = std::env::var(var).ok()?;
     let value = match s.target {
-        Target::Startup => None,
+        Target::Startup | Target::NeuralRendering | Target::NeuralScale => None,
         Target::UpscalerScale => text
             .trim()
             .parse::<f64>()
@@ -320,6 +320,8 @@ fn ours(target: Target, value: Option<f64>) {
             }
         }
         // The launcher gives the mod its size at the next start (from the file).
+        Target::NeuralRendering => jaxe_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
+        Target::NeuralScale => jaxe_gpu::dlss::nr::ask_scale(value),
         Target::Ultrawide | Target::Startup => {}
         Target::AntiLag => jaxe_gpu::antilag::ask(value.map(|v| v >= 0.5)),
         // The frame-rate cap: the title's field, and the layer's own cap beside it (`jaxe_gpu::frame`), which holds the
@@ -405,6 +407,7 @@ fn ours_status(target: Target) -> String {
         Target::FrameGenerator => jaxe_gpu::dlssfg::status(),
         Target::FsrVersion => jaxe_gpu::dlss::status(),
         Target::FrameGen => jaxe_gpu::dlssfg::line_status(),
+        Target::NeuralRendering | Target::NeuralScale => jaxe_gpu::dlss::nr::status(),
         Target::Ultrawide | Target::Startup => String::new(),
         Target::AntiLag => match jaxe_gpu::antilag::state() {
             (true, true, _) => jaxe_core::i18n::text("status.antilag_on").to_owned(),
@@ -810,7 +813,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup => None,
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => None,
         }
     }
 }
@@ -854,7 +857,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup => {}
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => {}
         }
     }
 }

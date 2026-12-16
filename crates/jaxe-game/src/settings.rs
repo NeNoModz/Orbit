@@ -25,6 +25,9 @@ pub enum Kind {
 /// What an option sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
+    /// Optional NVIDIA-signed neural rendering, off unless explicitly selected.
+    NeuralRendering,
+    NeuralScale,
     /// A persistent launcher option read before the engine starts.
     Startup,
     /// A field of the title's settings block, at this offset.
@@ -88,6 +91,8 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
+            Target::NeuralRendering => Some("off"),
+            Target::NeuralScale => Some("1"),
             Target::Startup => Some("as launched"),
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
             Target::UpscalerScale => Some("performance"),
@@ -129,7 +134,7 @@ impl Target {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup => false,
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => false,
         }
     }
 }
@@ -239,6 +244,38 @@ const fn untested(
 /// fields (the layer presents HDR10 from `JAXE_HDR` and
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "neural_rendering", page: Page::Picture, label: "DLSS neural rendering",
+        about: "Experimental NVIDIA model pass. Requires a supported NVIDIA driver/card and an authentic NVIDIA-signed model. Off preserves the original image.",
+        target: Target::NeuralRendering, choices: SWITCH, when: When::Now, env: None,
+    },
+    Setting {
+        key: "neural_rendering_scale", page: Page::Picture, label: "Neural rendering working scale",
+        about: "Working size for the optional model. Lower values reduce model pixel count; output remains at the selected size.",
+        target: Target::NeuralScale, choices: &[c("1",1.0),c("0.75",0.75),c("0.5",0.5)], when: When::Now, env: None,
+    },
+
+    Setting {
+        key: "nvapi_cvv",
+        page: Page::Picture,
+        label: "NVIDIA CPU-visible VRAM",
+        about: "Experimental NVAPI mapped VRAM on NVIDIA cards with expanded BAR1 when native GPU upload heaps are unavailable. Off by default.",
+        target: Target::Startup,
+        choices: SWITCH,
+        when: When::Start("card memory is allocated at startup"),
+        env: None,
+    },
+    Setting {
+        key: "upscaler_sharpener",
+        page: Page::Picture,
+        label: "DLSS sharpening filter",
+        about: "NIS (existing default), RCAS or CAS for DLSS output. Does not change the FSR or XeSS sharpener.",
+        target: Target::Startup,
+        choices: &[c("nis", 0.0), c("rcas", 1.0), c("cas", 2.0)],
+        when: When::Start("sharpening filter selected before engine startup"),
+        env: None,
+    },
+
     Setting {
         key: "hdr",
         page: Page::Picture,
@@ -752,3 +789,13 @@ pub const SETTINGS: &[Setting] = &[
     untested("timecycle_quality", "Time-of-day quality", "Quality of the time-of-day effects.", 0x61c, Kind::I32, QUALITY, When::Now),
     untested("manual_mip_bias", "Texture level bias", "Texture level bias added by hand (below 0 sharper, above 0 blurrier).", 0x620, Kind::F32, &[c("-2", -2.0), c("-1", -1.0), c("-0.5", -0.5), c("0", 0.0), c("0.5", 0.5), c("1", 1.0)], When::Now),
 ];
+
+/// Hardware-specific settings; independent of localized labels or GPU names.
+pub fn required_vendor(key: &str) -> Option<u32> {
+    match key {
+        "neural_rendering" | "neural_rendering_scale" | "ray_reconstruction" |
+        "dlss_preset" | "nvapi_cvv" | "frame_warp" | "upscaler_sharpener" => Some(0x10de),
+        "anti_lag" | "antilag2_max_fps" => Some(0x1002),
+        _ => None,
+    }
+}

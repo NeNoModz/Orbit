@@ -97,10 +97,14 @@ pub(crate) enum Pool {
     /// (`crate::poolheap`); without sharing those copies are with the
     /// texture objects and the title memory copies.
     AliasPool,
+    /// Optional neural rendering model input/output textures.
+    NeuralRendering,
+    /// Optional Ray Reconstruction guides.
+    RayReconstruction,
 }
 
 /// Every pool, in [`Pool`]'s order.
-pub(crate) const POOLS: [Pool; 13] = [
+pub(crate) const POOLS: [Pool; 15] = [
     Pool::Streamed,
     Pool::Textures,
     Pool::Copies,
@@ -114,6 +118,8 @@ pub(crate) const POOLS: [Pool; 13] = [
     Pool::ReadBack,
     Pool::Diagnostics,
     Pool::AliasPool,
+    Pool::NeuralRendering,
+    Pool::RayReconstruction,
 ];
 const N: usize = POOLS.len();
 
@@ -134,6 +140,8 @@ impl Pool {
             Pool::ReadBack => ("pool.read_back", "read-backs"),
             Pool::Diagnostics => ("pool.diagnostics", "diagnostics"),
             Pool::AliasPool => ("pool.alias_pool", "alias pool, shared"),
+            Pool::NeuralRendering => ("pool.neural_rendering", "neural rendering"),
+            Pool::RayReconstruction => ("pool.ray_reconstruction", "ray reconstruction"),
         };
         jaxe_core::i18n::lookup(key).unwrap_or(fallback)
     }

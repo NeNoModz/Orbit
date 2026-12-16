@@ -422,6 +422,8 @@ function Apply-AuroraSettings($directory, $game, $e) {
     if ($values['depth_of_field'] -in 'on','off') { $e.JAXE_DOF = $values['depth_of_field'] }
     switch ($values['weather_fix']) { 'on' { $e.JAXE_WEATHER_FIX = 1 }; 'off' { $e.JAXE_WEATHER_FIX = 0 } }
     if ($values['dlss_preset'] -in 'K','L','M') { $e.JAXE_DLSS_PRESET = $values['dlss_preset'] }
+    switch ($values['nvapi_cvv']) { 'on' { $e.JAXE_CVV = 1 }; 'off' { $e.JAXE_CVV = 0 } }
+    if ($values['upscaler_sharpener'] -in 'nis','rcas','cas') { $e.JAXE_SHARPENER = $values['upscaler_sharpener'] }
 
     $owned = Join-Path $directory 'aurora-managed-keys.txt'
     if (-not (Test-Path -LiteralPath $owned -PathType Leaf)) { return }

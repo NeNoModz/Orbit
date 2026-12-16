@@ -79,8 +79,8 @@ fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
     match def.key {
         "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" => TAB_PICTURE,
         "fsr_version" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
-            | "dlss_preset" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "anti_lag" | "reflex" | "sync_interval" => TAB_PERFORMANCE,
+            | "dlss_preset" | "upscaler_sharpener" | "taa" => TAB_UPSCALING,
+        "frame_rate" | "anti_lag" | "reflex" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" => TAB_IMAGE,
         "host_ray_tracing" | "bvh_quality" => TAB_RT,
@@ -189,6 +189,7 @@ pub(super) struct Menu {
 fn on_page(s: &State, page: usize) -> Vec<usize> {
     (0..s.opts.len())
         .filter(|&i| setting_tab(s.opts[i].def) == page && !HIDDEN.contains(&s.opts[i].def.key))
+        .filter(|&i| jaxe_game::settings::required_vendor(s.opts[i].def.key).is_none_or(|v| jaxe_gpu::selected_adapter_vendor() == Some(v)))
         .filter(|&i| s.opts[i].def.key != "ultrawide" || ultrawide_started())
         .collect()
 }

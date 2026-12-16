@@ -25,10 +25,10 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 | Picture mode / startup preset bundles | Map to Orbit's launcher profile system and avoid replacing its validated graphics, output and FG switches. |
 | Host VSync | Implement explicit swap-chain/present interval policy compatible with XeSS/FSR FG supplier pacing. Existing title sync_interval is not host VSync. |
 | AMD Anti-Lag 2 cap | Confirm SDK/driver cap interface and integrate with frame pacing; existing Anti-Lag toggle retained. |
-| Selectable sharpening algorithm | Add and validate CAS/RCAS alternate shader and format/HDR behavior; existing strength remains. |
+| Selectable sharpening algorithm | Implemented optional JAXE_SHARPENER=rcas/cas with existing NIS default, current copy/barriers and HDR/SDR variant compile tests. Hardware picture quality still requires validation. |
 | DLSS Ray Reconstruction / Neural Rendering / neural rendering scale | New supported NVIDIA SDK integration and compatible denoiser/feature inputs; vendor-specific testing. |
 | FSR HUDless switch | Verify FSR consumes the correctly phased HUDless resource; existing DLSS HUDless capture does not imply equivalent FSR usage. |
-| NVAPI CPU-visible VRAM | New NVAPI placement and lifetime backend; no change to Orbit's established streaming. |
+| NVAPI CPU-visible VRAM | Implemented optional JAXE_CVV=1 for selected NVIDIA adapter with expanded BAR and sufficient free aperture, only when native GPU upload heaps are unsupported. Existing fallback and direct-feed heap untouched. Hardware validation pending. |
 | Reflex 2 Frame Warp | New SDK and camera/HUD-separated warp pipeline with swap-chain lifecycle and frame-generation incompatibility handling. |
 | FPS mode | Explicit opt-in quality/traffic/shadow preset, compose settings without silently overriding individual choices. No FPS claim. |
 | First person FOV | Validated title camera hook/offset and aspect ratio behavior. |

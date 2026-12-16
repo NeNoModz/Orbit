@@ -443,6 +443,8 @@ mod sampler {
             Pool::ReadBack => [204, 164, 126],
             Pool::Diagnostics => [164, 164, 196],
             Pool::AliasPool => [226, 232, 120],
+            Pool::NeuralRendering => [185, 133, 230],
+            Pool::RayReconstruction => [199, 164, 228],
         }
     }
 

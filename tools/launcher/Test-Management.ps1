@@ -38,6 +38,7 @@ try{
     Apply-AuroraSettings $data $game $e
     if($e.JAXE_HDR -ne 0){throw 'Default did not preserve launcher profile'}
     $zip=Join-Path $root 'bad.zip'
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $z=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
     [void]$z.CreateEntry('../escape.txt');$z.Dispose()

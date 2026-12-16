@@ -1384,6 +1384,24 @@ fn textures() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<usize
     TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// RR guide pin. The lookup lock guarantees an allocated header while
+/// incrementing; ownership is one live title reference, not a borrowed pointer.
+pub(crate) struct Held(usize);
+impl Held {
+    pub(crate) fn get(&self) -> This { self.0 as This }
+}
+impl Drop for Held {
+    fn drop(&mut self) { resource_release(self.get()); }
+}
+
+pub(crate) fn held_texture(address: usize) -> Option<Held> {
+    if address == 0 { return None; }
+    let all = textures();
+    let this = address as This;
+    // SAFETY: Resource::drop removes registered texture addresses before freeing.
+    (all.contains(&address) && unsafe { object::add_ref_alive(this) }).then(|| Held(address))
+}
+
 /// The title textures the host renders to or writes (targets, depth,
 /// unordered access), by the address of their memory: what a view the
 /// title places in that memory in another format shows ([`alias_of`]). A
@@ -1938,7 +1956,7 @@ impl HostTexture {
 
     /// A texture of the layer's own that rests in legacy state `rest`
     /// ([`HostTexture::rest`]).
-    fn own(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, rest: u32) -> HostTexture {
+    pub(crate) fn own(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource, rest: u32) -> HostTexture {
         let mut own = HostTexture::new(texture, crate::barriers::LAYOUT_COMMON);
         own.rest = Some(rest);
         own

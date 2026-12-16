@@ -49,6 +49,7 @@ function Restore-AuroraSaves([string]$Root,[string]$Data,[string]$Source){
     }finally{if(Test-Path -LiteralPath $stage){Remove-Item -LiteralPath $stage -Recurse -Force}}
 }
 function Expand-AuroraCheckedZip([string]$Archive,[string]$Destination){
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip=[IO.Compression.ZipFile]::OpenRead($Archive)
     try{

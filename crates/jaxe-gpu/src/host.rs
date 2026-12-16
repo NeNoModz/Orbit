@@ -3213,6 +3213,7 @@ pub(crate) fn timing_run() -> bool {
 /// PC's memory, L1 the card's) and CPU page property.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn heap_kind(resource: &ID3D12Resource) -> String {
+    if crate::nvapi::marked_buffer(resource) { return "NVAPI CVV (card memory requested)".into(); }
     let mut heap = D3D12_HEAP_PROPERTIES::default();
     // SAFETY: a plain query of a live resource.
     if unsafe { resource.GetHeapProperties(Some(&mut heap), None) }.is_err() {
@@ -3436,7 +3437,8 @@ fn take_chunk(host: &Host, size: u64) -> Option<Chunk> {
     // SAFETY: as above; a plain query.
     let card = unsafe {
         let mut heap = D3D12_HEAP_PROPERTIES::default();
-        buffer.GetHeapProperties(Some(&mut heap), None).is_ok() && heap.Type.0 == 5 // GPU_UPLOAD
+        (buffer.GetHeapProperties(Some(&mut heap), None).is_ok() && heap.Type.0 == 5)
+            || crate::nvapi::marked_buffer(&buffer) // GPU_UPLOAD or opt-in CVV
     };
     ALIVE[1].fetch_add(1, Ordering::Relaxed);
     ALIVE[2].fetch_add(size, Ordering::Relaxed);
@@ -10237,6 +10239,30 @@ impl Host {
         drop(submitted);
     }
 
+    /// The actual adapter selected for this device, not the emulated title adapter.
+    pub(crate) fn nr_adapter(&self) -> Option<DXGI_ADAPTER_DESC1> {
+        unsafe { self.adapter.as_ref()?.GetDesc1() }.ok()
+    }
+
+    /// Submit a layer-owned picture pass after all earlier compute work,
+    /// and signal the host graphics fence behind it before any subsequent
+    /// compute submission. Its private fence retains its inputs/resources.
+    /// Adapted from VIctory Bogdy v2.4.0 with explicit host fence signal.
+    pub(crate) fn run_own_over_picture(
+        &self,
+        list: &ID3D12GraphicsCommandList,
+        fence: &ID3D12Fence,
+        value: u64,
+    ) -> windows::core::Result<()> {
+        let locking = crate::submitzones::within(crate::submitzones::Kind::Lock);
+        let mut submitted = self.submitted.lock().unwrap_or_else(|e| e.into_inner());
+        drop(locking);
+        self.graphics_send(crate::queues::SEND_LAYER_PASSES, |_| false);
+        self.run_own(list, fence, value)?;
+        self.sends_signal(&mut submitted, true);
+        Ok(())
+    }
+
     /// Runs `list`, a closed list of frame generation's
     /// (`crate::dlssfg`), on the graphics queue, behind everything sent to
     /// it so far, and signals `fence` with `value` behind it. The list
@@ -14830,6 +14856,13 @@ impl Host {
             && own == (width, height)
             && !crate::planes::exposure_active()
             && crate::planes::aspect_viewport([width, height]).is_none();
+        // NR owns its output, same view format and dimensions as the accepted
+        // picture. Keep title history and HUD planes untouched. The returned
+        // Arc is retained by the later direct-copy flight.
+        let enhanced = crate::dlss::nr::present(self, base.0, [width, height], format);
+        if let Some(enhanced) = enhanced.as_deref() {
+            base.0 = enhanced;
+        }
         // Frame generation shows the frame itself, behind the frames it
         // generates before it, unless the frame is read back at once. An
         // HDR10 chain is supported; the SDR way down from a refused HDR10
@@ -14882,6 +14915,7 @@ impl Host {
                 None => &p.copy,
             };
             copy.reset();
+            if let Some(enhanced) = &enhanced { copy.hold(Box::new(enhanced.clone())); }
             let list = &copy.list;
             // Its card time under its own name; it goes with the
             // submission made of it below (`crate::cardzones::layer`).
@@ -15637,6 +15671,79 @@ impl Host {
         })
     }
 
+    /// Opt-in NVAPI CPU-visible video memory on NVIDIA with an expanded BAR,
+    /// adapted from VIctory Bogdy v2.4.0. Retain the placed heap through its
+    /// resource, accounting in the usual pool; failures use existing fallback.
+    fn cvv_buffer(&self, pool: Pool, size: u64, uav: bool) -> Option<(ID3D12Resource, *mut u8)> {
+        // Do not query adapter details or load NVAPI when off. Native GPU_UPLOAD
+        // always wins; CVV is only reached after its feature query is false.
+        if !crate::nvapi::cvv_asked() { return None; }
+        if !crate::nvapi::eligible(self.adapter_ids().map(|ids| ids.0), true, false) {
+            crate::nvapi::note_status("NVIDIA cards only");
+            return None;
+        }
+        let Some((total, free)) = crate::nvapi::cpu_visible_vidmem(&self.device) else {
+            crate::nvapi::note_status("unavailable (NVAPI)");
+            return None;
+        };
+        if !crate::nvapi::room(total, free, size) {
+            crate::nvapi::note_status(format!("inactive: BAR1 {} MiB, free {} MiB", total >> 20, free >> 20));
+            return None;
+        }
+        let reported = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() };
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+            Width: size.max(1),
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+            Flags: if uav { D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS } else { D3D12_RESOURCE_FLAG_NONE },
+            ..Default::default()
+        };
+        let heap = match crate::nvapi::create_cpu_visible_heap(&self.device, size) {
+            Ok(heap) => heap,
+            Err(e) => {
+                tracing::warn!(error = %e, size, "host buffers: no NVAPI CPU-visible heap");
+                return None;
+            }
+        };
+        let mut buffer: Option<ID3D12Resource> = None;
+        let mut data = std::ptr::null_mut();
+        // SAFETY: a placed buffer at 0 in a heap of at least its size, then
+        // mapped; the heap is kept alive by the buffer's private data.
+        let made = unsafe {
+            self.device
+                .CreatePlacedResource(&heap, 0, &desc, D3D12_RESOURCE_STATE_COMMON, None, &mut buffer)
+                .and_then(|()| {
+                    let b = buffer.as_ref().ok_or_else(windows::core::Error::empty)?;
+                    const CVV_HEAP_KEY: windows::core::GUID =
+                        windows::core::GUID::from_u128(0x4f78_1c83_9b0a_4d62_a3f1_28e9_6c0d_5a11);
+                    b.SetPrivateDataInterface(&CVV_HEAP_KEY, &heap)?;
+                    crate::nvapi::mark_buffer(b)?;
+                    b.Map(0, None, Some(&mut data))?;
+                    if data.is_null() { return Err(windows::core::Error::empty()); }
+                    Ok(())
+                })
+        };
+        match made {
+            Ok(()) => Some((
+                buffer.inspect(|b| {
+                    crate::hostmem::committed(pool, &reported, b);
+                    crate::residency::set_heap(&self.device, &heap, crate::residency::Priority::Elevated);
+                    crate::nvapi::note_status(format!("active: NVAPI CVV ({} MiB BAR1)", total >> 20));
+                    note_buffer("mapped NVAPI CVV request", b, size);
+                })?,
+                data.cast(),
+            )),
+            Err(e) => {
+                tracing::warn!(error = %e, size, "host buffers: no NVAPI CPU-visible buffer");
+                None
+            }
+        }
+    }
+
     pub(crate) fn card_mapped_buffer_as(
         &self,
         pool: Pool,
@@ -15644,7 +15751,7 @@ impl Host {
         uav: bool,
     ) -> Option<(ID3D12Resource, *mut u8)> {
         if !self.gpu_upload_supported() {
-            return None;
+            return self.cvv_buffer(pool, size, uav);
         }
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() };
         let desc = D3D12_RESOURCE_DESC {

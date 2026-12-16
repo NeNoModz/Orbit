@@ -498,6 +498,8 @@ struct InputCopies {
 
 /// A frame's inputs, from its dispatch to its present.
 struct Inputs {
+    nr_epoch: u64,
+    serial: u64,
     copies: Arc<InputCopies>,
     render: [u32; 2],
     /// The part of the motion vector texture the frame uses.
@@ -610,7 +612,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-    if generated_each() == 0 && !crate::xefg::on() {
+    if generated_each() == 0 && !crate::xefg::on() && crate::dlss::nr::epoch() == 0 {
         return;
     }
     let _zone = jaxe_tracy::zone!("frame generation: copy the frame's inputs");
@@ -639,7 +641,11 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     }
     list.hold(Box::new(copies.clone()));
     COPIED.fetch_add(1, Relaxed);
+    static NR_SERIAL: AtomicU64 = AtomicU64::new(0);
+    let nr_epoch = crate::dlss::nr::epoch();
     let inputs = Inputs {
+        nr_epoch,
+        serial: if nr_epoch == 0 { 0 } else { NR_SERIAL.fetch_add(1, Relaxed) + 1 },
         copies,
         render: d.render,
         vectors_size: if d.vectors_at_output { d.upscale } else { d.render },
@@ -684,6 +690,40 @@ pub(crate) fn submitted(lists: &[This]) {
         }
     }
     PENDING_ANY.store(!pending.is_empty(), Relaxed);
+}
+
+/// Owned copies for the optional neural-rendering consumer. Activation epochs
+/// prevent a newly enabled feature reading inputs from a previous activation.
+pub(crate) struct NrInputs {
+    pub(crate) depth: ID3D12Resource,
+    pub(crate) vectors: ID3D12Resource,
+    pub(crate) render: [u32; 2],
+    pub(crate) vectors_size: [u32; 2],
+    pub(crate) vectors_scale: [f32; 2],
+    pub(crate) reset: bool,
+    pub(crate) depth_inverted: bool,
+    pub(crate) serial: u64,
+    pub(crate) hold: Box<dyn std::any::Any + Send>,
+}
+pub(crate) fn peek_for_nr(epoch: u64) -> Option<NrInputs> {
+    let shared = crate::xefg::on() || wanted().1 != 0 || generated_each() != 0;
+    let mut submitted = held(&SUBMITTED);
+    let i = submitted.as_ref()?;
+    if i.nr_epoch != epoch { return None; }
+    let result = NrInputs {
+        depth: i.copies.depth.clone(), vectors: i.copies.vectors.clone(),
+        render: i.render, vectors_size: i.vectors_size, vectors_scale: i.vectors_scale,
+        reset: i.reset, depth_inverted: i.depth_inverted, serial: i.serial,
+        hold: Box::new(i.copies.clone()),
+    };
+    if !shared { *submitted = None; }
+    Some(result)
+}
+pub(crate) fn release_nr_inputs() {
+    if crate::dlss::nr::epoch() == 0 && wanted().1 == 0 && !crate::xefg::on() {
+        forget_inputs();
+        *held(&COPIES) = None;
+    }
 }
 
 /// What XeSS frame generation ([`crate::xefg`]) takes of the frame the title presents next: our copies of its depth
@@ -1813,7 +1853,7 @@ pub(crate) fn present(
         }
     });
     // What the list names, until it has run.
-    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone(), hudless.clone())));
+    p.retire(Box::new((pictures.clone(), inputs.copies.clone(), feature.clone(), hudless.clone(), shown.texture.clone())));
     match made {
         Some(Some(new)) => {
             if let Some(old) = p.feature.replace(new) {

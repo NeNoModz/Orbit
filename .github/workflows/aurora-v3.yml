@@ -8,8 +8,37 @@ permissions:
   contents: read
   actions: read
 jobs:
-  build:
+  port-check:
     if: github.ref == 'refs/heads/release/aurora-v3-launcher'
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test management helpers and parse UI
+        shell: powershell
+        run: |
+          foreach($file in 'aurora/Aurora.ps1','aurora/Library.ps1','aurora/Management.ps1','release/jaxe.ps1'){
+            $tokens=$null;$errors=$null
+            [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD $file),[ref]$tokens,[ref]$errors)
+            if($errors.Count){throw "PowerShell parse error: $file"}
+          }
+          ./tools/launcher/Test-Management.ps1
+      - name: Check renderer ports and catalog
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p aurora --features orbit-live
+          if errorlevel 1 exit /b 1
+          cargo check --locked -p jaxe-hle --features diagnostics
+          if errorlevel 1 exit /b 1
+          rustc --edition=2024 tools/launcher/export-settings.rs -O -o target/export-settings.exe
+          if errorlevel 1 exit /b 1
+          target\export-settings.exe > target/F10Settings.json
+  build:
+    if: github.ref == 'refs/heads/release/aurora-v3-launcher' && contains(github.event.head_commit.message, '[package]')
     runs-on: windows-2022
     timeout-minutes: 90
     steps:

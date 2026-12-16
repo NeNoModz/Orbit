@@ -62,6 +62,7 @@ mod shows;
 #[cfg(feature = "diagnostics")]
 pub mod tableslots;
 pub mod bvh;
+mod model_trust;
 pub mod dlss;
 pub mod dlssfg;
 pub mod ffx;
@@ -93,6 +94,7 @@ mod fillclose;
 mod formatviews;
 mod halves;
 pub mod hdr;
+pub mod nvapi;
 pub(crate) mod hudless;
 mod host;
 mod transfers;
@@ -115,6 +117,7 @@ pub mod root;
 pub mod rootsize;
 mod residency;
 mod rt;
+pub mod rr;
 mod nodof;
 mod sampler;
 pub mod screenshot;
@@ -217,3 +220,13 @@ pub use watch::{
     title_memory_remapping,
     title_memory_view_again, title_memory_view_call, title_memory_view_cut, title_memory_view_short,
 };
+
+/// Vendor of the adapter actually selected for this device. Do not cache a
+/// pre-initialization miss; a later menu must see the initialized adapter.
+pub fn selected_adapter_vendor() -> Option<u32> {
+    static VENDOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if let Some(v) = VENDOR.get() { return Some(*v); }
+    let vendor = host::host()?.adapter_ids()?.0;
+    let _ = VENDOR.set(vendor);
+    Some(vendor)
+}
