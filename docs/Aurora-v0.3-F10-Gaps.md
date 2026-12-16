@@ -2,7 +2,7 @@
 
 Compared Bogdy engine v2.4.0 (c04aca807b4d06e7c4804273bcea3725d55d1eba), primarily `crates/bogdy-game/src/settings.rs` and `crates/bogdy-hle/src/settings/menu.rs`, against Orbit's pre2 engine. Launcher source reference: 1.7.3 (8fbff64).
 
-This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. Pre2 defaults remain unchanged. Explicit FPS presets reduce population and selected graphics settings; they are optional and make no measured FPS claim.
+This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. Pre2 defaults remain unchanged. Explicit population presets reduce crowd and traffic; they are optional and make no measured FPS claim.
 
 ## Available through existing backends
 
@@ -27,10 +27,10 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 | AMD Anti-Lag 2 cap | Startup cap mapped to existing SDK ApiDataV1.max_fps on every mode transition. Zero remains uncapped; existing XeSS FG disable guard retained. Driver pacing validation pending. |
 | Selectable sharpening algorithm | Implemented optional JAXE_SHARPENER=rcas/cas with existing NIS default, current copy/barriers and HDR/SDR variant compile tests. Hardware picture quality still requires validation. |
 | DLSS Ray Reconstruction / Neural Rendering / neural rendering scale | Source ports integrated with NVIDIA/capability/signed-model gates, SR/original fallback and retained GPU resources. Compile/tests and vendor hardware validation pending. Not available on Radeon. |
-| FSR HUDless switch | Verify FSR consumes the correctly phased HUDless resource; existing DLSS HUDless capture does not imply equivalent FSR usage. |
+| FSR HUDless switch | Verified pre2 capture is already passed to FSR Configure.hudless after its interface composite and consumed by present. Added independent startup switch to omit this optional FSR input. Default remains on; DLSS/XeSS unchanged. In-flight ring reuse still needs stress validation. |
 | NVAPI CPU-visible VRAM | Implemented optional JAXE_CVV=1 for selected NVIDIA adapter with expanded BAR and sufficient free aperture, only when native GPU upload heaps are unsupported. Existing fallback and direct-feed heap untouched. Hardware validation pending. |
 | Reflex 2 Frame Warp | Initial NVIDIA signed-model native full-size HUDless path ported. FG, scaled/HDR paths and complete camera lock/reset integration remain. Not feature complete. |
-| FPS mode | Opt-in startup presets ported with population multipliers and lower shadow/reflection/mirror settings. Managed individual quality choices take precedence. Tests added; gameplay validation pending. |
+| FPS mode | Population portion ported as an explicit startup preset. Graphics portion deferred until effective preset values are separated from saved user intent, so disabling cannot leave reduced settings behind. Gameplay validation pending. |
 | First person FOV | Ported exact-title-hash and prologue-checked optional startup hook, range 80–120 degrees. Compile and aspect/gameplay validation pending. |
 | Aim vignette, dark edges, heat haze | Verify independent title/shader effects and safe shader cache variants; no guessed toggles. |
 | Discord presence, skip intro | Existing launch/gameplay hooks must support these semantics or implement opt-in behavior and correct lifecycle. |

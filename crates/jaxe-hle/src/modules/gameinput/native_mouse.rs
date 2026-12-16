@@ -2032,6 +2032,14 @@ pub(super) fn sample_overlay(pads: &[Option<PadState>; PADS], keys: &[KeyState])
         mouse_captured(),
     );
 
+    if jaxe_gpu::framewarp::active() {
+        // Only gameplay owns raw camera look; menus, wheel and capture
+        // loss invalidate prediction even when no movement is pending.
+        let locked = !matches!(mode, InputMode::Gameplay);
+        jaxe_gpu::framewarp::set_input_locked(locked);
+        if locked { jaxe_gpu::framewarp::discard_mouse(); }
+    }
+
     // SAFETY: plain async key state queries for button release / entry-exit swallow.
     let (phys_lmb, phys_rmb, phys_mmb, phys_xb1, phys_xb2) = unsafe {
         (

@@ -446,7 +446,7 @@ fn aurora_can_own(def: &Setting) -> bool {
     def.target != Target::Startup && !matches!(def.key,
         "resolution" | "ultrawide" | "frame_rate" | "upscaler" | "upscaler_mode" | "fsr_version"
         | "frame_gen" | "frame_generation" | "frame_generator" | "display_mode" | "borderless"
-        | "anti_lag" | "scaling_mode" | "taa" | "lod_scale" | "reflection_quality"
+        | "anti_lag" | "scaling_mode" | "taa" | "lod_scale"
         | "upscaler_sharpening" | "first_person" | "language")
 }
 
@@ -483,10 +483,10 @@ mod aurora_ownership_tests {
 
     #[test]
     fn only_ordinary_rows_can_be_owned() {
-        for key in ["texture_detail", "rt_local_shadows", "motion_blur"] {
+        for key in ["texture_detail", "rt_local_shadows", "motion_blur", "reflection_quality"] {
             assert!(aurora_can_own(SETTINGS.iter().find(|d| d.key == key).unwrap()));
         }
-        for key in ["hdr", "frame_gen", "taa", "resolution", "reflection_quality", "first_person"] {
+        for key in ["hdr", "frame_gen", "taa", "resolution", "first_person"] {
             assert!(!aurora_can_own(SETTINGS.iter().find(|d| d.key == key).unwrap()));
         }
     }

@@ -14665,6 +14665,9 @@ impl Host {
         frame: u64,
     ) -> Option<bool> {
         use crate::aurora_present::{Stage, Trace};
+        // Initialize optional warp even for native rendering without NGX SR.
+        // The selected host exists here, so vendor gating cannot cache an early miss.
+        crate::framewarp::init_from_env();
         let _zone = jaxe_tracy::zone!("present: copy and Present");
         let mut trace = Trace::start(crate::cardzones::times());
         // SAFETY: a live resource.

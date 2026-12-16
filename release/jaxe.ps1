@@ -420,17 +420,9 @@ function Apply-AuroraSettings($directory, $game, $e) {
         }
     }
     if($values['first_person_fov'] -match '^(80|90|100|110|120)$') { $e.JAXE_FIRST_PERSON_FOV=$values['first_person_fov'] }
-    if($fpsMode -in 'on','max') {
-        $markers=Join-Path $directory 'aurora-managed-keys.txt'
-        $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
-        foreach($key in 'local_shadow_quality','reflection_quality','mirror_quality','small_cull_threshold') {
-            $explicit=($key -in $ownedKeys -and $values[$key] -and $values[$key] -ne 'default')
-            if($s -and $s.Contains('D_'+$key) -and $s['D_'+$key] -and $s['D_'+$key] -ne 'Profile') { $explicit=$true }
-            if(!$explicit -and $game.ContainsKey($key)) { $game[$key]=if($key -eq 'small_cull_threshold'){'1'}else{'0'} }
-        }
-    }
     if($values['anisotropic_filtering'] -match '^(4|8|16)x$') { $e.AURORA_AF=$Matches[1] }
     if($values['anti_lag_cap'] -match '^(0|30|40|60|90|120|144|165|240)$') { $e.JAXE_ANTILAG2_MAX_FPS=$values['anti_lag_cap'] }
+    switch ($values['fsr_hudless']) { 'on' { $e.JAXE_FSR_HUDLESS=1 }; 'off' { $e.JAXE_FSR_HUDLESS=0 } }
     switch ($values['vsync']) { 'on' { $e.JAXE_VSYNC = 1 }; 'off' { $e.JAXE_VSYNC = 0 } }
     switch ($values['frame_warp']) { 'on' { $e.JAXE_FRAME_WARP = 1 }; 'off' { $e.JAXE_FRAME_WARP = 0 } }
     switch ($values['hdr']) {
@@ -454,7 +446,7 @@ function Apply-AuroraSettings($directory, $game, $e) {
     # calculations. Do not alter a linked file value after building env/cmd.
     $dependent = @('resolution','ultrawide','frame_rate','upscaler','upscaler_mode','fsr_version',
         'frame_gen','frame_generation','frame_generator','display_mode','borderless','anti_lag',
-        'scaling_mode','taa','lod_scale','reflection_quality','upscaler_sharpening','first_person','language')
+        'scaling_mode','taa','lod_scale','upscaler_sharpening','first_person','language')
     foreach ($key in [IO.File]::ReadAllLines($owned)) {
         $key = $key.Trim()
         if ($key -match '^[a-z_0-9]+$' -and $key -notin $dependent -and $game.ContainsKey($key) -and $values.ContainsKey($key)) {

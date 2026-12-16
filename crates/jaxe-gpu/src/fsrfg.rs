@@ -35,6 +35,14 @@ use windows::core::Interface;
 
 use crate::ffx::{self, Header, OK, Resource};
 
+/// Preserve pre2 HUDless behavior unless explicitly disabled for FSR.
+/// DLSS and XeSS input/capture policy remains independent.
+fn hudless_enabled() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| !std::env::var("JAXE_FSR_HUDLESS")
+        .is_ok_and(|s| matches!(s.trim(), "0" | "off" | "false")))
+}
+
 /// `FfxApiCreateContextFramegenerationFlags`.
 const MOTION_VECTORS_AT_OUTPUT: u32 = 1 << 1;
 const MOTION_VECTORS_JITTERED: u32 = 1 << 2;
@@ -354,7 +362,7 @@ impl Context {
             generation_callback_context: std::ptr::null_mut(),
             enabled: true,
             allow_async: false,
-            hudless: f.hudless.map_or(Resource::NONE, |t| ffx::resource(t, ffx::STATE_COMPUTE_READ)),
+            hudless: f.hudless.filter(|_| hudless_enabled()).map_or(Resource::NONE, |t| ffx::resource(t, ffx::STATE_COMPUTE_READ)),
             flags: NO_SWAP_CHAIN,
             only_generated: false,
             rect,

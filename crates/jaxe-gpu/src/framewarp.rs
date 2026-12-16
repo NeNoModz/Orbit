@@ -92,6 +92,7 @@ static INPUT_DELAY_MS_BITS: AtomicU32 = AtomicU32::new(0.0f32.to_bits());
 /// - `MENU_LOCKED`: set by `gameinput` while F10 settings menu or startup pipeline hold is active.
 static BLOCK_LOCKED: AtomicBool = AtomicBool::new(false);
 static MENU_LOCKED: AtomicBool = AtomicBool::new(false);
+static INPUT_LOCKED: AtomicBool = AtomicBool::new(false);
 static FIRST_PERSON: AtomicBool = AtomicBool::new(false);
 static VEHICLE: AtomicBool = AtomicBool::new(false);
 static TRACE: AtomicBool = AtomicBool::new(false);
@@ -103,7 +104,7 @@ pub fn set_vehicle(on: bool) {
 
 #[inline]
 fn look_locked() -> bool {
-    BLOCK_LOCKED.load(Ordering::Acquire) || MENU_LOCKED.load(Ordering::Acquire)
+    BLOCK_LOCKED.load(Ordering::Acquire) || MENU_LOCKED.load(Ordering::Acquire) || INPUT_LOCKED.load(Ordering::Acquire)
 }
 
 /// Live telemetry counters (lock-free reads for expanded F9 overlay & F10 status).
@@ -383,6 +384,14 @@ pub fn set_look_locked(locked: bool) {
 #[inline]
 pub fn set_menu_locked(locked: bool) {
     if MENU_LOCKED.swap(locked, Ordering::AcqRel) != locked {
+        GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// Raw input belongs to a menu, wheel, or an unfocused window. Separate
+/// from title camera locks so one source cannot unlock another's hold.
+pub fn set_input_locked(locked: bool) {
+    if INPUT_LOCKED.swap(locked, Ordering::AcqRel) != locked {
         GENERATION.fetch_add(1, Ordering::AcqRel);
     }
 }

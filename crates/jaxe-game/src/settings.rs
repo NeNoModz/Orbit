@@ -246,10 +246,10 @@ const fn untested(
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
     Setting {
-        key: "fps_mode", page: Page::Picture, label: "FPS quality preset",
-        about: "Explicit reduced-quality preset. On lowers local shadows, reflections/mirrors and population to 60%; Max uses 35% crowd/40% traffic. Individual explicit settings win. No FPS gain guaranteed.",
+        key: "fps_mode", page: Page::Picture, label: "Population performance preset",
+        about: "Explicit population reduction. On uses 60% crowd/traffic; Max uses 35% crowd/40% traffic. Density multipliers also apply. Graphics settings remain unchanged. No FPS gain guaranteed.",
         target: Target::Startup, choices: &[c("off",0.0),c("on",1.0),c("max",2.0)],
-        when: When::Start("population detours and quality defaults"), env: None,
+        when: When::Start("population detours"), env: None,
     },
     Setting {
         key: "crowd_density", page: Page::Picture, label: "Crowd density",
@@ -282,6 +282,13 @@ pub const SETTINGS: &[Setting] = &[
         about: "AMD driver-side cap, only while Anti-Lag 2 is active. Zero disables this cap. XeSS FG keeps its existing provider pacing and disables Anti-Lag 2. Restart required.",
         target: Target::Startup, choices: &[c("0",0.0),c("30",30.0),c("40",40.0),c("60",60.0),c("90",90.0),c("120",120.0),c("144",144.0),c("165",165.0),c("240",240.0)],
         when: When::Start("AMD driver Anti-Lag cap"), env: None,
+    },
+
+    Setting {
+        key: "fsr_hudless", page: Page::Picture, label: "FSR HUDless input",
+        about: "Pass the existing correctly phased pre-interface capture to FSR frame generation. On preserves Aurora pre2 behavior; Off omits the optional input. DLSS and XeSS are unaffected. Restart required.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("FSR frame-generation input policy"), env: None,
     },
 
     Setting {
