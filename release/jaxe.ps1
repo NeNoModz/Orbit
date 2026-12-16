@@ -410,6 +410,26 @@ function Apply-AuroraSettings($directory, $game, $e) {
     foreach ($line in [IO.File]::ReadAllLines($file)) {
         if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
     }
+    # Explicit quality presets never change the normal pre2 defaults.
+    $fpsMode=$values['fps_mode']
+    if($fpsMode -in 'on','max') { $e.JAXE_FPS_MODE=$fpsMode; $e.JAXE_POPULATION_HOOKS=1 }
+    foreach($pair in @(@('crowd_density','JAXE_CROWD_DENSITY'),@('traffic_density','JAXE_TRAFFIC_DENSITY'))) {
+        if($values[$pair[0]] -match '^(25|50|75|100|125|150)%$') {
+            $e[$pair[1]]=(([int]$Matches[1])/100.0).ToString([Globalization.CultureInfo]::InvariantCulture)
+            $e.JAXE_POPULATION_HOOKS=1
+        }
+    }
+    if($values['first_person_fov'] -match '^(80|90|100|110|120)$') { $e.JAXE_FIRST_PERSON_FOV=$values['first_person_fov'] }
+    if($fpsMode -in 'on','max') {
+        $markers=Join-Path $directory 'aurora-managed-keys.txt'
+        $ownedKeys=@(if(Test-Path -LiteralPath $markers){[IO.File]::ReadAllLines($markers)})
+        foreach($key in 'local_shadow_quality','reflection_quality','mirror_quality','small_cull_threshold') {
+            $explicit=($key -in $ownedKeys -and $values[$key] -and $values[$key] -ne 'default')
+            if($s -and $s.Contains('D_'+$key) -and $s['D_'+$key] -and $s['D_'+$key] -ne 'Profile') { $explicit=$true }
+            if(!$explicit -and $game.ContainsKey($key)) { $game[$key]=if($key -eq 'small_cull_threshold'){'1'}else{'0'} }
+        }
+    }
+    switch ($values['vsync']) { 'on' { $e.JAXE_VSYNC = 1 }; 'off' { $e.JAXE_VSYNC = 0 } }
     switch ($values['frame_warp']) { 'on' { $e.JAXE_FRAME_WARP = 1 }; 'off' { $e.JAXE_FRAME_WARP = 0 } }
     switch ($values['hdr']) {
         'on' { $e.JAXE_HDR = 1; if (-not $e.Contains('JAXE_HDR_PAPER_WHITE')) { $e.JAXE_HDR_PAPER_WHITE = 200 } }

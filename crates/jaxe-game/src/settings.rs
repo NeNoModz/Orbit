@@ -246,6 +246,38 @@ const fn untested(
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
     Setting {
+        key: "fps_mode", page: Page::Picture, label: "FPS quality preset",
+        about: "Explicit reduced-quality preset. On lowers local shadows, reflections/mirrors and population to 60%; Max uses 35% crowd/40% traffic. Individual explicit settings win. No FPS gain guaranteed.",
+        target: Target::Startup, choices: &[c("off",0.0),c("on",1.0),c("max",2.0)],
+        when: When::Start("population detours and quality defaults"), env: None,
+    },
+    Setting {
+        key: "crowd_density", page: Page::Picture, label: "Crowd density",
+        about: "Ambient pedestrian multiplier. Requires the verified title build and restart; default preserves population. FPS preset multiplies this value.",
+        target: Target::Startup, choices: &[c("25%",0.25),c("50%",0.5),c("75%",0.75),c("100%",1.0),c("125%",1.25),c("150%",1.5)],
+        when: When::Start("title population hook"), env: None,
+    },
+    Setting {
+        key: "traffic_density", page: Page::Picture, label: "Traffic density",
+        about: "Ambient and parked vehicle multiplier. Default preserves traffic. Requires the verified title build and restart.",
+        target: Target::Startup, choices: &[c("25%",0.25),c("50%",0.5),c("75%",0.75),c("100%",1.0),c("125%",1.25),c("150%",1.5)],
+        when: When::Start("title population hook"), env: None,
+    },
+    Setting {
+        key: "first_person_fov", page: Page::Picture, label: "First-person FOV",
+        about: "First-person gameplay lens override in horizontal 16:9 degrees. Optical cameras, blends and unsupported builds retain their original lens. Restart required.",
+        target: Target::Startup, choices: &[c("80",80.0),c("90",90.0),c("100",100.0),c("110",110.0),c("120",120.0)],
+        when: When::Start("verified camera handoff hook"), env: None,
+    },
+
+    Setting {
+        key: "vsync", page: Page::Picture, label: "Host VSync",
+        about: "Synchronize presentation to display refresh. Changes presentation interval, not the title clock. May limit FPS or add latency. Restart required.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("swap-chain presentation policy"), env: None,
+    },
+
+    Setting {
         key: "ray_reconstruction", page: Page::Picture, label: "DLSS Ray Reconstruction",
         about: "Experimental NVIDIA denoising. Requires supported NGX capability and an authentic NVIDIA-signed model. Missing/invalid guides or refused work fall back to Super Resolution.",
         target: Target::RayReconstruction, choices: SWITCH, when: When::Now, env: Some("JAXE_RR"),

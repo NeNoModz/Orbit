@@ -191,3 +191,10 @@ mod tests {
         assert_eq!(select(&mut mode), 0);
     }
 }
+
+/// Optional FOV override. The hook is installed only for explicit startup choices.
+pub fn fov() -> Option<f32> {
+    static VALUE: std::sync::OnceLock<Option<f32>> = std::sync::OnceLock::new();
+    *VALUE.get_or_init(|| std::env::var("JAXE_FIRST_PERSON_FOV").ok()
+        .and_then(|v| v.parse::<f32>().ok()).filter(|v| v.is_finite() && (70.0..=120.0).contains(v)))
+}

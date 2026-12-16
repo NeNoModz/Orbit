@@ -77,10 +77,10 @@ const TAB_NAMES: [(&str, &str); PAGE_COUNT] = [
 /// Categorization of the existing settings, independent of INI sections.
 fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
     match def.key {
-        "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" => TAB_PICTURE,
+        "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" | "vsync" => TAB_PICTURE,
         "fsr_version" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
             | "dlss_preset" | "upscaler_sharpener" | "neural_rendering" | "neural_rendering_scale" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "anti_lag" | "reflex" | "frame_warp" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
+        "frame_rate" | "anti_lag" | "reflex" | "frame_warp" | "fps_mode" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" => TAB_IMAGE,
         "host_ray_tracing" | "bvh_quality" | "ray_reconstruction" => TAB_RT,

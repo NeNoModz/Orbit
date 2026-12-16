@@ -13952,7 +13952,24 @@ fn swap_chain_flags() -> DXGI_SWAP_CHAIN_FLAG {
 
 /// The flags of a present at interval 0 ([`TEARING`]).
 pub(crate) fn present_flags() -> DXGI_PRESENT {
-    if TEARING.load(Ordering::Relaxed) { DXGI_PRESENT_ALLOW_TEARING } else { DXGI_PRESENT(0) }
+    let (_, tearing) = presentation_policy(vsync_requested(), TEARING.load(Ordering::Relaxed));
+    if tearing { DXGI_PRESENT_ALLOW_TEARING } else { DXGI_PRESENT(0) }
+}
+fn presentation_policy(vsync: bool, tearing_available: bool) -> (u32, bool) {
+    if vsync { (1, false) } else { (0, tearing_available) }
+}
+fn vsync_requested() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("JAXE_VSYNC").is_ok_and(|v| v.trim() == "1"))
+}
+pub(crate) fn present_interval() -> u32 { presentation_policy(vsync_requested(), false).0 }
+#[test]
+fn vsync_never_pairs_tearing_with_a_nonzero_sync_interval() {
+    for sync in [false,true] { for tearing in [false,true] {
+        let (interval, flag) = presentation_policy(sync,tearing);
+        assert!(!flag || interval == 0);
+        assert_eq!(interval, u32::from(sync));
+    }}
 }
 
 struct Presenter {
@@ -15145,7 +15162,7 @@ impl Host {
                 let _zone = jaxe_tracy::zone!("swap chain Present");
                 let called = std::time::Instant::now();
                 trace.measure(Stage::Markers, crate::xefg::before_present);
-                presented(trace.measure(Stage::Present, || p.swap_chain.Present(0, present_flags())));
+                presented(trace.measure(Stage::Present, || p.swap_chain.Present(present_interval(), present_flags())));
                 trace.measure(Stage::Markers, crate::xefg::after_present);
                 if flown != 0 {
                     present_ahead(flown, air, called.elapsed());

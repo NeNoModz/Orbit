@@ -250,6 +250,9 @@ pub fn run(
     crate::hooks::stream_band_choice(&hash, image.base());
     crate::hooks::settings(&hash, image.base());
     crate::hooks::first_person(&hash, image.base());
+    crate::population::population(&hash, image.base());
+    // SAFETY: mapped idle title; installer verifies exact hash and prologues.
+    unsafe { crate::first_person_fov::install(&hash, image.base()); }
     crate::hooks::camera_turn_limit(&hash, image.base());
     crate::hooks::rain_height_range(&hash, image.base());
     // Weather and season cycle fixes (JAXE_WEATHER_FIX=0 turns them off).

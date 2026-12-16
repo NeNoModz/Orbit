@@ -9,6 +9,8 @@ mod census;
 mod copyback;
 mod heap_events;
 mod hooks;
+mod population;
+mod first_person_fov;
 mod inspect;
 mod mips;
 mod mods;
