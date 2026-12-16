@@ -18,6 +18,14 @@ fn enabled() -> bool {
     *ON.get_or_init(|| std::env::var("AURORA_RGP_MARKERS").is_ok_and(|v| v == "1"))
 }
 
+/// Avoid native handle acquisition altogether when profiling is inactive.
+pub(crate) fn begin_lazy<'a>(list: impl FnOnce() -> &'a ID3D12GraphicsCommandList, label: impl FnOnce() -> String) -> Scope<'a> {
+    if !cfg!(feature = "bench") || !enabled() {
+        return Scope { list: None, _thread: PhantomData };
+    }
+    begin(list(), label)
+}
+
 /// Keeps paired push/pop on the recording thread and inside the list lifetime.
 pub(crate) struct Scope<'a> {
     list: Option<&'a ID3D12GraphicsCommandList>,

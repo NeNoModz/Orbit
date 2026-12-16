@@ -2699,18 +2699,25 @@ mod state {
         let _zone = jaxe_tracy::zone_fine!("list: draw");
         super::count_draw();
         with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
             s.draw(list, vertices, instances, first, first_instance)
         });
     }
     pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) {
         let _zone = jaxe_tracy::zone_fine!("list: dispatch");
         super::count_dispatch();
-        with_state(this, |list, s| s.dispatch(list, x, y, z, false));
+        with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
+            s.dispatch(list, x, y, z, false)
+        });
     }
     /// `DispatchX`; `threads`: x, y and z count threads.
     pub(super) fn dispatch_x(this: This, x: u32, y: u32, z: u32, threads: bool) {
         super::count_dispatch();
-        with_state(this, |list, s| s.dispatch(list, x, y, z, threads));
+        with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
+            s.dispatch(list, x, y, z, threads)
+        });
     }
     /// `DispatchMesh(x, y, z)` (the PC method of List6); the title's mesh
     /// programs take `x` groups only.
@@ -2721,7 +2728,10 @@ mod state {
             static ONCE: std::sync::Once = std::sync::Once::new();
             ONCE.call_once(|| tracing::warn!(x, y, z, "mesh dispatches: one with y or z groups; only x is run (said once)"));
         }
-        with_state(this, |list, s| s.dispatch_mesh(list, x));
+        with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
+            s.dispatch_mesh(list, x)
+        });
     }
     /// `DispatchMeshX(x, flags, indirect arguments, payload)`.
     /// shortcut: dispatches whose group count is in GPU memory (indirect)
@@ -2740,7 +2750,10 @@ mod state {
             ONCE.call_once(|| tracing::warn!("mesh dispatches: an indirect one dropped (said once)"));
             return;
         }
-        with_state(this, |list, s| s.dispatch_mesh(list, x));
+        with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
+            s.dispatch_mesh(list, x)
+        });
     }
     pub(super) extern "system" fn draw_indexed(
         this: This,
@@ -2753,6 +2766,7 @@ mod state {
         let _zone = jaxe_tracy::zone_fine!("list: draw");
         super::count_draw();
         with_state(this, |list, s| {
+            let _driver_recording = list.list.capture_scope();
             s.draw_indexed(list, indices, instances, first, base, first_instance)
         });
     }

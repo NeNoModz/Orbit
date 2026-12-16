@@ -2425,6 +2425,10 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<bool> {
     Ok(supported.is_ok() && bias.DynamicDepthBiasSupported.as_bool() && list.cast::<ID3D12GraphicsCommandList9>().is_ok())
 }
 
+impl Drop for HostList {
+    fn drop(&mut self) { self.list.synchronize(); }
+}
+
 /// Opt-in larger retained-resource identity cache; ownership is unchanged.
 fn wide_held_cache() -> bool {
     static WIDE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2438,16 +2442,16 @@ fn wide_held_cache() -> bool {
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
 pub(crate) struct HostList {
-    pub(crate) list: ID3D12GraphicsCommandList,
+    pub(crate) list: crate::driver_stream::Handle<ID3D12GraphicsCommandList>,
     /// Its allocator kind (`crate::allocators`): a compute list where host
     /// queue COMPUTE is a compute queue and the list is for it; its
     /// prelude and list behind are of the same kind.
     pub(crate) kind: usize,
     /// The same list as `ID3D12GraphicsCommandList7`, for its `Barrier`
     /// (`crate::barriers`): cast once when the list is made.
-    pub(crate) list7: ID3D12GraphicsCommandList7,
+    pub(crate) list7: crate::driver_stream::Handle<ID3D12GraphicsCommandList7>,
     /// The same list as `ID3D12GraphicsCommandList9`, for `RSSetDepthBias` on shared shadow PSOs.
-    pub(crate) list9: Option<ID3D12GraphicsCommandList9>,
+    pub(crate) list9: Option<crate::driver_stream::Handle<ID3D12GraphicsCommandList9>>,
     /// Work for submission time, in recorded order.
     deferred: Mutex<Deferred>,
     /// Copies the list holds (`Deferred::copies_held`), each at the place
@@ -7216,11 +7220,12 @@ impl Host {
             crate::passes::watch(&list);
             let list7 = list.cast::<ID3D12GraphicsCommandList7>()?;
             let list9 = self.dynamic_depth_bias.then(|| list.cast::<ID3D12GraphicsCommandList9>().ok()).flatten();
+            let recording = crate::driver_stream::Recorder::for_list(&list);
             Ok(HostList {
-                list,
+                list: crate::driver_stream::Handle::new(list, recording.clone()),
                 kind,
-                list7,
-                list9,
+                list7: crate::driver_stream::Handle::new(list7, recording.clone()),
+                list9: list9.map(|list9| crate::driver_stream::Handle::new(list9, recording.clone())),
                 deferred: Mutex::default(),
                 held_lately: crate::held_cache::HeldCache::new(wide_held_cache()),
                 scratch: Mutex::default(),
@@ -11495,6 +11500,8 @@ impl HostList {
     }
 
     fn clear_inner(&self, chunks_out: Option<&mut Vec<(Chunk, u64)>>) -> u64 {
+        // Finish driver recording BEFORE dropping resources or allocator leases.
+        self.list.synchronize();
         self._alive.used();
         self.id.store(fresh_id(), Ordering::Relaxed);
         {
@@ -14450,6 +14457,7 @@ impl Meter {
             );
             let memory = std::mem::take(&mut self.memory);
             let [textures, rt, fg, free] = crate::hostmem::pool_sample_mib();
+            crate::driver_stream::report();
             tracing::info!(
                 "{fps:.1} fps, {ms:.1} ms/frame ({cpu:.1} ms preparing: copies {copy_ms:.1} ms {copy_mb:.1} MB; {gpu:.1} ms \
                  on the GPU; {back_ms:.1} ms copying back {back_mb:.1} MB), {draws:.0} draws/frame; dropped per frame: \
