@@ -429,6 +429,7 @@ function Apply-AuroraSettings($directory, $game, $e) {
             if(!$explicit -and $game.ContainsKey($key)) { $game[$key]=if($key -eq 'small_cull_threshold'){'1'}else{'0'} }
         }
     }
+    if($values['anisotropic_filtering'] -match '^(4|8|16)x$') { $e.AURORA_AF=$Matches[1] }
     switch ($values['vsync']) { 'on' { $e.JAXE_VSYNC = 1 }; 'off' { $e.JAXE_VSYNC = 0 } }
     switch ($values['frame_warp']) { 'on' { $e.JAXE_FRAME_WARP = 1 }; 'off' { $e.JAXE_FRAME_WARP = 0 } }
     switch ($values['hdr']) {

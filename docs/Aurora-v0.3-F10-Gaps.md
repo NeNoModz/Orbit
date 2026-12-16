@@ -2,7 +2,7 @@
 
 Compared Bogdy engine v2.4.0 (c04aca807b4d06e7c4804273bcea3725d55d1eba), primarily `crates/bogdy-game/src/settings.rs` and `crates/bogdy-hle/src/settings/menu.rs`, against Orbit's pre2 engine. Launcher source reference: 1.7.3 (8fbff64).
 
-This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. No renderer replacement or automatically reduced quality.
+This is a feature audit, not a performance comparison. Keep existing Orbit presets, graphics quality, frame pacing and XeSS FG. Pre2 defaults remain unchanged. Explicit FPS presets reduce population and selected graphics settings; they are optional and make no measured FPS claim.
 
 ## Available through existing backends
 
@@ -21,23 +21,23 @@ This is a feature audit, not a performance comparison. Keep existing Orbit prese
 |---|---|
 | Full F10 sidebar and graphical neon scene | Pointer navigation now works with the existing compact grid tabs and rows. A full persistent sidebar and a visually separate scene would require broader overlay rendering/layout work. |
 | Two-second held-input swallow | Review close-input source identities in Orbit hub; do not leak still-held closing key/button into title. |
-| Vendor filtered settings and Expert-only advanced | Filter by actual selected adapter/backend and maintain reachable pages for saved cursor/index state; not merely vendor string heuristics. |
+| Vendor filtered settings and Expert-only advanced | Native vendor filtering uses actual selected adapter; launcher filters only unambiguous hardware. Expert-only visibility and broader backend capability filtering remain. |
 | Picture mode / startup preset bundles | Map to Orbit's launcher profile system and avoid replacing its validated graphics, output and FG switches. |
-| Host VSync | Implement explicit swap-chain/present interval policy compatible with XeSS/FSR FG supplier pacing. Existing title sync_interval is not host VSync. |
+| Host VSync | Implemented startup JAXE_VSYNC with interval/tearing pairing; default unchanged. FG-provider and Radeon pacing need playtesting. |
 | AMD Anti-Lag 2 cap | Confirm SDK/driver cap interface and integrate with frame pacing; existing Anti-Lag toggle retained. |
 | Selectable sharpening algorithm | Implemented optional JAXE_SHARPENER=rcas/cas with existing NIS default, current copy/barriers and HDR/SDR variant compile tests. Hardware picture quality still requires validation. |
-| DLSS Ray Reconstruction / Neural Rendering / neural rendering scale | New supported NVIDIA SDK integration and compatible denoiser/feature inputs; vendor-specific testing. |
+| DLSS Ray Reconstruction / Neural Rendering / neural rendering scale | Source ports integrated with NVIDIA/capability/signed-model gates, SR/original fallback and retained GPU resources. Compile/tests and vendor hardware validation pending. Not available on Radeon. |
 | FSR HUDless switch | Verify FSR consumes the correctly phased HUDless resource; existing DLSS HUDless capture does not imply equivalent FSR usage. |
 | NVAPI CPU-visible VRAM | Implemented optional JAXE_CVV=1 for selected NVIDIA adapter with expanded BAR and sufficient free aperture, only when native GPU upload heaps are unsupported. Existing fallback and direct-feed heap untouched. Hardware validation pending. |
-| Reflex 2 Frame Warp | New SDK and camera/HUD-separated warp pipeline with swap-chain lifecycle and frame-generation incompatibility handling. |
-| FPS mode | Explicit opt-in quality/traffic/shadow preset, compose settings without silently overriding individual choices. No FPS claim. |
-| First person FOV | Validated title camera hook/offset and aspect ratio behavior. |
+| Reflex 2 Frame Warp | Initial NVIDIA signed-model native full-size HUDless path ported. FG, scaled/HDR paths and complete camera lock/reset integration remain. Not feature complete. |
+| FPS mode | Opt-in startup presets ported with population multipliers and lower shadow/reflection/mirror settings. Managed individual quality choices take precedence. Tests added; gameplay validation pending. |
+| First person FOV | Ported exact-title-hash and prologue-checked optional startup hook, range 80–120 degrees. Compile and aspect/gameplay validation pending. |
 | Aim vignette, dark edges, heat haze | Verify independent title/shader effects and safe shader cache variants; no guessed toggles. |
 | Discord presence, skip intro | Existing launch/gameplay hooks must support these semantics or implement opt-in behavior and correct lifecycle. |
 | Draw distance scale | Composite title fields with per-field overrides, normal-value restore and settings manager ordering; independent LOD settings already available. |
-| Crowd and traffic density | Title-version-specific verified population hooks and safe default 100% restore. |
+| Crowd and traffic density | Optional exact-title-hash/prologue-checked getter hooks. Failed groups retain 100% scale; default installs no hooks. Compile and gameplay validation pending. |
 | F9 performance overlay size | Real text-grid layout scale and fit-to-output support, preserve existing selectable HUD items. |
-| Anisotropic filtering | Sampler creation override preserving non-anisotropic samplers and cache identity. |
+| Anisotropic filtering | F10 startup setting mapped to existing AURORA_AF backend (4x/8x/16x). Only eligible existing anisotropic samplers change; comparison/reduction/non-anisotropic samplers preserved. Default unchanged. |
 | VRAM target / kept mips / inflate cache readouts | Display actual Orbit runtime configuration values, not borrowed Bogdy values. |
 | Title RT preset Off/Lite/Full | Composite shadow and BVH fields with explicit reduced-quality disclosure. Host RT Off is a different option and already exposed. |
 | DS triggers/haptics/lightbar/left-right strength | Existing master DualSense effects control and live/configured lightbar/combined trigger-strength internals; per-effect settings and distinct trigger-side overrides need mapped backend support. |

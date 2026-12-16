@@ -84,8 +84,8 @@ fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" => TAB_IMAGE,
         "host_ray_tracing" | "bvh_quality" | "ray_reconstruction" => TAB_RT,
-        "texture_detail" => TAB_TEXTURES,
-        "first_person" | "dualsense" | "weather_fix" => TAB_GAME,
+        "texture_detail" | "anisotropic_filtering" => TAB_TEXTURES,
+        "first_person" | "first_person_fov" | "crowd_density" | "traffic_density" | "dualsense" | "weather_fix" => TAB_GAME,
         key if key.starts_with("rt_") => TAB_RT,
         key if key.starts_with("tex_lod_scale_") => TAB_TEXTURES,
         _ if def.page == Page::Untested => TAB_UNTESTED,

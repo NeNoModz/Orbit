@@ -271,6 +271,13 @@ pub const SETTINGS: &[Setting] = &[
     },
 
     Setting {
+        key: "anisotropic_filtering", page: Page::Picture, label: "Anisotropic filtering floor",
+        about: "Minimum anisotropy for eligible existing anisotropic texture samplers. Comparison, reduction and non-anisotropic samplers remain unchanged. Higher values can improve oblique texture clarity at a GPU cost. Restart required.",
+        target: Target::Startup, choices: &[c("4x",4.0),c("8x",8.0),c("16x",16.0)],
+        when: When::Start("sampler cache creation"), env: None,
+    },
+
+    Setting {
         key: "vsync", page: Page::Picture, label: "Host VSync",
         about: "Synchronize presentation to display refresh. Changes presentation interval, not the title clock. May limit FPS or add latency. Restart required.",
         target: Target::Startup, choices: SWITCH,
