@@ -11,7 +11,7 @@ mod convert;
 pub(crate) mod gbuffer;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::*};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use windows::Win32::Graphics::Direct3D12::ID3D12Resource;
 
@@ -44,7 +44,8 @@ static USED: AtomicU64 = AtomicU64::new(0);
 static FELL_BACK: AtomicU64 = AtomicU64::new(0);
 static LAST_TAKEN: AtomicU8 = AtomicU8::new(0);
 static SWITCHES: AtomicU64 = AtomicU64::new(0);
-static HIT: Mutex<Option<(usize, u64)>> = Mutex::new(None);
+type GuideIdentity = Weak<crate::resource::HostTexture>;
+static HIT: Mutex<Option<(usize, u64, GuideIdentity)>> = Mutex::new(None);
 static VIEW: Mutex<Option<(View, u64)>> = Mutex::new(None);
 
 fn env_flag(name: &str) -> Option<bool> {
@@ -352,7 +353,9 @@ pub(crate) fn note_view(words: &[u32]) {
 }
 
 pub(crate) fn note_hit_distance(resource: usize) {
-    *HIT.lock().unwrap_or_else(|e| e.into_inner()) = Some((resource, crate::queue::presented() + 1));
+    let Some(pin) = crate::resource::held_texture(resource) else { return };
+    let Some(texture) = crate::resource::host_copy_made(pin.get()) else { return };
+    *HIT.lock().unwrap_or_else(|e| e.into_inner()) = Some((resource, crate::queue::presented() + 1, Arc::downgrade(&texture)));
 }
 
 /// Whether `JAXE_RR_<name>` turns a part of the
@@ -428,7 +431,7 @@ pub(crate) fn creation_failed() {
 // a camera cut, but discard every address before a target rebuild.
 pub(crate) fn reset_guides(keep_frame: Option<u64>) {
     gbuffer::reset(keep_frame);
-    let _ = HIT.lock().unwrap_or_else(|e| e.into_inner()).take_if(|(_, frame)| Some(*frame) != keep_frame);
+    let _ = HIT.lock().unwrap_or_else(|e| e.into_inner()).take_if(|(_, frame, _)| Some(*frame) != keep_frame);
     let _ = VIEW.lock().unwrap_or_else(|e| e.into_inner()).take_if(|(_, frame)| Some(*frame) != keep_frame);
 }
 
@@ -473,9 +476,15 @@ fn fallback(why: &str) -> Option<Guides> {
     None
 }
 
+/// A weak reference names one host-copy allocation, not a reused title address.
+fn same_identity<T>(identity: &Weak<T>, current: &Arc<T>) -> bool {
+    identity.upgrade().is_some_and(|old| Arc::ptr_eq(&old, current))
+}
+
 fn prepared_texture(
     list: &HostList,
     resource: usize,
+    identity: &GuideIdentity,
     name: &str,
     held: &mut Vec<crate::resource::Held>,
     least: [u32; 2],
@@ -484,6 +493,12 @@ fn prepared_texture(
         return Err(format!("{name}: texture released"));
     };
     let this = pinned.get();
+    let Some(current) = crate::resource::host_copy_made(this) else {
+        return Err(format!("{name}: host copy missing"));
+    };
+    if !same_identity(identity, &current) {
+        return Err(format!("{name}: cached guide identity changed"));
+    }
     held.push(pinned);
     let Some(tex) = crate::dlss::input_resource(list, this) else {
         return Err(format!("{name}: no host copy"));
@@ -533,10 +548,10 @@ pub(crate) fn gather(
     let mut held = Vec::new();
     let mut hit_tex = None;
     if !hit_off() {
-        let noted = *HIT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((res, frame)) = noted
+        let noted = HIT.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some((res, frame, identity)) = noted
             && fresh.contains(&frame)
-            && let Ok(tex) = prepared_texture(list, res, "specular hit distance", &mut held, [1, 1])
+            && let Ok(tex) = prepared_texture(list, res, &identity, "specular hit distance", &mut held, [1, 1])
             && matches!(unsafe { tex.GetDesc() }.Format.0 as u32, 41 | 54)
         {
             hit_tex = Some(tex);
@@ -544,7 +559,9 @@ pub(crate) fn gather(
     }
     let mut slot_tex = |slot: usize, name: &str| -> Result<ID3D12Resource, String> {
         let &addr = bound.slots.get(slot).ok_or_else(|| format!("{name}: slot {slot} missing"))?;
-        prepared_texture(list, addr, name, &mut held, render)
+        let identity = bound.identities.get(slot).and_then(Option::as_ref)
+            .ok_or_else(|| format!("{name}: cached guide identity missing"))?;
+        prepared_texture(list, addr, identity, name, &mut held, render)
     };
     let view = view(&fresh);
     if map.converts() {
@@ -649,6 +666,18 @@ pub(crate) fn gather(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn guide_identity_rejects_reused_title_addresses_and_expired_host_copy() {
+        let original = Arc::new(7u32);
+        let weak = Arc::downgrade(&original);
+        let unrelated = Arc::new(7u32); // same descriptive value, different allocation
+        assert!(same_identity(&weak, &original));
+        assert!(!same_identity(&weak, &unrelated));
+        drop(original);
+        assert!(!same_identity(&weak, &unrelated));
+    }
+
 
     #[test]
     fn fade_override_can_only_shorten_the_guide_lifetime() {

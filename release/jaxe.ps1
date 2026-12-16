@@ -410,6 +410,7 @@ function Apply-AuroraSettings($directory, $game, $e) {
     foreach ($line in [IO.File]::ReadAllLines($file)) {
         if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
     }
+    switch ($values['frame_warp']) { 'on' { $e.JAXE_FRAME_WARP = 1 }; 'off' { $e.JAXE_FRAME_WARP = 0 } }
     switch ($values['hdr']) {
         'on' { $e.JAXE_HDR = 1; if (-not $e.Contains('JAXE_HDR_PAPER_WHITE')) { $e.JAXE_HDR_PAPER_WHITE = 200 } }
         'off' { $e.JAXE_HDR = 0 }

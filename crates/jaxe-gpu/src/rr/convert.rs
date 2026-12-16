@@ -375,6 +375,7 @@ struct Targets<T> {
 
 /// A conversion's outputs: the hit distance and the reactive mask only
 /// where their input is.
+#[derive(Clone)]
 pub(super) struct Outputs<T = ID3D12Resource> {
     pub albedo: T,
     pub specular: T,
@@ -415,14 +416,51 @@ fn fill<T: Clone, E>(
     })
 }
 
-struct HeldTargets(Option<Targets<ID3D12Resource>>);
-// SAFETY: D3D12 resources are free-threaded; reached under `TARGETS`' lock.
-unsafe impl Send for HeldTargets {}
-static TARGETS: Mutex<HeldTargets> = Mutex::new(HeldTargets(None));
+/// The conversion writes all its images, so a new recording may only use
+/// an idle set whose sole owner is the cache, independent of queue identity.
+/// No GPU wait or speculative reuse when all sets are in flight.
+const TARGET_SETS_MOST: usize = 3;
+
+struct TargetPool<T> {
+    entries: Vec<([u32; 2], [bool; 2], Arc<Outputs<T>>)>,
+    /// Sets retired by a settings toggle that still have outstanding flights.
+    retired: Vec<std::sync::Weak<Outputs<T>>>,
+}
+
+impl<T: Clone> TargetPool<T> {
+    fn reserve<E>(
+        &mut self,
+        size: [u32; 2],
+        want: [bool; 2],
+        make: impl FnMut(Guide) -> Result<T, E>,
+    ) -> Result<Option<Arc<Outputs<T>>>, E> {
+        // Called under the cache lock. A strong reference held by a CPU
+        // recorder or a GPU flight prevents reuse. Drop irrelevant idle sets.
+        self.entries.retain(|(s, w, set)| Arc::strong_count(set) > 1 || (*s == size && *w == want));
+        if let Some((_, _, set)) = self.entries.iter().find(|(s, w, set)|
+            *s == size && *w == want && Arc::strong_count(set) == 1)
+        {
+            return Ok(Some(set.clone()));
+        }
+        self.retired.retain(|set| set.strong_count() != 0);
+        if self.entries.len() + self.retired.len() >= TARGET_SETS_MOST { return Ok(None); }
+        let set = Arc::new(fill(&mut None, size, want, make)?);
+        self.entries.push((size, want, set.clone()));
+        Ok(Some(set))
+    }
+
+    fn retire(&mut self) {
+        self.retired.retain(|set| set.strong_count() != 0);
+        for (_, _, set) in self.entries.drain(..) {
+            if Arc::strong_count(&set) > 1 { self.retired.push(Arc::downgrade(&set)); }
+        }
+    }
+}
+
+static TARGETS: Mutex<TargetPool<ID3D12Resource>> = Mutex::new(TargetPool { entries: Vec::new(), retired: Vec::new() });
 
 pub(super) fn release_targets() {
-    let targets = TARGETS.lock().unwrap_or_else(|e| e.into_inner()).0.take();
-    drop(targets);
+    TARGETS.lock().unwrap_or_else(|e| e.into_inner()).retire();
     // Lists that still name the ring's heap keep it.
     let ring = RING.lock().unwrap_or_else(|e| e.into_inner()).0.take();
     drop(ring);
@@ -465,16 +503,17 @@ fn create_texture(device: &ID3D12Device, size: [u32; 2], format: DXGI_FORMAT) ->
     Ok(texture)
 }
 
-fn targets(device: &ID3D12Device, size: [u32; 2], want: [bool; 2]) -> Result<Outputs, String> {
+fn targets(device: &ID3D12Device, size: [u32; 2], want: [bool; 2]) -> Result<Arc<Outputs>, String> {
     let mut held = TARGETS.lock().unwrap_or_else(|e| e.into_inner());
-    fill(&mut held.0, size, want, |guide| {
+    held.reserve(size, want, |guide| {
         let made = create_texture(device, size, guide.format());
         if made.is_ok() {
             tracing::info!(?size, ?guide, "Ray Reconstruction: guide texture made");
         }
         made
     })
-    .map_err(|e| format!("failed creating {}x{} RR guide textures: {e}", size[0], size[1]))
+    .map_err(|e| format!("failed creating {}x{} RR guide textures: {e}", size[0], size[1]))?
+    .ok_or_else(|| "all RR conversion target sets are in flight".to_owned())
 }
 
 /// Writes the conversion's views into slot `slot` of `heap`, a null view
@@ -554,7 +593,8 @@ pub(super) fn record(
         return Err("host device unavailable".to_owned());
     };
     let made = made(&host.device, kinds)?;
-    let outputs = targets(&host.device, render, [hit.is_some(), color.is_some()])?;
+    let lease = targets(&host.device, render, [hit.is_some(), color.is_some()])?;
+    let outputs = lease.as_ref().clone();
     let present = [Some(&outputs.albedo), Some(&outputs.specular), Some(&outputs.normals), outputs.hit.as_ref(), outputs.reactive.as_ref()];
     let (heap, slot) =
         views_slot(list, &host.device).map_err(|e| format!("failed creating RR guide descriptor heap: {e}"))?;
@@ -564,6 +604,9 @@ pub(super) fn record(
         list.keep(*tex);
     }
     list.keep(&heap);
+    // This lease lasts through the actual list/flight lifetime; the next
+    // recording must not write these guide images while theirs are in use.
+    list.hold(Box::new(lease));
 
     let (to_uav, to_srv) = barriers_for(&present);
     record_textures(&list.list, &to_uav);
@@ -583,6 +626,36 @@ pub(super) fn record(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn target_pool_refuses_busy_sets_and_reuses_only_after_retirement() {
+        let mut pool = TargetPool { entries: Vec::new(), retired: Vec::new() };
+        let mut next = 0u32;
+        let mut make = |_| { next += 1; Ok::<_, ()>(next) };
+        let size = [64, 32];
+        let first = pool.reserve(size, [false, false], &mut make).unwrap().unwrap();
+        let second = pool.reserve(size, [false, false], &mut make).unwrap().unwrap();
+        let third = pool.reserve(size, [false, true], &mut make).unwrap().unwrap();
+        assert_ne!(first.albedo, second.albedo);
+        assert_ne!(second.albedo, third.albedo);
+        assert!(pool.reserve(size, [false, false], &mut make).unwrap().is_none());
+        let id = first.albedo;
+        drop(first);
+        let reused = pool.reserve(size, [false, false], &mut make).unwrap().unwrap();
+        assert_eq!(reused.albedo, id);
+        assert!(pool.reserve([128, 64], [false, false], &mut make).unwrap().is_none());
+        // The second and third reservations still own their sets while
+        // idle old-size storage is discarded for the new size.
+        drop(reused);
+        let resized = pool.reserve([128, 64], [false, false], &mut make).unwrap().unwrap();
+        assert_ne!(resized.albedo, id);
+        assert_ne!(resized.albedo, second.albedo);
+        assert_ne!(resized.albedo, third.albedo);
+        pool.retire();
+        assert!(pool.reserve(size, [false, false], &mut make).unwrap().is_none());
+        drop(second);
+        assert!(pool.reserve(size, [false, false], &mut make).unwrap().is_some());
+    }
 
     #[test]
     fn convert_hlsl_compiles_for_default_kinds() {
@@ -734,7 +807,7 @@ mod tests {
         let second = record(&list, size, kinds, &inputs, None, Some(&textures[0]), None).unwrap();
         assert!(first.hit.is_none() && first.reactive.is_none());
         assert!(second.reactive.is_some(), "a colour input makes the reactive mask");
-        assert_eq!(first.albedo, second.albedo, "the guides are kept, not made again");
+        assert_ne!(first.albedo, second.albedo, "in-flight conversions must use different guide sets");
         let held = |ring: &Ring<ID3D12DescriptorHeap>| ring.tokens.iter().filter(|t| Arc::strong_count(t) > 1).count();
         {
             let ring = RING.lock().unwrap();

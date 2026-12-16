@@ -558,6 +558,7 @@ fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<P
     padcfg::set_menu_raw(pads.iter().flatten().fold(0, |b, p| b | p.buttons));
     let was_open = menu::menu_open();
     let taken = menu::input_with_keys(held, anything, &raw_vks);
+    jaxe_gpu::framewarp::set_menu_locked(taken);
     // Closed: the title gets its input back at once, but buttons and keys still held as the menu closed (its
     // chord, confirm, back) wait for their release; sticks and triggers pass (a drifting stick no longer kept
     // the pad from the title after F10 closed).
@@ -571,6 +572,13 @@ fn menu_input(pads: [Option<PadState>; PADS], keys: Vec<KeyState>) -> ([Option<P
     }
     let (mut pads, mut keys) = (pads, keys);
     keep_held_at_close(&mut pads, &mut keys, &mut held_at_close);
+    if jaxe_gpu::framewarp::active() {
+        let pad = pads.iter().flatten().max_by(|a,b| {
+            a.right_x.hypot(a.right_y).total_cmp(&b.right_x.hypot(b.right_y))
+        });
+        if let Some(pad) = pad { jaxe_gpu::framewarp::record_stick(pad.right_x, pad.right_y); }
+        else { jaxe_gpu::framewarp::record_stick(0.0,0.0); }
+    }
     (pads, keys)
 }
 

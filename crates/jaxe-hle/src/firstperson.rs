@@ -69,6 +69,7 @@ pub fn camera(held: bool) {
 /// The option's value (`crate::settings`).
 pub fn set(on: bool) {
     ON.store(on, Ordering::Release);
+    jaxe_gpu::framewarp::set_first_person(on);
 }
 
 pub fn on() -> bool {

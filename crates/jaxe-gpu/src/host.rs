@@ -14786,6 +14786,7 @@ impl Host {
             // Presents sent ahead hold back buffers until they have run.
             settle_now(WHY_SYNC);
             crate::dlssfg::before_resize();
+            crate::framewarp::before_resize();
             // SAFETY: no back buffer is held; every submission was waited for.
             let resized = unsafe {
                 p.swap_chain
@@ -14860,9 +14861,7 @@ impl Host {
         // picture. Keep title history and HUD planes untouched. The returned
         // Arc is retained by the later direct-copy flight.
         let enhanced = crate::dlss::nr::present(self, base.0, [width, height], format);
-        if let Some(enhanced) = enhanced.as_deref() {
-            base.0 = enhanced;
-        }
+        let base = (enhanced.as_deref().unwrap_or(base.0), base.1, base.2, base.3, base.4, base.5);
         // Frame generation shows the frame itself, behind the frames it
         // generates before it, unless the frame is read back at once. An
         // HDR10 chain is supported; the SDR way down from a refused HDR10
@@ -14956,7 +14955,21 @@ impl Host {
             };
             if whole {
                 to(&mut state, D3D12_RESOURCE_STATE_COPY_DEST);
-                list.CopyResource(&back, &base.0.texture);
+                // Warp the HUDless scene, then composite interface planes
+                // through the original path. XeSS retains its own presentation.
+                let warped = if !crate::xefg::presents() && crate::framewarp::active() {
+                    crate::dlssfg::take_for_framewarp().and_then(|inputs| {
+                        let mut work = crate::framewarp::WarpWork::default();
+                        let result = crate::framewarp::record_warp(
+                            self, list, base.0, [width,height], format, &inputs,
+                            crate::framewarp::WarpPath::Direct, &mut work,
+                        );
+                        let output = result.and_then(|_| work.output.clone());
+                        copy.hold(Box::new((inputs.depth, work)));
+                        output
+                    })
+                } else { None };
+                list.CopyResource(&back, warped.as_ref().unwrap_or(&base.0.texture));
             }
             if drawn {
                 to(&mut state, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -15145,6 +15158,12 @@ impl Host {
             #[cfg(not(feature = "diagnostics"))]
             Some(false)
         }
+    }
+
+    /// Live graphics queue frequency; used only by opt-in model timing.
+    pub(crate) fn graphics_timestamp_frequency(&self) -> Option<u64> {
+        // SAFETY: the initialized graphics queue remains live with Host.
+        unsafe { self.queues[crate::queues::GRAPHICS].GetTimestampFrequency().ok() }.filter(|&f| f > 0)
     }
 
     fn presenter(

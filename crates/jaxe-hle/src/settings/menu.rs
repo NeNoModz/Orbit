@@ -79,11 +79,11 @@ fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
     match def.key {
         "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" => TAB_PICTURE,
         "fsr_version" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
-            | "dlss_preset" | "upscaler_sharpener" | "taa" => TAB_UPSCALING,
-        "frame_rate" | "anti_lag" | "reflex" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
+            | "dlss_preset" | "upscaler_sharpener" | "neural_rendering" | "neural_rendering_scale" | "taa" => TAB_UPSCALING,
+        "frame_rate" | "anti_lag" | "reflex" | "frame_warp" | "sync_interval" | "nvapi_cvv" => TAB_PERFORMANCE,
         "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
             | "vignette" | "depth_of_field" => TAB_IMAGE,
-        "host_ray_tracing" | "bvh_quality" => TAB_RT,
+        "host_ray_tracing" | "bvh_quality" | "ray_reconstruction" => TAB_RT,
         "texture_detail" => TAB_TEXTURES,
         "first_person" | "dualsense" | "weather_fix" => TAB_GAME,
         key if key.starts_with("rt_") => TAB_RT,

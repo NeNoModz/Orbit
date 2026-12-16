@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::*};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use smallvec::SmallVec;
 
@@ -22,10 +22,11 @@ struct Slot {
     height: u32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Bound {
     pub frame: u64,
     pub slots: SmallVec<[usize; 8]>,
+    pub identities: SmallVec<[Option<Weak<crate::resource::HostTexture>>; 8]>,
     pub size: [u32; 2],
 }
 
@@ -272,17 +273,21 @@ pub(crate) fn bound(slots: &[(usize, u32)], depth_resource: usize, depth_format:
         return;
     }
     // D3D12 binds 8 render targets at most: no allocation for a binding.
+    let mut identities = SmallVec::<[Option<Weak<crate::resource::HostTexture>>; 8]>::new();
     let resolved: SmallVec<[Slot; 8]> = slots
         .iter()
         .map(|&(resource, view_format)| {
             let Some(held) = crate::resource::held_texture(resource) else {
+                identities.push(None);
                 return Slot { resource: 0, view_format: 0, format: 0, width: 0, height: 0 };
             };
             let Some(host_tex) = crate::resource::host_copy_made(held.get()) else {
+                identities.push(None);
                 return Slot { resource: 0, view_format: 0, format: 0, width: 0, height: 0 };
             };
             // SAFETY: live host texture while `held` keeps the title resource referenced.
             let desc = unsafe { host_tex.texture.GetDesc() };
+            identities.push(Some(Arc::downgrade(&host_tex)));
             Slot {
                 resource,
                 view_format: if view_format != 0 { view_format } else { desc.Format.0 as u32 },
@@ -312,6 +317,7 @@ pub(crate) fn bound(slots: &[(usize, u32)], depth_resource: usize, depth_format:
         LATEST.lock().unwrap_or_else(|e| e.into_inner()).record(Bound {
             frame,
             slots: resolved.iter().map(|s| s.resource).collect(),
+            identities,
             size,
         });
     }
@@ -409,8 +415,8 @@ mod tests {
         let mut cache = SizeCache::default();
         let main = [1920, 1080];
         let aux = [1280, 720];
-        cache.record(Bound { frame: 12, slots: smallvec::smallvec![1], size: main });
-        cache.record(Bound { frame: 13, slots: smallvec::smallvec![2], size: aux });
+        cache.record(Bound { identities: SmallVec::new(), frame: 12, slots: smallvec::smallvec![1], size: main });
+        cache.record(Bound { identities: SmallVec::new(), frame: 13, slots: smallvec::smallvec![2], size: aux });
         cache.reset(Some(13));
         assert!(cache.latest_for(main).is_none());
         assert_eq!(cache.latest_for(aux).unwrap().frame, 13);
@@ -421,8 +427,8 @@ mod tests {
     #[test]
     fn auxiliary_pass_does_not_overwrite_main_render_size() {
         let mut cache = SizeCache::default();
-        cache.record(Bound { frame: 100, slots: smallvec::smallvec![1, 2, 3], size: [2560, 1440] });
-        cache.record(Bound { frame: 100, slots: smallvec::smallvec![9, 8, 7], size: [1024, 1024] });
+        cache.record(Bound { identities: SmallVec::new(), frame: 100, slots: smallvec::smallvec![1, 2, 3], size: [2560, 1440] });
+        cache.record(Bound { identities: SmallVec::new(), frame: 100, slots: smallvec::smallvec![9, 8, 7], size: [1024, 1024] });
         let main = cache.latest_for([2560, 1440]).expect("main render size must stay cached");
         assert_eq!(main.slots.as_slice(), &[1, 2, 3]);
         assert_eq!(main.frame, 100);
@@ -432,7 +438,7 @@ mod tests {
     #[test]
     fn latest_for_returns_none_when_only_other_size_exists() {
         let mut cache = SizeCache::default();
-        cache.record(Bound { frame: 100, slots: smallvec::smallvec![9, 8, 7], size: [1024, 1024] });
+        cache.record(Bound { identities: SmallVec::new(), frame: 100, slots: smallvec::smallvec![9, 8, 7], size: [1024, 1024] });
         assert!(cache.latest_for([2560, 1440]).is_none());
         assert_eq!(cache.latest().map(|b| b.size), Some([1024, 1024]));
     }
@@ -440,14 +446,14 @@ mod tests {
     #[test]
     fn same_size_new_frame_overwrites_old_frame_and_evicts_oldest_over_cap() {
         let mut cache = SizeCache::default();
-        cache.record(Bound { frame: 10, slots: smallvec::smallvec![1], size: [2560, 1440] });
-        cache.record(Bound { frame: 11, slots: smallvec::smallvec![2], size: [2560, 1440] });
+        cache.record(Bound { identities: SmallVec::new(), frame: 10, slots: smallvec::smallvec![1], size: [2560, 1440] });
+        cache.record(Bound { identities: SmallVec::new(), frame: 11, slots: smallvec::smallvec![2], size: [2560, 1440] });
         let updated = cache.latest_for([2560, 1440]).unwrap();
         assert_eq!(updated.frame, 11);
         assert_eq!(updated.slots.as_slice(), &[2]);
 
         for i in 1..=MAX_CACHED_SIZES {
-            cache.record(Bound { frame: 20 + i as u64, slots: smallvec::smallvec![i], size: [640 + i as u32, 480] });
+            cache.record(Bound { identities: SmallVec::new(), frame: 20 + i as u64, slots: smallvec::smallvec![i], size: [640 + i as u32, 480] });
         }
         assert!(cache.latest_for([2560, 1440]).is_none(), "oldest size must be evicted when cap is exceeded");
     }

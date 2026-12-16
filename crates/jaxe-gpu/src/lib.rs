@@ -65,6 +65,7 @@ pub mod bvh;
 mod model_trust;
 pub mod dlss;
 pub mod dlssfg;
+pub mod framewarp;
 pub mod ffx;
 pub mod fsr;
 pub mod xess;

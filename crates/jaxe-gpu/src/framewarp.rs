@@ -123,6 +123,13 @@ pub fn init_from_env() {
 
 fn camera_tuning() -> &'static CameraTuning {
     ENV_INIT.get_or_init(|| {
+        if let Ok(value) = std::env::var("JAXE_FRAME_WARP") {
+            if let Some(mode) = Mode::parse(&value) {
+                if mode == Mode::Off || crate::selected_adapter_vendor() == Some(0x10de) {
+                    MODE.store(mode as u8, Ordering::Relaxed);
+                }
+            }
+        }
         TRACE.store(std::env::var("JAXE_FRAME_WARP_TRACE").as_deref() == Ok("1"), Ordering::Relaxed);
         if let Ok(v) = std::env::var("JAXE_FRAME_WARP_WITH_FG") {
             let on = matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "on" | "true" | "yes");
@@ -1049,7 +1056,7 @@ fn find_file_recursive(dir: &Path, target: &str, max_depth: usize) -> Option<Pat
 /// Directory containing `nvngx_latewarp.dll`, used by `dlss::prepare` to add it
 /// to NGX's `CommonInfo.PathListInfo`.
 pub(crate) fn latewarp_search_dir() -> Option<String> {
-    latewarp_dll_path().and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
+    latewarp_dll_path().filter(|p| crate::model_trust::verify_signed_by(p, "NVIDIA Corporation").is_ok()).and_then(|p| p.parent().map(|d| d.to_string_lossy().into_owned()))
 }
 
 struct NgxLatewarpState {
@@ -1068,10 +1075,19 @@ unsafe impl Send for NgxLatewarpState {}
 
 impl NgxLatewarpState {
     fn new() -> Option<Self> {
-        if latewarp_dll_path().is_none() {
-            return None;
-        }
+        let path = latewarp_dll_path()?;
+        if crate::selected_adapter_vendor() != Some(0x10de)
+            || crate::model_trust::verify_signed_by(&path, "NVIDIA Corporation").is_err() { return None; }
         let ngx = crate::dlss::ngx()?;
+        // NGX may search the executable directory before an explicit model
+        // path. Refuse any conflicting unsigned model in its known search set.
+        let program = std::env::current_exe().ok()?;
+        for dir in std::iter::once(program.parent()?).chain(ngx.search_dirs.iter().map(|d| Path::new(d))) {
+            let candidate = dir.join("nvngx_latewarp.dll");
+            if candidate.is_file() && crate::model_trust::verify_signed_by(&candidate, "NVIDIA Corporation").is_err() {
+                return None;
+            }
+        }
         let _guard = crate::dlss::lock();
         let mut params = std::ptr::null_mut();
         // SAFETY: NGX core export, writes valid parameter block pointer.
@@ -1598,8 +1614,9 @@ pub(crate) fn record_warp(
     let time_this = eng.frame_counter % 8 == 1 && eng.timer.is_some();
 
     let hudless_tex = &shown.texture;
-    let (read, unread) = crate::barriers::bracket(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
-    crate::barriers::record_textures(list, &read);
+    let mut reads = crate::barriers::TextureBatch::default();
+    reads.add(shown, crate::barriers::ACCESS_SHADER_RESOURCE);
+    crate::barriers::record_textures(list, &reads.before);
     // SAFETY: valid open graphics command list, live resources, states restored before return.
     unsafe {
         list.ResourceBarrier(&[transition(
@@ -1649,7 +1666,7 @@ pub(crate) fn record_warp(
             D3D12_RESOURCE_STATE_COPY_SOURCE,
         )]);
     }
-    crate::barriers::record_textures(list, &unread);
+    crate::barriers::record_textures(list, &reads.after);
 
     if !ok {
         SKIPPED_FRAMES.fetch_add(1, Ordering::Relaxed);

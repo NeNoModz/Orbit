@@ -84,7 +84,10 @@ $f10Page=Add-AuroraPage 'F10 settings' 'In-game settings' 'Uses the engine setti
         while($f10Page.Children.Count -gt 1){$f10Page.Children.RemoveAt(1)}
         $catalog=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'F10Settings.json') -Raw | ConvertFrom-Json
         $delegated=@('resolution','ultrawide','frame_rate','upscaler','upscaler_mode','fsr_version','frame_gen','frame_generation','frame_generator','display_mode','borderless','anti_lag','scaling_mode','taa','lod_scale','reflection_quality','upscaler_sharpening','first_person','language')
+        $names=(@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue).Name -join ' ')
+        $vendors=@();if($names -match 'NVIDIA'){$vendors+=4318};if($names -match 'AMD|Radeon'){$vendors+=4098};if($names -match 'Intel'){$vendors+=32902}
         foreach($entry in $catalog){
+            if($null -ne $entry.vendor -and $vendors.Count -eq 1 -and [int]$entry.vendor -ne $vendors[0]){continue}
             $box=[Windows.Controls.ComboBox]::new();$box.Width=220;$box.Height=32
             foreach($v in @('default')+@($entry.choices)){[void]$box.Items.Add([string]$v)}
             $box.SelectedIndex=0;if($values.ContainsKey($entry.key) -and $box.Items.Contains($values[$entry.key])){$box.SelectedItem=$values[$entry.key]}

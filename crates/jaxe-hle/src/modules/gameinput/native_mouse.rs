@@ -1299,6 +1299,18 @@ fn take_mouse_delta_at(block_addr: usize, now_us: u64) -> (i32, i32) {
     }
     let dx = RAW_DX.swap(0, Ordering::AcqRel);
     let dy = RAW_DY.swap(0, Ordering::AcqRel);
+    if jaxe_gpu::framewarp::active() && block_addr != 0 {
+        // SAFETY: the caller is the live title look-block hook, as for
+        // mousehook's existing zoom reads immediately after this drain.
+        let zoom = |at: usize| {
+            let z = unsafe { (block_addr as *const u8).add(at).cast::<f32>().read_unaligned() };
+            if z.is_finite() && (0.02..=2.0).contains(&z) { z } else { 1.0 }
+        };
+        let sens = mouse_sensitivity();
+        jaxe_gpu::framewarp::mark_input_consumed([
+            sens * zoom(0x30), if mouse_invert_y() { sens * zoom(0x34) } else { -sens * zoom(0x34) },
+        ]);
+    }
     *latch = (block_addr, now_us, dx, dy);
     (dx, dy)
 }
@@ -1709,8 +1721,10 @@ pub fn on_raw_input(hwnd: windows_sys::Win32::Foundation::HWND, lparam: isize) {
     // SAFETY: `dwType == RIM_TYPEMOUSE`.
     let mouse = unsafe { &raw.data.mouse };
     if (mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0 {
+        let _warp_latch = jaxe_gpu::framewarp::active().then(|| lock(&BLEND_LATCH));
         RAW_DX.fetch_add(mouse.lLastX, Ordering::Relaxed);
         RAW_DY.fetch_add(mouse.lLastY, Ordering::Relaxed);
+        jaxe_gpu::framewarp::record_mouse_counts(mouse.lLastX, mouse.lLastY);
     } else if !hwnd.is_null() {
         let mut rect = RECT::default();
         let mut cur = POINT::default();

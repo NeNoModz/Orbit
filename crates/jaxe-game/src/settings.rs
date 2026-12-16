@@ -28,6 +28,7 @@ pub enum Target {
     /// Optional NVIDIA-signed neural rendering, off unless explicitly selected.
     NeuralRendering,
     NeuralScale,
+    RayReconstruction,
     /// A persistent launcher option read before the engine starts.
     Startup,
     /// A field of the title's settings block, at this offset.
@@ -91,7 +92,7 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
-            Target::NeuralRendering => Some("off"),
+            Target::NeuralRendering | Target::RayReconstruction => Some("off"),
             Target::NeuralScale => Some("1"),
             Target::Startup => Some("as launched"),
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
@@ -134,7 +135,7 @@ impl Target {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => false,
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale | Target::RayReconstruction => false,
         }
     }
 }
@@ -244,6 +245,19 @@ const fn untested(
 /// fields (the layer presents HDR10 from `JAXE_HDR` and
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "ray_reconstruction", page: Page::Picture, label: "DLSS Ray Reconstruction",
+        about: "Experimental NVIDIA denoising. Requires supported NGX capability and an authentic NVIDIA-signed model. Missing/invalid guides or refused work fall back to Super Resolution.",
+        target: Target::RayReconstruction, choices: SWITCH, when: When::Now, env: Some("JAXE_RR"),
+    },
+
+    Setting {
+        key: "frame_warp", page: Page::Picture, label: "Reflex 2 Frame Warp",
+        about: "Experimental NVIDIA-signed late-warp model. Restart required. Native full-size presentation only; disable frame generation. Unsupported surfaces retain the original frame.",
+        target: Target::Startup, choices: SWITCH,
+        when: When::Start("NGX model search paths and input hooks initialized at startup"), env: None,
+    },
+
     Setting {
         key: "neural_rendering", page: Page::Picture, label: "DLSS neural rendering",
         about: "Experimental NVIDIA model pass. Requires a supported NVIDIA driver/card and an authentic NVIDIA-signed model. Off preserves the original image.",

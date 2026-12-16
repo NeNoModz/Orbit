@@ -504,7 +504,7 @@ impl Map {
 
 /// The core's functions and what init gave.
 pub(crate) struct Ngx {
-    search_dirs: Vec<String>,
+    pub(crate) search_dirs: Vec<String>,
     rr_capable: bool,
     pub(crate) capability: GetParams,
     pub(crate) allocate: GetParams,
@@ -729,8 +729,14 @@ pub fn prepare() -> Result<String, String> {
     // The model's folder, searched after the program's own.
     let model = std::env::var("JAXE_DLSS_PATH").ok().filter(|p| !p.trim().is_empty());
     // Kept for the run: NGX may look in the folder after init returns.
+    let mut search_dirs: Vec<String> = model.iter().cloned().collect();
+    if crate::framewarp::mode() != crate::framewarp::Mode::Off {
+        if let Some(dir) = crate::framewarp::latewarp_search_dir() {
+            if !search_dirs.contains(&dir) { search_dirs.push(dir); }
+        }
+    }
     let paths: &'static [*const u16] = Box::leak(
-        model.as_deref().map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr()).into_iter().collect(),
+        search_dirs.iter().map(|p| Box::leak(wide(p).into_boxed_slice()).as_ptr()).collect(),
     );
     let log = std::env::var_os("JAXE_DLSS_LOG").is_some_and(|v| v == "1");
     let info: &'static CommonInfo = Box::leak(Box::new(CommonInfo {
@@ -788,7 +794,7 @@ pub fn prepare() -> Result<String, String> {
     let preset = preset();
     let negate_jitter = std::env::var("JAXE_DLSS_JITTER").as_deref() == Ok("negate");
     let _ = NGX.set(Ngx {
-        search_dirs: model.iter().cloned().collect(),
+        search_dirs,
         rr_capable,
         capability: get_capability,
         allocate,

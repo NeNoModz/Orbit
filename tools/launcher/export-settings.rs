@@ -14,8 +14,9 @@ fn main() {
     for (i, s) in settings::SETTINGS.iter().enumerate() {
         if i != 0 { print!(","); }
         let choices = s.choices.iter().map(|c| quote(c.text)).collect::<Vec<_>>().join(",");
-        print!("{{\"key\":{},\"label\":{},\"about\":{},\"when\":{},\"choices\":[{}]}}",
-            quote(s.key), quote(s.label), quote(s.about), quote(&format!("{:?}",s.when)), choices);
+        let vendor = settings::required_vendor(s.key).map_or("null".to_owned(), |v| v.to_string());
+        print!("{{\"key\":{},\"label\":{},\"about\":{},\"when\":{},\"choices\":[{}],\"vendor\":{}}}",
+            quote(s.key), quote(s.label), quote(s.about), quote(&format!("{:?}",s.when)), choices, vendor);
     }
     println!("]");
 }

@@ -247,7 +247,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
         Target::OutputSize { .. } => s.choices.iter().find(|c| c.text.eq_ignore_ascii_case(text.trim())).map(|c| c.value),
         // The levels down, 0 to 2 (0 or 1 for a switch), or one of the
         // option's own values.
-        Target::TextureDetail | Target::FirstPerson => match text.trim() {
+        Target::TextureDetail | Target::FirstPerson | Target::RayReconstruction => match text.trim() {
             "0" => Some(0.0),
             "1" => Some(1.0),
             "2" if s.target == Target::TextureDetail => Some(2.0),
@@ -320,6 +320,7 @@ fn ours(target: Target, value: Option<f64>) {
             }
         }
         // The launcher gives the mod its size at the next start (from the file).
+        Target::RayReconstruction => jaxe_gpu::rr::ask(value.map(|v| v != 0.0)),
         Target::NeuralRendering => jaxe_gpu::dlss::nr::ask(value.map(|v| v != 0.0)),
         Target::NeuralScale => jaxe_gpu::dlss::nr::ask_scale(value),
         Target::Ultrawide | Target::Startup => {}
@@ -407,6 +408,7 @@ fn ours_status(target: Target) -> String {
         Target::FrameGenerator => jaxe_gpu::dlssfg::status(),
         Target::FsrVersion => jaxe_gpu::dlss::status(),
         Target::FrameGen => jaxe_gpu::dlssfg::line_status(),
+        Target::RayReconstruction => jaxe_gpu::rr::status(),
         Target::NeuralRendering | Target::NeuralScale => jaxe_gpu::dlss::nr::status(),
         Target::Ultrawide | Target::Startup => String::new(),
         Target::AntiLag => match jaxe_gpu::antilag::state() {
@@ -813,7 +815,7 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => None,
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale | Target::RayReconstruction => None,
         }
     }
 }
@@ -857,7 +859,7 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::FirstPerson
             | Target::DualSense
             | Target::Language
-            | Target::Startup | Target::NeuralRendering | Target::NeuralScale => {}
+            | Target::Startup | Target::NeuralRendering | Target::NeuralScale | Target::RayReconstruction => {}
         }
     }
 }

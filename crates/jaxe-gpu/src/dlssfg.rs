@@ -498,6 +498,7 @@ struct InputCopies {
 
 /// A frame's inputs, from its dispatch to its present.
 struct Inputs {
+    consumed: crate::framewarp::ConsumedInput,
     nr_epoch: u64,
     serial: u64,
     copies: Arc<InputCopies>,
@@ -612,7 +613,7 @@ fn input_copies(depth: &ID3D12Resource, vectors: &ID3D12Resource) -> Option<Arc<
 /// `title_list`: the frame's depth and motion vectors are copied where the
 /// dispatch stands, and its camera is read.
 pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
-    if generated_each() == 0 && !crate::xefg::on() && crate::dlss::nr::epoch() == 0 {
+    if generated_each() == 0 && !crate::xefg::on() && crate::dlss::nr::epoch() == 0 && !crate::framewarp::wants_inputs() {
         return;
     }
     let _zone = jaxe_tracy::zone!("frame generation: copy the frame's inputs");
@@ -644,6 +645,7 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
     static NR_SERIAL: AtomicU64 = AtomicU64::new(0);
     let nr_epoch = crate::dlss::nr::epoch();
     let inputs = Inputs {
+        consumed: crate::framewarp::snapshot_consumed(),
         nr_epoch,
         serial: if nr_epoch == 0 { 0 } else { NR_SERIAL.fetch_add(1, Relaxed) + 1 },
         copies,
@@ -659,6 +661,10 @@ pub(crate) fn dispatched(list: &HostList, title_list: This, d: &Dispatched) {
         vectors_at_output: d.vectors_at_output,
         camera: CAMERA_SOURCE.get().and_then(|read| read()),
     };
+    if crate::framewarp::active() {
+        let view = inputs.camera.as_ref().filter(|_| !inputs.reset).and_then(|c| View::of(c, &inputs));
+        crate::framewarp::publish_view(view, inputs.consumed);
+    }
     let key = title_list as usize;
     let mut pending = held(&PENDING);
     // A list recorded again without having been submitted, and lists the
@@ -706,7 +712,7 @@ pub(crate) struct NrInputs {
     pub(crate) hold: Box<dyn std::any::Any + Send>,
 }
 pub(crate) fn peek_for_nr(epoch: u64) -> Option<NrInputs> {
-    let shared = crate::xefg::on() || wanted().1 != 0 || generated_each() != 0;
+    let shared = crate::xefg::on() || wanted().1 != 0 || generated_each() != 0 || crate::framewarp::active();
     let mut submitted = held(&SUBMITTED);
     let i = submitted.as_ref()?;
     if i.nr_epoch != epoch { return None; }
@@ -720,10 +726,19 @@ pub(crate) fn peek_for_nr(epoch: u64) -> Option<NrInputs> {
     Some(result)
 }
 pub(crate) fn release_nr_inputs() {
-    if crate::dlss::nr::epoch() == 0 && wanted().1 == 0 && !crate::xefg::on() {
+    if crate::dlss::nr::epoch() == 0 && wanted().1 == 0 && !crate::xefg::on() && !crate::framewarp::active() {
         forget_inputs();
         *held(&COPIES) = None;
     }
+}
+
+pub(crate) fn take_for_framewarp() -> Option<crate::framewarp::WarpFrameInputs> {
+    let i = held(&SUBMITTED).take()?;
+    let view = i.camera.as_ref().and_then(|c| View::of(c, &i))?;
+    Some(crate::framewarp::WarpFrameInputs {
+        depth: i.copies.depth.clone(), depth_size: i.render,
+        depth_inverted: i.depth_inverted, reset: i.reset, view, consumed: i.consumed,
+    })
 }
 
 /// What XeSS frame generation ([`crate::xefg`]) takes of the frame the title presents next: our copies of its depth
@@ -783,18 +798,18 @@ fn single(m: &M4) -> [[f32; 4]; 4] {
 /// A camera as the feature wants it. Vectors are rows and a matrix stands
 /// to their right, as in the title: translation in the fourth row.
 #[derive(Clone, Copy)]
-struct View {
+pub(crate) struct View {
     /// Camera space to the world, and back.
-    to_world: M4,
-    from_world: M4,
+    pub(crate) to_world: M4,
+    pub(crate) from_world: M4,
     /// Camera space to clip space without jitter, and back.
-    to_clip: M4,
-    from_clip: M4,
-    near: f32,
-    far: f32,
+    pub(crate) to_clip: M4,
+    pub(crate) from_clip: M4,
+    pub(crate) near: f32,
+    pub(crate) far: f32,
     /// Radians.
-    fov: f32,
-    aspect: f32,
+    pub(crate) fov: f32,
+    pub(crate) aspect: f32,
 }
 
 impl View {
