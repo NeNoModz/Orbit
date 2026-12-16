@@ -4,7 +4,7 @@
 
 Orbit hosts Aurora, an experimental open source Windows x64 launcher and renderer fork of [Jaxe](https://git.gtahub.st/MrEikka/jaxe). It is licensed GPL-3.0-or-later and keeps upstream attribution.
 
-[Download Aurora v0.25 for Windows x64](https://github.com/NeNoModz/Orbit/releases/download/v0.25.0-pre.2/Aurora-v0.25-Windows-x64.zip) | [Release notes](https://github.com/NeNoModz/Orbit/releases/tag/v0.25.0-pre.2)
+[Download Aurora v0.3.0 for Windows x64](https://github.com/NeNoModz/Orbit/releases/download/v0.3.0/Aurora-v0.3.0-Windows-x64.zip) | [Release notes](https://github.com/NeNoModz/Orbit/releases/tag/v0.3.0)
 
 SHA-256: `7589bda5eceef67ddbb758946e7fa5671b9ab2d536000a9aae9d01a351bc3314`
 

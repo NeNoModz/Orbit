@@ -47,15 +47,51 @@ const ABOUT_ROWS: usize = 2;
 /// Rows of when its change takes effect.
 const EFFECT_ROWS: usize = 2;
 
-const PAGE_COUNT: usize = 5;
+const PAGE_COUNT: usize = 11;
 const TAB_PICTURE: usize = 0;
-const TAB_CONTROLS: usize = 1;
-const TAB_UNTESTED: usize = 2;
-const TAB_HUD: usize = 3;
-const TAB_PAD: usize = 4;
-/// The pages' names in the title row, as translation keys.
-const TAB_NAMES: [&str; PAGE_COUNT] =
-    ["menu.tab.picture", "menu.tab.controls", "menu.tab.untested", "menu.tab.hud", "menu.tab.pad"];
+const TAB_UPSCALING: usize = 1;
+const TAB_PERFORMANCE: usize = 2;
+const TAB_IMAGE: usize = 3;
+const TAB_RT: usize = 4;
+const TAB_TEXTURES: usize = 5;
+const TAB_GAME: usize = 6;
+const TAB_CONTROLS: usize = 7;
+const TAB_PAD: usize = 8;
+const TAB_HUD: usize = 9;
+const TAB_UNTESTED: usize = 10;
+
+const TAB_NAMES: [(&str, &str); PAGE_COUNT] = [
+    ("menu.cat.display", "Display"),
+    ("menu.cat.upscaling", "Upscaling & FG"),
+    ("menu.cat.performance", "Performance"),
+    ("menu.cat.image", "Image"),
+    ("menu.page.ray_tracing", "Ray tracing"),
+    ("menu.page.textures", "Textures"),
+    ("menu.cat.game", "Game"),
+    ("menu.tab.controls", "Controls"),
+    ("menu.tab.pad", "Pad"),
+    ("menu.tab.hud", "HUD"),
+    ("menu.tab.untested", "Advanced"),
+];
+
+/// Categorization of the existing settings, independent of INI sections.
+fn setting_tab(def: &jaxe_game::settings::Setting) -> usize {
+    match def.key {
+        "language" | "resolution" | "ultrawide" | "display_mode" | "hdr" => TAB_PICTURE,
+        "fsr_version" | "upscaler_mode" | "frame_gen" | "upscaler_sharpening" | "scaling_mode"
+            | "dlss_preset" | "taa" => TAB_UPSCALING,
+        "frame_rate" | "anti_lag" | "reflex" | "sync_interval" => TAB_PERFORMANCE,
+        "exposure" | "gamma" | "motion_blur" | "motion_blur_limit" | "motion_blur_scale"
+            | "vignette" | "depth_of_field" => TAB_IMAGE,
+        "host_ray_tracing" | "bvh_quality" => TAB_RT,
+        "texture_detail" => TAB_TEXTURES,
+        "first_person" | "dualsense" | "weather_fix" => TAB_GAME,
+        key if key.starts_with("rt_") => TAB_RT,
+        key if key.starts_with("tex_lod_scale_") => TAB_TEXTURES,
+        _ if def.page == Page::Untested => TAB_UNTESTED,
+        _ => TAB_PICTURE,
+    }
+}
 
 /// Rows of the `HUD` tab: the F9 panel's state, each of its parts, and all of them back on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,13 +187,8 @@ pub(super) struct Menu {
 
 /// The options of a settings page (`TAB_PICTURE` or `TAB_UNTESTED`), by index.
 fn on_page(s: &State, page: usize) -> Vec<usize> {
-    let target = match page {
-        TAB_PICTURE => Page::Picture,
-        TAB_UNTESTED => Page::Untested,
-        _ => return Vec::new(),
-    };
     (0..s.opts.len())
-        .filter(|&i| s.opts[i].def.page == target && !HIDDEN.contains(&s.opts[i].def.key))
+        .filter(|&i| setting_tab(s.opts[i].def) == page && !HIDDEN.contains(&s.opts[i].def.key))
         .filter(|&i| s.opts[i].def.key != "ultrawide" || ultrawide_started())
         .collect()
 }
@@ -272,10 +303,67 @@ pub fn ask_quit() {
     ASK_QUIT.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[derive(Clone, Copy)]
+enum Pointer {
+    Click(u64, usize, u16),
+    Wheel(u32),
+}
+static POINTER: std::sync::Mutex<Option<Pointer>> = std::sync::Mutex::new(None);
+
+/// Queued from the window thread; changes are applied by the existing input poll.
+pub fn pointer_click(x: i32, y: i32, client: (i32, i32)) {
+    if let Some((n, row, col)) = overlay::menu_hit(x, y, client) {
+        *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pointer::Click(n, row, col));
+    }
+}
+
+pub fn pointer_wheel(delta: i32) {
+    if delta != 0 {
+        *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Pointer::Wheel(if delta > 0 { UP } else { DOWN }));
+    }
+}
+
+fn pointer_action(s: &mut State, pointer: Pointer) -> bool {
+    match pointer {
+        Pointer::Wheel(action) => { act_on(s, action); true }
+        Pointer::Click(n, row, col) if overlay::menu_generation_is(n) => {
+            let page = s.menu.page;
+            if row == 0 && s.menu.edit.is_none() {
+                let title = title_row(page);
+                // The three visible tabs follow the heading in the actual title layout.
+                for (index, span) in title.spans.iter().skip(1).enumerate() {
+                    let end = span.column + jaxe_core::i18n::display_width(&span.text) as u16;
+                    if (span.column..end).contains(&col) {
+                        if index != 1 { act_on(s, if index == 0 { PREV_PAGE } else { NEXT_PAGE }); }
+                        return true;
+                    }
+                }
+                return false;
+            }
+            // Every page shares title, description, rule, then visible rows.
+            if !(3..3 + VISIBLE).contains(&row) { return false; }
+            let target = s.menu.top[page] + row - 3;
+            let len = match page {
+                TAB_CONTROLS => control_rows().len(),
+                TAB_HUD => hud_rows().len(),
+                TAB_PAD => pad_rows().len(),
+                _ => on_page(s, page).len(),
+            };
+            if target >= len { return false; }
+            if s.menu.edit.is_some() && target != s.menu.cursor[page] { s.menu.edit = None; }
+            s.menu.cursor[page] = target;
+            act_on(s, CONFIRM);
+            true
+        }
+        _ => false,
+    }
+}
+
 /// The menu's share of a poll of the input: `held` actions, `anything` pressed,
 /// and `raw_vks` (currently held keyboard virtual keys for live key rebinding).
 /// Returns true if the title is to get no input from this poll.
 pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
+    let pointer = POINTER.lock().unwrap_or_else(|e| e.into_inner()).take();
     let mut guard = state();
     let Some(s) = guard.as_mut() else {
         return false;
@@ -457,11 +545,14 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
         if s.menu.open {
             show(s);
         }
+    } else if pointer.is_some_and(|p| pointer_action(s, p)) && s.menu.open {
+        show(s);
     }
     true
 }
 
 fn close(s: &mut State) {
+    *POINTER.lock().unwrap_or_else(|e| e.into_inner()) = None;
     s.menu.open = false;
     s.menu.pad_bind = None;
     super::set_menu_open(false);
@@ -764,7 +855,12 @@ fn change(s: &mut State, o: usize, to: Pick) {
     let text = to.map_or("default", |i| def.choices[i].text);
     s.file.set(def.key, text, def.page);
     let saved = match save(&s.path, &s.file.text()) {
-        Ok(()) => format!("written to {}", s.path.display()),
+        Ok(()) => {
+            if let Err(e) = super::mark_aurora_owned(&s.path, def) {
+                tracing::warn!("settings: could not keep Aurora ownership for {} ({e})", def.key);
+            }
+            format!("written to {}", s.path.display())
+        },
         Err(e) => format!("not written to {} ({e})", s.path.display()),
     };
     // The frame-rate cap: the layer's own cap follows the title's field at once (the title asks for its interval
@@ -891,19 +987,18 @@ fn setting_about(def: &jaxe_game::settings::Setting) -> &str {
 fn title_row(page: usize) -> Row {
     let heading = jaxe_core::i18n::text("menu.title");
     let mut title = vec![span(1, heading, Tone::Heading)];
-    let names: Vec<String> = TAB_NAMES
-        .iter()
-        .enumerate()
-        .map(|(i, key)| {
-            let name = jaxe_core::i18n::text(key);
-            if i == page { format!("[{name}]") } else { format!(" {name} ") }
-        })
-        .collect();
-    // The tabs against the right edge, a column apart, after the heading whatever the language's words.
+    // Eleven categories cannot all fit on a single line. Keep previous, current
+    // and next visible, Navigation remains Left/Right or shoulders.
+    let tabs = [(page + PAGE_COUNT - 1) % PAGE_COUNT, page, (page + 1) % PAGE_COUNT];
+    let names: Vec<String> = tabs.iter().map(|&i| {
+        let (key, fallback) = TAB_NAMES[i];
+        let name = jaxe_core::i18n::lookup(key).unwrap_or(fallback);
+        if i == page { format!("[{name}]") } else { format!(" {name} ") }
+    }).collect();
     let width = |text: &str| jaxe_core::i18n::display_width(text) as u16;
     let total: u16 = names.iter().map(|t| width(t) + 1).sum();
     let mut column = COLUMNS.saturating_sub(total + 1).max(width(heading) + 3);
-    for (i, text) in names.into_iter().enumerate() {
+    for (&i, text) in tabs.iter().zip(names) {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
         let next = column + width(&text) + 1;
         title.push(span(column, text, tone));
@@ -1120,7 +1215,13 @@ fn show(s: &State) {
     let mut rows = Vec::new();
     rows.push(title_row(page));
     let about_page = match page {
-        TAB_PICTURE => jaxe_core::i18n::text("menu.page_about.picture"),
+        TAB_PICTURE => "Resolution and display output.",
+        TAB_UPSCALING => "Upscaling, render size and frame generation.",
+        TAB_PERFORMANCE => "Frame-rate and latency controls.",
+        TAB_IMAGE => "Image effects and image calibration.",
+        TAB_RT => "Ray-tracing controls; changes may reduce shadow quality.",
+        TAB_TEXTURES => "Texture detail and level-of-detail controls.",
+        TAB_GAME => "Camera, controller effects and gameplay fixes.",
         _ => "Read by the title; their effect on this host is not known.",
     };
     rows.push(row(
@@ -1709,4 +1810,37 @@ fn show_pad(s: &State) {
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel { columns: COLUMNS, rows });
+}
+
+#[cfg(test)]
+mod category_tests {
+    use super::*;
+
+    #[test]
+    fn categorized_settings_have_nonempty_pages_and_keep_unified_fg() {
+        let defs = jaxe_game::settings::SETTINGS;
+        for page in [TAB_PICTURE, TAB_UPSCALING, TAB_PERFORMANCE, TAB_IMAGE, TAB_RT, TAB_TEXTURES, TAB_GAME, TAB_UNTESTED] {
+            assert!(defs.iter().any(|d| setting_tab(d) == page && !HIDDEN.contains(&d.key)), "category {page}");
+        }
+        for (key, page) in [("frame_gen", TAB_UPSCALING), ("host_ray_tracing", TAB_RT), ("rt_directional_shadows", TAB_RT),
+            ("texture_detail", TAB_TEXTURES), ("depth_of_field", TAB_IMAGE), ("hdr", TAB_PICTURE), ("weather_fix", TAB_GAME)] {
+            let def = defs.iter().find(|d| d.key == key).unwrap();
+            assert_eq!(setting_tab(def), page);
+            assert!(!HIDDEN.contains(&key));
+        }
+        assert!(HIDDEN.contains(&"frame_generation") && HIDDEN.contains(&"frame_generator"));
+    }
+
+    #[test]
+    fn startup_options_are_persisted_not_title_writes() {
+        let defs = jaxe_game::settings::SETTINGS;
+        for def in defs.iter().filter(|d| d.target == Target::Startup) {
+            assert!(matches!(def.when, When::Start(_)));
+            assert!(!def.target.in_block());
+            assert!(def.env.is_none());
+            for choice in def.choices {
+                assert!(super::super::parse(def, choice.text).is_some());
+            }
+        }
+    }
 }

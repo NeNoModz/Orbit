@@ -399,6 +399,46 @@ public static bool On() {
         [jaxeLauncher.Hdr]::On()
     } catch { $false }
 }
+# Shared settings owned by Aurora's in-game settings editor. Startup switches
+# are read before the runtime's OnceLocks/early hooks. For ordinary settings,
+# the explicit ownership marker records which rows the editor owns rather than
+# accidentally overriding profile defaults from an old settings.ini.
+function Apply-AuroraSettings($directory, $game, $e) {
+    $file = Join-Path $directory 'settings.ini'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return }
+    $values = @{}
+    foreach ($line in [IO.File]::ReadAllLines($file)) {
+        if ($line -match '^[ \t]*([a-z_0-9]+)[ \t]*=[ \t]*(.*?)[ \t]*$') { $values[$Matches[1]] = $Matches[2] }
+    }
+    switch ($values['hdr']) {
+        'on' { $e.JAXE_HDR = 1; if (-not $e.Contains('JAXE_HDR_PAPER_WHITE')) { $e.JAXE_HDR_PAPER_WHITE = 200 } }
+        'off' { $e.JAXE_HDR = 0 }
+    }
+    switch ($values['host_ray_tracing']) {
+        'hardware' { $e.JAXE_RT = 'hardware' }
+        'off' { $e.JAXE_RT = 'off' }
+    }
+    if ($values['vignette'] -in 'on','off') { $e.JAXE_VIGNETTE = $values['vignette'] }
+    if ($values['depth_of_field'] -in 'on','off') { $e.JAXE_DOF = $values['depth_of_field'] }
+    switch ($values['weather_fix']) { 'on' { $e.JAXE_WEATHER_FIX = 1 }; 'off' { $e.JAXE_WEATHER_FIX = 0 } }
+    if ($values['dlss_preset'] -in 'K','L','M') { $e.JAXE_DLSS_PRESET = $values['dlss_preset'] }
+
+    $owned = Join-Path $directory 'aurora-managed-keys.txt'
+    if (-not (Test-Path -LiteralPath $owned -PathType Leaf)) { return }
+    # These rows are still owned by normal launch controls or safety/fallback
+    # calculations. Do not alter a linked file value after building env/cmd.
+    $dependent = @('resolution','ultrawide','frame_rate','upscaler','upscaler_mode','fsr_version',
+        'frame_gen','frame_generation','frame_generator','display_mode','borderless','anti_lag',
+        'scaling_mode','taa','lod_scale','reflection_quality','upscaler_sharpening','first_person','language')
+    foreach ($key in [IO.File]::ReadAllLines($owned)) {
+        $key = $key.Trim()
+        if ($key -match '^[a-z_0-9]+$' -and $key -notin $dependent -and $game.ContainsKey($key) -and $values.ContainsKey($key)) {
+            # The engine still validates the value against its catalog.
+            $game[$key] = $values[$key]
+        }
+    }
+}
+
 function Get-Launch($hw, $s, [switch]$WithoutXess) {
     $prof = Get-Profile $hw $s
     $low = $prof -eq 'Low end'
@@ -597,6 +637,9 @@ function Get-Launch($hw, $s, [switch]$WithoutXess) {
     # Shader wave width picked by hand (System tab): the host wave size the console's shaders are translated for. Part of the
     # shader cache key, so a change rebuilds every shader once. Auto = the widest the card runs (64 on Radeon).
     if ($s.WaveWidth -in '32', '64') { $e.JAXE_HOST_MAX_WAVE = $s.WaveWidth }
+    if ($TitleId -match '^[0-9A-Fa-f]{8}$' -and $TitleId -ne '00000000' -and -not $s._Bench) {
+        Apply-AuroraSettings (Join-Path $Root "data\$TitleId") $game $e
+    }
     # Advanced switches: KEY=value pairs separated by ';' (values may contain spaces).
     foreach ($kv in ($s.Extra -split ';')) { if ($kv.Trim() -match '^(JAXE_\w+)=(.*)$') { $e[$Matches[1]] = $Matches[2].Trim() } }
     # Request just queue timestamps and presentation timing for this launch.

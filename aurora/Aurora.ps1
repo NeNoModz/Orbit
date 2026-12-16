@@ -1,6 +1,7 @@
 param([switch]$Test,[switch]$Smoke)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Components.ps1')
+. (Join-Path $PSScriptRoot 'Library.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
 function Update-Ini($lines,$values){
     $result = foreach($line in $lines){
@@ -122,7 +123,7 @@ $xaml=@'
     <TextBlock x:Name="adapter" Text="Graphics adapter" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"/>
     <TextBlock x:Name="monitor" Foreground="{StaticResource Dim}" FontSize="12" Margin="0,5,0,0" TextWrapping="Wrap"/>
     <Border Height="1" Background="#2B3036" Margin="0,21,8,16"/>
-    <TextBlock Text="Orbit   /   Experimental Two" Foreground="#8C99A5" FontSize="12"/>
+    <TextBlock Text="Aurora   /   v0.3.0" Foreground="#8C99A5" FontSize="12"/>
    </StackPanel>
   </Grid>
   <Grid Grid.Column="1">
@@ -362,6 +363,7 @@ function Update-Picture {
 foreach($tab in $tabs){
     $tab.Add_Checked({
         if($componentsNav.IsChecked){Update-Components}
+        foreach($page in $pages){$page.Visibility='Collapsed'}
         for($j=0;$j -lt $tabs.Length;$j++){
             $pages[$j].Visibility=if($tabs[$j].IsChecked){'Visible'}else{'Collapsed'}
         }
@@ -528,6 +530,7 @@ function Run-Aurora {
     }
 }
 $play.Add_Click({Run-Aurora})
+. (Join-Path $PSScriptRoot 'Management.ps1')
 if($Smoke){
     Set-Experiments $false
     if($env:AURORA_XCL_COMPILE -ne '0'){throw 'XCL compile lanes must default off'}

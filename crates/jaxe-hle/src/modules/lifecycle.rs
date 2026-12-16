@@ -266,6 +266,28 @@ extern "system" fn window_proc(
         super::gameinput::on_raw_input(hwnd, lparam);
         return 0;
     }
+    // F10 pointer gestures are navigational only, not gameplay or map clicks.
+    // Rebinding still receives the original mouse messages via the path below.
+    if crate::settings::menu_open() && !super::gameinput::mnk::capturing_rebind() {
+        match message {
+            wm::WM_LBUTTONDOWN => {
+                let (x, y) = client_xy(lparam);
+                if let Some(size) = client_size(hwnd) {
+                    crate::settings::pointer_click(x, y, size);
+                }
+                return 0;
+            }
+            wm::WM_MOUSEWHEEL => {
+                crate::settings::pointer_wheel(((wparam >> 16) as u16 as i16).into());
+                return 0;
+            }
+            wm::WM_LBUTTONUP => {
+                super::gameinput::on_lbutton_up(hwnd);
+                return 0;
+            }
+            _ => {}
+        }
+    }
     if message == wm::WM_MOUSEWHEEL {
         super::gameinput::mnk::wheel_scroll(hwnd, ((wparam >> 16) as u16 as i16).into());
     }

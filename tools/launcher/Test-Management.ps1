@@ -1,0 +1,69 @@
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/../../aurora/Library.ps1"
+function Get-AuroraRuntime($root){$false}
+$root=Join-Path ([IO.Path]::GetTempPath()) ('aurora-management-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $root | Out-Null
+try{
+    $data=Join-Path $root 'data/12345678';$saves=Join-Path $data 'saves'
+    New-Item -ItemType Directory -Path $saves -Force | Out-Null
+    'original' | Set-Content (Join-Path $saves 'slot.dat')
+    $backup=Backup-AuroraSaves $root $data
+    'changed' | Set-Content (Join-Path $saves 'slot.dat')
+    Restore-AuroraSaves $root $data $backup
+    if((Get-Content (Join-Path $saves 'slot.dat')) -ne 'original'){throw 'Save restore failed'}
+    if(@(Get-ChildItem (Join-Path $root 'backups')).Count -ne 2){throw 'Restore lost original backup'}
+    $ini=Join-Path $data 'settings.ini'
+    [IO.File]::WriteAllLines($ini,@('# kept comment','hdr = off','unknown = retained','hdr = default'))
+    Set-AuroraSetting $ini 'hdr' 'on'
+    $values=Get-AuroraSettings $ini
+    if($values.hdr -ne 'on' -or $values.unknown -ne 'retained'){throw 'Shared settings damaged'}
+    if(@(Get-Content $ini | Where-Object {$_ -match '^hdr\s*='}).Count -ne 1){throw 'Duplicate setting'}
+    Set-AuroraSetting $ini 'texture_detail' '2 levels down'
+    Set-AuroraSetting $ini 'frame_rate' '120'
+    Set-AuroraSetting $ini 'host_ray_tracing' 'off'
+    $markers=@(Get-Content (Join-Path $data 'aurora-managed-keys.txt'))
+    if($markers.Count -ne 4 -or 'texture_detail' -notin $markers){throw 'Managed-key tracking failed'}
+    # Exercise the exact launcher helper without loading the launcher's UI or
+    # probing hardware. Functions are extracted from the parsed source.
+    $tokens=$null;$errors=$null
+    $ast=[Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot '../../release/jaxe.ps1'),[ref]$tokens,[ref]$errors)
+    if($errors.Count){throw "Launcher parse failed: $errors"}
+    $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Apply-AuroraSettings'},$true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+    $game=@{texture_detail='full';frame_rate='60';motion_blur='off'};$e=[ordered]@{}
+    Apply-AuroraSettings $data $game $e
+    if($e.JAXE_HDR -ne 1 -or $e.JAXE_RT -ne 'off' -or $game.texture_detail -ne '2 levels down' -or $game.frame_rate -ne '60' -or $game.motion_blur -ne 'off'){throw 'Launcher ownership mismatch'}
+    Set-AuroraSetting $ini 'hdr' 'default'
+    $game=@{texture_detail='full'};$e=[ordered]@{JAXE_HDR=0}
+    Apply-AuroraSettings $data $game $e
+    if($e.JAXE_HDR -ne 0){throw 'Default did not preserve launcher profile'}
+    $zip=Join-Path $root 'bad.zip'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z=[IO.Compression.ZipFile]::Open($zip,[IO.Compression.ZipArchiveMode]::Create)
+    [void]$z.CreateEntry('../escape.txt');$z.Dispose()
+    $rejected=$false;try{Expand-AuroraCheckedZip $zip (Join-Path $root 'extract')}catch{$rejected=$true}
+    if(!$rejected -or (Test-Path (Join-Path $root 'escape.txt'))){throw 'Archive traversal accepted'}
+    $rejected=$false;try{Restore-AuroraSaves $root $data $data}catch{$rejected=$true}
+    if(!$rejected -or (Get-Content (Join-Path $saves 'slot.dat')) -ne 'original'){throw 'Recursive save source accepted or data changed'}
+    $rejected=$false;try{Install-AuroraVersion $root ([pscustomobject]@{tag_name='..'})}catch{$rejected=$_.Exception.Message -match 'Unsupported release name'}
+    if(!$rejected){throw 'Unsafe release name accepted'}
+    $package=Join-Path $root 'package';New-Item -ItemType Directory (Join-Path $package 'bin') -Force | Out-Null
+    $manifest=Join-Path $package 'SHA256SUMS.txt'
+    [IO.File]::WriteAllText($manifest,'')
+    $rejected=$false;try{Test-AuroraManifest $package -StrictInventory}catch{$rejected=$true}
+    if(!$rejected){throw 'Empty manifest accepted'}
+    'test cmd' | Set-Content (Join-Path $package 'Aurora.cmd')
+    'test binary' | Set-Content (Join-Path $package 'bin/Aurora.exe')
+    @('Aurora.cmd','bin/Aurora.exe') | ForEach-Object {
+        (Get-FileHash (Join-Path $package $_)).Hash+'  '+$_
+    } | Set-Content $manifest
+    if(!(Test-AuroraManifest $package -StrictInventory)){throw 'Valid manifest rejected'}
+    'extra' | Set-Content (Join-Path $package 'extra.dll')
+    $rejected=$false;try{Test-AuroraManifest $package -StrictInventory}catch{$rejected=$true}
+    if(!$rejected){throw 'Unmanifested package file accepted'}
+    $logs=Join-Path $root 'logs';New-Item -ItemType Directory $logs | Out-Null
+    @('INFO host: 20.0 fps, 50.0 ms/frame, 3000 draws/frame','INFO host: 40.0 fps, 25.0 ms/frame, 5000 draws/frame') | Set-Content (Join-Path $logs 'run.log.err')
+    $r=@(Get-AuroraPerformance $root)
+    if($r.Count -ne 1 -or $r[0].MedianLoggedFPS -ne 30 -or $r[0].AverageDraws -ne 4000){throw 'Performance sample summary failed'}
+    Write-Output 'Verified save backup/restore, original retention, shared INI, archive traversal rejection and logged performance summaries'
+}finally{Remove-Item -LiteralPath $root -Recurse -Force}

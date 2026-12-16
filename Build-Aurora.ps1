@@ -5,6 +5,11 @@ Get-Command cargo,cl.exe | Out-Null
 Remove-Item Env:AURORA_DETAIL,Env:AURORA_PACING,Env:JAXE_UPSCALER_BIAS -ErrorAction SilentlyContinue
 $env:CARGO_TARGET_DIR=Join-Path $PSScriptRoot 'target'
 New-Item -ItemType Directory -Force target | Out-Null
+rustc --edition=2024 tools/launcher/export-settings.rs -O -o target/export-settings.exe
+if($LASTEXITCODE){throw 'F10 catalog exporter failed'}
+cmd /d /c 'target\export-settings.exe > target\F10Settings.json'
+if($LASTEXITCODE){throw 'F10 catalog export failed'}
+& ./tools/launcher/Test-Management.ps1
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination target/play-launcher-check.ps1
 & .\aurora\Aurora.ps1 -Test
 cargo check --locked --release -p aurora

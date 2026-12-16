@@ -383,6 +383,49 @@ fn scale(panel: &Panel, width: u32, height: u32) -> u32 {
     s
 }
 
+/// Most recently recorded menu picture and its actual output size. The
+/// generation check rejects clicks while a new panel is waiting to be drawn.
+static MENU_OUTPUT: Mutex<Option<(u64, u32, u32)>> = Mutex::new(None);
+
+/// Hit the current menu's text grid using client-area coordinates, scaled to
+/// the actual swap-chain output. Uses exactly the raster's row sizes/margins.
+pub fn menu_hit(x: i32, y: i32, client: (i32, i32)) -> Option<(u64, usize, u16)> {
+    if !SLOTS[Place::Middle as usize].shown.load(Ordering::Acquire) { return None; }
+    let (cw, ch) = client;
+    if x < 0 || y < 0 || x >= cw || y >= ch { return None; }
+    let (drawn, w, h) = (*MENU_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()))?;
+    let slot = SLOTS[Place::Middle as usize].panel.lock().unwrap_or_else(|e| e.into_inner());
+    let (number, panel) = slot.as_ref()?;
+    if *number != drawn { return None; }
+    let px = (u64::from(x as u32) * u64::from(w) / u64::from(cw as u32)) as u32;
+    let py = (u64::from(y as u32) * u64::from(h) / u64::from(ch as u32)) as u32;
+    let (r, c) = hit_cell(panel, w, h, px, py)?;
+    Some((drawn, r, c))
+}
+
+pub fn menu_generation_is(number: u64) -> bool {
+    SLOTS[Place::Middle as usize].panel.lock().unwrap_or_else(|e| e.into_inner())
+        .as_ref().is_some_and(|(n, _)| *n == number)
+}
+
+fn hit_cell(panel: &Panel, w: u32, h: u32, x: u32, y: u32) -> Option<(usize, u16)> {
+    let s = scale(panel, w, h);
+    if s == 0 { return None; }
+    let look = Look::menu(s);
+    let (pw, ph) = size(panel, &look);
+    let x = x.checked_sub((w - look.px(pw)) / 2)? / s;
+    let y = y.checked_sub((h - look.px(ph)) / 2)? / s;
+    let column = x.checked_sub(look.margin)? / CELL_W;
+    if column >= u32::from(panel.columns) { return None; }
+    let mut ry = top(panel, &look);
+    for (i, row) in panel.rows.iter().enumerate() {
+        let end = ry + row_height(&row.band, &look);
+        if (ry..end).contains(&y) { return Some((i, column as u16)); }
+        ry = end;
+    }
+    None
+}
+
 /// A panel drawn: `width` x `height` pixels, RGB, rows top to bottom.
 pub(crate) struct Picture {
     pub(crate) width: u32,
@@ -920,6 +963,9 @@ mod copy {
             // SAFETY: as above; the box lies inside the footprint.
             unsafe { list.CopyTextureRegion(&to, x + x0, y + row, 0, &from, Some(&src)) };
         }
+        if place == Place::Middle {
+            *super::MENU_OUTPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some((d.number, width, height));
+        }
         Some(buffer.clone())
     }
 }
@@ -948,5 +994,23 @@ fn aurora_menu_raster() {
         assert_eq!(at(20, 40), AURORA.selected_band);
         assert_eq!(at(2, 40), [23, 26, 31]);
         assert_eq!(at(30, 67), AURORA.rule);
+    }
+}
+
+#[test]
+fn hit_test_uses_centered_scaled_raster_geometry() {
+    let panel = Panel { columns: 20, rows: vec![
+        Row { band: Band::Title, spans: vec![] },
+        Row { band: Band::Rule, spans: vec![] },
+        Row { band: Band::Plain, spans: vec![] },
+    ] };
+    for (w, h) in [(1280, 720), (3840, 2160)] {
+        let s = scale(&panel, w, h);
+        let look = Look::menu(s);
+        let (pw, ph) = size(&panel, &look);
+        let x = (w - look.px(pw)) / 2 + look.px(look.margin + 3 * CELL_W);
+        let y = (h - look.px(ph)) / 2 + look.px(top(&panel, &look) + TITLE_H + RULE_H);
+        assert_eq!(hit_cell(&panel, w, h, x, y), Some((2, 3)));
+        assert_eq!(hit_cell(&panel, w, h, 0, 0), None);
     }
 }

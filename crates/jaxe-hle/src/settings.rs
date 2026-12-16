@@ -30,7 +30,7 @@ use jaxe_game::settings::{BLOCK_SIZE, Kind, SETTINGS, Setting, Target, When, siz
 
 pub use menu::{
     BACK, CONFIRM, DOWN, FIRST_PERSON, LEFT, NEXT_PAGE, PREV_PAGE, RIGHT, TOGGLE, UP, ask_quit, reset_frame, reset_test_thread, input, input_with_keys,
-    is_open,
+    is_open, pointer_click, pointer_wheel,
 };
 
 /// An option's value: one of its choices, or `None`, the title's own (the
@@ -192,6 +192,7 @@ fn env(s: &Setting) -> Option<(String, f64)> {
     let var = s.env?;
     let text = std::env::var(var).ok()?;
     let value = match s.target {
+        Target::Startup => None,
         Target::UpscalerScale => text
             .trim()
             .parse::<f64>()
@@ -319,7 +320,7 @@ fn ours(target: Target, value: Option<f64>) {
             }
         }
         // The launcher gives the mod its size at the next start (from the file).
-        Target::Ultrawide => {}
+        Target::Ultrawide | Target::Startup => {}
         Target::AntiLag => jaxe_gpu::antilag::ask(value.map(|v| v >= 0.5)),
         // The frame-rate cap: the title's field, and the layer's own cap beside it (`jaxe_gpu::frame`), which holds the
         // rates the title rounds to a whole fraction of the display (40, 45, 70, 75).
@@ -404,7 +405,7 @@ fn ours_status(target: Target) -> String {
         Target::FrameGenerator => jaxe_gpu::dlssfg::status(),
         Target::FsrVersion => jaxe_gpu::dlss::status(),
         Target::FrameGen => jaxe_gpu::dlssfg::line_status(),
-        Target::Ultrawide => String::new(),
+        Target::Ultrawide | Target::Startup => String::new(),
         Target::AntiLag => match jaxe_gpu::antilag::state() {
             (true, true, _) => jaxe_core::i18n::text("status.antilag_on").to_owned(),
             (true, false, _) => jaxe_core::i18n::text("status.antilag_missing").to_owned(),
@@ -432,6 +433,66 @@ fn save(path: &Path, text: &str) -> std::io::Result<()> {
             Err(e) if tries >= 5 => return Err(e),
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(50)),
         }
+    }
+}
+
+/// Keep the dependency exclusions aligned with Apply-AuroraSettings.
+fn aurora_can_own(def: &Setting) -> bool {
+    def.target != Target::Startup && !matches!(def.key,
+        "resolution" | "ultrawide" | "frame_rate" | "upscaler" | "upscaler_mode" | "fsr_version"
+        | "frame_gen" | "frame_generation" | "frame_generator" | "display_mode" | "borderless"
+        | "anti_lag" | "scaling_mode" | "taa" | "lod_scale" | "reflection_quality"
+        | "upscaler_sharpening" | "first_person" | "language")
+}
+
+/// Extend the explicit ownership marker while preserving unknown entries and
+/// comments. A BOM from older launcher versions is accepted.
+fn aurora_marker_update(mut text: String, key: &str) -> Option<String> {
+    if text.lines().any(|line| line.trim().trim_start_matches('\u{feff}').trim().eq_ignore_ascii_case(key)) {
+        return None;
+    }
+    if !text.is_empty() && !text.ends_with('\n') { text.push('\n'); }
+    text.push_str(key);
+    text.push('\n');
+    Some(text)
+}
+
+/// Called only after a successful F10 settings save.
+fn mark_aurora_owned(path: &Path, def: &Setting) -> std::io::Result<()> {
+    if !aurora_can_own(def) { return Ok(()); }
+    let path = path.with_file_name("aurora-managed-keys.txt");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e),
+    };
+    if let Some(next) = aurora_marker_update(text, def.key) {
+        save(&path, &next)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod aurora_ownership_tests {
+    use super::*;
+
+    #[test]
+    fn only_ordinary_rows_can_be_owned() {
+        for key in ["texture_detail", "rt_local_shadows", "motion_blur"] {
+            assert!(aurora_can_own(SETTINGS.iter().find(|d| d.key == key).unwrap()));
+        }
+        for key in ["hdr", "frame_gen", "taa", "resolution", "reflection_quality", "first_person"] {
+            assert!(!aurora_can_own(SETTINGS.iter().find(|d| d.key == key).unwrap()));
+        }
+    }
+
+    #[test]
+    fn marker_preserves_other_lines_and_is_idempotent() {
+        let old = "\u{feff}texture_detail\r\n# comment\r\nfuture_key".to_owned();
+        assert!(aurora_marker_update(old.clone(), "texture_detail").is_none());
+        let next = aurora_marker_update(old.clone(), "motion_blur").unwrap();
+        assert_eq!(next, format!("{old}\nmotion_blur\n"));
+        assert!(aurora_marker_update(next, "motion_blur").is_none());
     }
 }
 
@@ -748,7 +809,8 @@ unsafe fn get(block: *const u8, target: Target) -> Option<f64> {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::DualSense
-            | Target::Language => None,
+            | Target::Language
+            | Target::Startup => None,
         }
     }
 }
@@ -791,7 +853,8 @@ unsafe fn put(block: *mut u8, target: Target, v: f64) {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::DualSense
-            | Target::Language => {}
+            | Target::Language
+            | Target::Startup => {}
         }
     }
 }

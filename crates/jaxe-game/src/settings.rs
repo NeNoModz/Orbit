@@ -25,6 +25,8 @@ pub enum Kind {
 /// What an option sets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
+    /// A persistent launcher option read before the engine starts.
+    Startup,
     /// A field of the title's settings block, at this offset.
     Field { at: usize, kind: Kind },
     /// The render size while an upscaler of ours answers the title's, as
@@ -86,6 +88,7 @@ impl Target {
     pub const fn layer_default(self) -> Option<&'static str> {
         match self {
             Target::Field { .. } | Target::OutputSize { .. } => None,
+            Target::Startup => Some("as launched"),
             Target::Upscaler => Some("DLSS where the card has it, else FSR"),
             Target::UpscalerScale => Some("performance"),
             Target::Sharpening => Some("off"),
@@ -125,7 +128,8 @@ impl Target {
             | Target::TextureDetail
             | Target::FirstPerson
             | Target::DualSense
-            | Target::Language => false,
+            | Target::Language
+            | Target::Startup => false,
         }
     }
 }
@@ -235,6 +239,67 @@ const fn untested(
 /// fields (the layer presents HDR10 from `JAXE_HDR` and
 /// `JAXE_HDR_PAPER_WHITE`, and places SDR content at that white).
 pub const SETTINGS: &[Setting] = &[
+    Setting {
+        key: "hdr",
+        page: Page::Picture,
+        label: "HDR10",
+        about: "Enable HDR10 output when the Windows display supports HDR. Otherwise SDR.",
+        target: Target::Startup,
+        choices: SWITCH,
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+    Setting {
+        key: "host_ray_tracing",
+        page: Page::Picture,
+        label: "Host ray tracing",
+        about: "Hardware uses the normal ray-tracing backend. Off disables host ray tracing; ray-traced shadows will be absent.",
+        target: Target::Startup,
+        choices: &[c("hardware", 1.0), c("off", 0.0)],
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+    Setting {
+        key: "vignette",
+        page: Page::Picture,
+        label: "Vignette",
+        about: "Keep the title vignette or remove it.",
+        target: Target::Startup,
+        choices: SWITCH,
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+    Setting {
+        key: "depth_of_field",
+        page: Page::Picture,
+        label: "Depth of field",
+        about: "Keep or remove the title depth-of-field effects.",
+        target: Target::Startup,
+        choices: SWITCH,
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+    Setting {
+        key: "weather_fix",
+        page: Page::Picture,
+        label: "Weather fix",
+        about: "Enable or disable the existing weather and season cycle fixes.",
+        target: Target::Startup,
+        choices: SWITCH,
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+    Setting {
+        key: "dlss_preset",
+        page: Page::Picture,
+        label: "DLSS model preset",
+        about: "Select an explicit DLSS preset on supported NVIDIA hardware.",
+        target: Target::Startup,
+        choices: &[c("K", 11.0), c("L", 12.0), c("M", 13.0)],
+        when: When::Start("read by the launcher before engine startup"),
+        env: None,
+    },
+
     Setting {
         key: "language",
         page: Page::Picture,
