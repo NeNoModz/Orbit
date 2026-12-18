@@ -33,7 +33,7 @@ jobs:
           ./aurora/Aurora.ps1 -Test
           $root=Join-Path $env:RUNNER_TEMP 'Offline Aurora'
           New-Item -ItemType Directory "$root/Fixture Game" -Force | Out-Null
-          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,aurora/aurora-sky.png,release/GamePath.ps1 $root
+          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,aurora/ModMenu.ps1,aurora/aurora-sky.png,release/GamePath.ps1 $root
           Set-Content "$root/Fixture Game/MicrosoftGame.Config" '<Game><TitleId>1</TitleId></Game>'
           New-Item -ItemType File "$root/Fixture Game/game_scarlett_master.exe" | Out-Null
           & "$root/Aurora.ps1" -Smoke
