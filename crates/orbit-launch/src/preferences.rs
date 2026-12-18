@@ -87,6 +87,15 @@ impl Preferences {
         }
         put(
             &mut s,
+            "Mods",
+            if self.flags.contains("modMenu") {
+                "On"
+            } else {
+                "Off"
+            },
+        );
+        put(
+            &mut s,
             "CacheDir",
             &format!(r"{}\shader-cache", root.trim_end_matches('\\')),
         );

@@ -12,7 +12,7 @@ Copy-Item aurora/Descriptor-Baseline.cmd,aurora/Descriptor-Candidate.cmd $out
 Copy-Item $Engine "$bin/Aurora.exe"
 Copy-Item $Shaders "$bin/shader-replace" -Recurse
 Copy-Item aurora/aurora-sky.png,aurora/Aurora.ps1,release/GamePath.ps1,LICENSE,AURORA.md,UPSTREAM.md,bindings.ini,START.txt $out
-Copy-Item aurora/Components.ps1 $out
+Copy-Item aurora/Components.ps1,aurora/ModMenu.ps1 $out
 & ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/jaxe.ps1"
 New-Item -ItemType Directory -Path "$out/docs" | Out-Null
 Copy-Item docs/Aurora-0.14-Preview.png "$out/docs/"

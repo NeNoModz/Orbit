@@ -39,7 +39,7 @@ jobs:
             if($line -notmatch '^([0-9a-f]{64})  (.+)$'){throw 'Malformed base manifest'}
             if((Get-FileHash -LiteralPath (Join-Path $out $Matches[2])).Hash -ne $Matches[1]){throw 'Base archive mismatch'}
           }
-          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,release/GamePath.ps1,START.txt,AURORA.md $out -Force
+          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,aurora/ModMenu.ps1,release/GamePath.ps1,START.txt,AURORA.md $out -Force
           ./aurora/Write-PlayLauncher.ps1 -Source release/jaxe.ps1 -Destination "$out/jaxe.ps1"
           ./aurora/Build-Launcher.ps1 -Folder $out
           "https://github.com/NeNoModz/Orbit/tree/$env:GITHUB_SHA" | Set-Content "$out/SOURCE.txt"

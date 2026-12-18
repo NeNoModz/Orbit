@@ -64,7 +64,7 @@ if($ArchiveOnly){return}
 if(Test-Path jaxe.ini){throw 'Run this only in a fresh disposable copy'}
 # Test download markings on disposable copies, never on user files.
 $case=New-Item -ItemType Directory -Path 'Launcher test & files'
-$names='Aurora.ps1','GamePath.ps1','jaxe.ps1','Components.ps1'
+$names='Aurora.ps1','GamePath.ps1','jaxe.ps1','Components.ps1','ModMenu.ps1'
 Copy-Item Aurora.cmd -Destination $case.FullName
 foreach($name in $names){
     $file=Join-Path $case.FullName $name

@@ -1,0 +1,221 @@
+diff --git a/src/core.h b/src/core.h
+index 297dfdd..91803af 100644
+--- a/src/core.h
++++ b/src/core.h
+@@ -332,7 +332,7 @@ void panelVGrad(float x, float y, float w, float h, uint32_t top, uint32_t bot);
+ struct Settings {
+     float x = 0.030f, y = 0.070f, width = 0.250f;
+     int accent = 0;             // Neon Rosa Dark
+-    bool showLogo = true;
++    bool showLogo = false;
+     bool snow = false;          // Christmas (and themes with snow=1): falling snow in the banner (0.11.1: off by default)
+     float textNudge = 0.0f;
+     bool experimental = true;   // allow features built on unverified natives
+diff --git a/src/i18n.cpp b/src/i18n.cpp
+index 7260fa3..4f08ec0 100644
+--- a/src/i18n.cpp
++++ b/src/i18n.cpp
+@@ -32,13 +32,6 @@ struct Language {
+ };
+ constexpr Language kLanguages[] = {
+     {"en-US", "English (US)"},
+-    {"zh-CN", "\xE7\xAE\x80\xE4\xBD\x93\xE4\xB8\xAD\xE6\x96\x87"},  // 简体中文
+-    {"fr-FR", "Fran\xC3\xA7" "ais"},                                          // Français
+-    {"de-DE", "Deutsch"},
+-    {"es-MX", "Espa\xC3\xB1ol"},                                                                   // Español (Latinoamérica)
+-    {"pt-BR", "Portugu\xC3\xAAs (Brasil)"},                                   // Português (Brasil)
+-    {"ru-RU", "\xD0\xA0\xD1\x83\xD1\x81\xD1\x81\xD0\xBA\xD0\xB8\xD0\xB9"},  // Русский
+-    {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e"},                                   // Türkçe
+ };
+ std::string g_language = "en-US";
+ std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
+@@ -127,7 +120,7 @@ bool hasPercentN(const std::string& s) {
+ const char* systemLanguage();
+ 
+ bool setLanguage(const std::string& requested) {
+-    std::string code = requested;  // Bogdy Menu 0.x saved auto, es or en
++    std::string code = "en-US";  // Bogdy Menu 0.x saved auto, es or en
+     if (code == "auto" || code.empty()) code = systemLanguage();
+     else if (code == "es" || code == "spanish" || code == "espanol") code = "es-MX";
+     else if (code == "en" || code == "english") code = "en-US";
+diff --git a/src/main.cpp b/src/main.cpp
+index 5b83f02..eaeaaa3 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -85,7 +85,7 @@ void frameEnd(double now) {
+ // yourself, Spawner every way to make someone or something appear, World the world (Time & Weather too). Each feature
+ // is in one place; Addons shows only while there's an addon.
+ void buildMenus() {
+-    const int home = ui::create("Main Menu", "main_menu");  // id 0: where the menu opens
++    const int home = ui::create("Orbit Command Center", "main_menu");  // id 0: where the menu opens
+     const int wardrobeM = wardrobe::buildMenu();
+     const int animsM = anims::buildMenu();
+     const int modelChangerM = peds::buildMenu();
+@@ -129,35 +129,34 @@ void buildMenus() {
+     const int scenesM = scenes::buildMenu();
+     const int cinemaM = cinema::buildMenu();
+     ui::get(creator).link("Cinema Camera", cinemaM, "Mark camera points and fly smoothly through them.");
++    const int npcsM = ui::create("NPCs & Bodyguards", "rez_npcs");
++    ui::get(npcsM)
++        .link("NPC Spawner", peds::spawnerMenu(), "Browse characters, civilians, police, gangs and animals. Spawn by category or model name.")
++        .link("Bodyguard Squad", guardsM, "Recruit armed companions that follow, ride with you and defend you.")
++        .link("Nearby NPC Inspector", npcM, "Select nearby NPCs, issue commands, change outfits and equip weapons.");
++    ui::get(creator)
++        .link("Scenes & Presets", scenesM, "Save and recall time, weather, traffic and population setups.")
++        .link("Object & Scene Editor", spoonerM, "Place, move, rotate and attach objects, vehicles and NPCs from a free camera.")
++        .link("Visual Overlays", visualsM, "Entity markers, radar, crosshair and information panels.");
++    ui::get(worldM)
++        .link("Sandbox Powers", sandboxM, "Telekinesis, tornado, black hole, vehicle gun, meteor shower and more.")
++        .link("Mission Tools", mission, "Mission-related experimental controls.");
+     ui::get(home).rebuild = [=](ui::Menu& m) {
+-        m.link("Favourites", bogdy::favouritesMenu(), "Rows you pinned with Tab, from any page.")
+-            .action("Search Every Menu...", "Type part of a row's name: every page is searched.", [] { bogdy::startSearch(); });
+-        if (remoteM >= 0) m.link("Remote Menu", remoteM, "Control the menu from your phone: scan a QR code (home Wi-Fi).");
+-        m.link("Scenes", scenesM, "Hour, weather, traffic and people in one press; save your own.");
+-        m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
+-               "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
+-            .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
+-            .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
+-                  "Grip, Vehicle Jump, fuel and keys, the speedometer.")
+-            .link("Teleport", teleportM, "The waypoint, Undo Last Teleport, 1,400+ named places, your saved locations, coordinates.")
+-            .link("Spawner", spawnerM, "Vehicles, peds and bodyguards, and anything by its hash.")
+-            .link("World", worldM, "Time and weather, clear the area, freeze traffic, riot mode, traffic and peds, gravity, "
+-                  "reveal the map.")
+-            .link("NPC Inspector", npcM, "Director mode: scan, select and mark the peds around you, then command them, give them "
+-                  "weapons or dress them.")
+-            .link("Visuals", visualsM, "ESP for peds and vehicles, waypoint marker, crosshair, game minimap blips, overlay radar, "
+-                  "info panel, hide from capture.")
+-            .link("Creator & Freecam", creator, "Ghost Observer, detached freecam, clean recording mode.")
+-            .link("Spooner", spoonerM, "Place objects, vehicles and peds from a free camera: select, drag, turn, edit exactly, attach "
+-                  "to vehicles. By Kyuhl (pull request #106).")
+-            .link("Sandbox", sandboxM, "Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam, Telekinesis, Car & Ped "
+-                  "Rain, Meteor Shower, Earthquake and more: 24 toys for the world around you. By Gamen0ut (pull request #174).")
+-            .link("Mission", mission, "Force a mission fail.");
+-        if (addons::known() > 0)
+-            m.link("Addons", addonsM, "Pages added by other plugins that use Bogdy Menu's addon API.");
+-        m.link("Bogdy Menu", bogdyM, "By ByBogdy: engine, favourites, search and licences.");
+-        m.link("Settings", settingsM, "Appearance, language, hotkeys (keyboard and controller), "
+-               "Remember Options, NEW tags, experimental options, turn everything off.");
++        m.link("Favourites", bogdy::favouritesMenu(), "Your pinned controls. Press Tab on any menu row to pin or unpin it.")
++            .action("Search Every Menu...", "Find an option across every category by typing its name.", [] { bogdy::startSearch(); })
++            .link("Car & Vehicle Spawner", vspawner, "Browse every listed vehicle by category, including police, boats and aircraft. Choose placement and spawn inside.")
++            .link("NPCs & Bodyguards", npcsM, "NPC spawner, animals, companions and control over nearby characters.")
++            .link("Player & Movement", playerM, "Health, god mode, wanted level, noclip, super jump, wardrobe, character models and abilities.")
++            .link("Weapons & Loadouts", weaponsM, "Weapons, saved loadouts, ammunition and gun modes.")
++            .link("Vehicle Workshop", vehicleM, "Repair, flip, paint, wheels, tuning, nitrous, grip, saved vehicles and Auto Drive.")
++            .link("Teleport & Locations", teleportM, "Waypoint, coordinates, saved locations, named places and undo last teleport.")
++            .link("World & Sandbox", worldM, "Time, weather, traffic, population, gravity and sandbox powers.")
++            .link("Camera & Scene Studio", creator, "Freecam, cinema paths, scene editor, presets and visual overlays.")
++            .link("Advanced Spawning", spawnerM, "Spawn by name or hash: objects, vehicles, NPCs, animals and other supported models.");
++        if (addons::known() > 0) m.link("Addons", addonsM, "Extra pages supplied by compatible plugins.");
++        if (remoteM >= 0) m.link("Remote Control", remoteM, "Optional phone control on your home network.");
++        m.link("Settings & Controls", settingsM, "Appearance, hotkeys, saved options, diagnostics and reset controls.")
++            .link("Credits & Engine", bogdyM, "Orbit customization built on Bogdy Menu by ByBogdy and Kerosene. Licences and engine information.");
+     };
+ }
+ 
+@@ -200,9 +199,9 @@ void uiMain() {
+     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", MENU_VERSION_STRING, ver, getHookVersion(),
+               ui::layerName(), key.c_str());
+     if (ver != MENU_GAME_BUILD)
+-        util::toast("Bogdy Menu v%s: untested game build %u (made for " MENU_GAME_BUILD_STR ")", MENU_VERSION_STRING, ver);
++        util::toast("Orbit Menu v%s: untested game build %u (made for " MENU_GAME_BUILD_STR ")", MENU_VERSION_STRING, ver);
+     else
+-        util::toast("Bogdy Menu v%s ready: %s opens the menu (pad: %s)", MENU_VERSION_STRING, key.c_str(),
++        util::toast("Orbit Menu v%s ready: %s opens the menu (pad: %s)", MENU_VERSION_STRING, key.c_str(),
+                     ui::padComboName(ui::padCombo(ui::Hotkey::Menu)).c_str());
+ 
+     bool recovered = false;
+diff --git a/src/settings.cpp b/src/settings.cpp
+index 9dcbb49..89fa9f8 100644
+--- a/src/settings.cpp
++++ b/src/settings.cpp
+@@ -249,7 +249,7 @@ bool hotkeyUsesPad(int combo, std::string* who) {
+ void load() {
+     util::Ini ini;
+     ini.load(path());
+-    i18n::setLanguage(ini.get("language", i18n::systemLanguage()));
++    i18n::setLanguage("en-US");
+     ui::Settings& s = ui::settings;
+     s.language = i18n::language();
+     s.x = std::max(0.f, std::min(0.75f, ini.getf("menu_x", s.x)));
+diff --git a/src/ui.cpp b/src/ui.cpp
+index 391f98b..5faa88f 100644
+--- a/src/ui.cpp
++++ b/src/ui.cpp
+@@ -38,7 +38,7 @@ uint32_t LerpColor(uint32_t a, uint32_t b, float t) {
+ 
+ struct Accent { const char* name; uint32_t primary, secondary; };
+ const Accent kAccents[] = {
+-    {"Neon Rosa Dark", 0xFF2D95FF, 0xB45CFFFF},  // Bogdy Menu default: near-black, neon pink frame and glow
++    {"Orbit Aurora", 0x59E1FFFF, 0xB183FFFF},  // Bogdy Menu default: near-black, neon pink frame and glow
+     {"Vice Violet", 0xA66BFFFF, 0xFF5FA8FF},
+     {"Neon Pink", 0xFF3EA5FF, 0x2EE6FFFF},
+     {"Ocean Cyan", 0x2EE6FFFF, 0xFF3EA5FF},
+@@ -50,7 +50,7 @@ const Accent kAccents[] = {
+ // Everything a theme file (Bogdy Menu\themes\*.ini) can set. X(variable, default, key in the theme file).
+ // The built-in themes use these defaults; a custom theme starts from them and overrides what it lists.
+ #define MENU_THEME_COLORS(X) \
+-    X(BannerTop, 0x2A1450FF, "banner_top") X(BannerBottom, 0x0F0A1CFF, "banner_bottom") \
++    X(BannerTop, 0x152A40FF, "banner_top") X(BannerBottom, 0x080C18FF, "banner_bottom") \
+     X(TitleBar, 0x0A0713F5, "title_bar") X(CrumbBar, 0x140E22F0, "breadcrumb") X(Panel, 0x0E0A17E0, "panel") \
+     X(RowStripe, 0xFFFFFF07, "row_stripe") X(DescBg, 0x0A0712F0, "description") X(FooterBg, 0x07050DF5, "footer") \
+     X(Track, 0xFFFFFF16, "scrollbar") X(Text, 0xE9E4F5FF, "text") X(TextSel, 0xFFFFFFFF, "text_selected") \
+@@ -80,7 +80,7 @@ constexpr float CapCentre = 0.74f;
+ }  // namespace th
+ }  // namespace
+ 
+-const char* const kAccentNames[] = {"Neon Rosa Dark", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
++const char* const kAccentNames[] = {"Orbit Aurora", "Vice Violet", "Neon Pink", "Ocean Cyan", "Sunset Drive", "Miami Mint", "Christmas (Limited)"};
+ const int kAccentCount = 7;
+ constexpr int kNeonAccent = 0;
+ const int kChristmasAccent = 6;
+@@ -857,7 +857,7 @@ Layer layer() {
+         if (nameBuf.empty()) return Layer::Victory;
+         const wchar_t* name = nameBuf.c_str();
+         // VIctory-AMD: victory-amd.exe as the launcher ships it, or bogdy*.exe from source.
+-        if (_wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
++        if (_wcsnicmp(name, L"aurora", 6) == 0 || _wcsnicmp(name, L"orbit", 5) == 0 || _wcsnicmp(name, L"rez", 3) == 0 || _wcsnicmp(name, L"bogdy", 5) == 0 || _wcsnicmp(name, L"victory-amd", 11) == 0) return Layer::Bogdy;
+         if (_wcsnicmp(name, L"vodka", 5) == 0) return Layer::Vodka;
+         if (_wcsnicmp(name, L"darner", 6) == 0) return Layer::Darner;
+         if (_wcsnicmp(name, L"minixs", 6) == 0) return Layer::Larp;
+@@ -2446,8 +2446,8 @@ void drawMenu() {
+         drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
+     } else {
+         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
+-        text("BOGDY MENU", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
+-        text("BOGDY MENU", cx, cy, 0.044f, acc, 1);
++        text("ORBIT MENU", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
++        text("ORBIT MENU", cx, cy, 0.044f, acc, 1);
+     }
+     if (g_look.version) {   // green when the update check says it's the latest (or newer), red when an update is out (updates.cpp)
+         const uint32_t verCol = settings.versionState == 1 ? 0x5BE38AFF : settings.versionState == 2 ? 0xFF5468FF : WithA(th::TextDim, 0xC0);
+@@ -2457,7 +2457,7 @@ void drawMenu() {
+     }
+     // ByBogdy, bottom left opposite the version, under a soft accent glow.
+     if (g_look.site) {
+-        const char* by = "by ByBogdy";
++        const char* by = "Orbit / Bogdy & Kerosene";
+         const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
+         static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+         text(by, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);
+diff --git a/src/version.h b/src/version.h
+index 44bd010..6039009 100644
+--- a/src/version.h
++++ b/src/version.h
+@@ -4,12 +4,12 @@
+ #pragma once
+ #endif
+ 
+-#define MENU_NAME           "Bogdy Menu"
++#define MENU_NAME           "Orbit Menu"
+ #define MENU_VERSION_MAJOR  1
+ #define MENU_VERSION_MINOR  0
+ #define MENU_VERSION_PATCH  0
+-#define MENU_VERSION_TAG    ""               // "alpha", "beta", "rc1", "" for a release
+-#define MENU_VERSION_STRING "1.0.0"
++#define MENU_VERSION_TAG    "orbit.1"               // "alpha", "beta", "rc1", "" for a release
++#define MENU_VERSION_STRING "1.0.0-orbit.1"
+ 
+ // The one game build every address-free native id in this plugin was checked against.
+ #define MENU_GAME_BUILD     1794606036u      // Xbox Series 1.0.2.1 (game_scarlett_master.exe PE timestamp)

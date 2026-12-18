@@ -1,0 +1,50 @@
+name: Orbit essential mod menu update
+on:
+  push:
+    branches: ['feat/orbit-mod-menu-update']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  update:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - name: Clone selected revision
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/NeNoModz/Orbit .
+          if ($LASTEXITCODE) { throw 'Clone failed' }
+          git checkout --detach $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Checkout failed' }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Test menu toggle and updater
+        shell: powershell
+        run: ./mod-menu/Test-Update.ps1
+      - name: Test launcher toggle and saved settings
+        shell: powershell
+        run: |
+          $fixture=Join-Path $env:RUNNER_TEMP 'Orbit UI fixture'
+          New-Item -ItemType Directory -Force "$fixture/Fixture Game" | Out-Null
+          Copy-Item aurora/Aurora.ps1,aurora/Components.ps1,aurora/ModMenu.ps1,aurora/aurora-sky.png,release/GamePath.ps1 $fixture
+          Set-Content "$fixture/Fixture Game/MicrosoftGame.Config" '<Game><TitleId>1</TitleId></Game>'
+          New-Item -ItemType File "$fixture/Fixture Game/game_scarlett_master.exe" | Out-Null
+          & "$fixture/Aurora.ps1" -Smoke
+      - name: Build complete menu
+        shell: pwsh
+        run: ./aurora/Build-ModMenu.ps1
+      - name: Package essentials
+        shell: powershell
+        run: |
+          ./mod-menu/Package-Update.ps1 -MenuDirectory "$PWD/target/orbit-menu/source/dist/BogdyMenu-1.0.0-orbit.1-victory" -OutDirectory "$PWD/target/menu-update"
+          ./mod-menu/Test-Update.ps1 -UpdateDirectory "$PWD/target/menu-update/Orbit-Mod-Menu-Update"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Orbit-Mod-Menu-Essential-Update
+          path: |
+            target/menu-update/Orbit-Mod-Menu-Update-1.0.0.zip
+            target/menu-update/Orbit-Mod-Menu-Update-1.0.0.zip.sha256
+          if-no-files-found: error
+          retention-days: 30

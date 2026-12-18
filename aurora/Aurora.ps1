@@ -1,6 +1,7 @@
 param([switch]$Test,[switch]$Smoke)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'Components.ps1')
+. (Join-Path $PSScriptRoot 'ModMenu.ps1')
 if(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'GamePath.ps1')){. (Join-Path $PSScriptRoot 'GamePath.ps1')}else{. (Join-Path $PSScriptRoot '../release/GamePath.ps1')}
 function Update-Ini($lines,$values){
     $result = foreach($line in $lines){
@@ -297,12 +298,14 @@ $rtReuse=SwitchRow 'Reuse RT scratch' 'Reuse temporary GPU memory between ray-tr
 $shareTargets=SwitchRow 'Render pool sharing' 'Optional VRAM fallback. May tint water or grass at night. Restart to apply.'
 $vram=SwitchRow 'Release idle VRAM' 'Free idle graphics memory under pressure.'
 $compact=SwitchRow 'Compact GPU heaps' 'Try smaller GPU buffer allocations for VRAM pressure. Restart the game to apply.'
+Heading $tools 'MODS'
+$modMenu=Row $tools 'Orbit Mod Menu' 'F2 opens the menu. Car and NPC spawning, character changer, F11 flight, weapons, vehicle workshop, teleport, world and camera tools. Restart the game to apply.' ([Windows.Controls.CheckBox]::new())
 Heading $tools 'SETTINGS'
 $reset=ActionRow 'Restore defaults' 'Reset to recommended settings: Series X, Balanced, XeSS upscaling and 2x frame generation, Orbit renderer and memory options on. Keeps the game folder and saves.' 'Reset settings'
 $choices=[ordered]@{resolution=$resolution;mode=$mode;up=$up;fg=$fg;rate=$rate;console=$consoleBox;clarity=$clarity;af=$af;distance=$distance;reflection=$reflection;outputMode=$outputMode;xeClarity=$xeClarity}
 $gatherExp=SwitchRow 'Gather shader experiment' 'Register-pressure test on one shader. Experimental; restart to apply.'
 $xessShared=SwitchRow 'XeSS clarity shared samples' 'Shared-memory clarity path. Experimental; restart to apply.'
-$flags=[ordered]@{orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
+$flags=[ordered]@{modMenu=$modMenu;orbitRenderer=$orbitRenderer;gatherExp=$gatherExp;xessShared=$xessShared;detail=$detail;cadence=$cadence;pacing=$pacing;preload=$preload;xclCompile=$xclCompile;dxilCompact=$dxilCompact;vram=$vram;compact=$compact;rtReuse=$rtReuse;shareTargets=$shareTargets;streamLimit=$streamLimit;pairedScene=$pairedScene}
 function Update-Components {
     $components.Children.Clear()
     Heading $components 'RUNTIMES AND OPTIONAL ADD-ONS'
@@ -469,7 +472,7 @@ function Save-Profile {
     $lines=@()
     if(Test-Path -LiteralPath $ini){$lines=@(Get-Content -LiteralPath $ini -Encoding UTF8)}
     $values=[ordered]@{
-        GameDir=$folder.Text; SmoothOnce='5'; ModMenu='Off'; Mods='Off'; Multiplayer='Off'
+        GameDir=$folder.Text; SmoothOnce='5'; ModMenu='Off'; Mods=$(if($modMenu.IsChecked){'On'}else{'Off'}); Multiplayer='Off'
         Kerosene='Off'; CrashReports='Off'; CacheDir=(Join-Path $PSScriptRoot 'shader-cache')
         Profile='High end'; Compile='Smooth'; Console=$consoleBox.SelectedItem; Ultrawide='Off'
         Resolution=@('4K','1440p','1080p','936p','720p')[$resolution.SelectedIndex]
@@ -518,6 +521,7 @@ function Run-Aurora {
             $pick.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Button]::ClickEvent))
             if(!$folder.Text){return}
         }
+        Set-OrbitModMenu -Root $PSScriptRoot -Enabled ([bool]$modMenu.IsChecked)
         Save-Profile
         $arguments='-NoProfile -File "'+$scriptPath+'" -NoGui'
         Set-Experiments $false
@@ -638,7 +642,12 @@ if($Smoke){
     if($env:AURORA_AF -ne '1' -or $env:AURORA_VRAM -ne '0'){throw 'Benchmark should use baseline memory settings'}
     $vram.IsChecked=$false
     $folder.Text=Join-Path $PSScriptRoot 'Fixture Game'
+    $modMenu.IsChecked=$true
     Save-Profile
+    if((Get-Content -LiteralPath $ini) -notcontains 'Mods=On'){throw 'Menu toggle did not enable plugin loading'}
+    $modMenu.IsChecked=$false
+    Save-Profile
+    if((Get-Content -LiteralPath $ini) -notcontains 'Mods=Off'){throw 'Menu toggle did not disable plugin loading'}
     $rate.SelectedIndex=2
     $mode.SelectedIndex=1
     $clarity.SelectedIndex=1
